@@ -256,7 +256,7 @@ index 6992a90..d7d0042 100644
                opacity: displayHeader.highlighted ? 1 : 0.7
                font.family: Shell.Theme.fontFamily
 diff --git a/shell/settings/State.qml b/shell/settings/State.qml
-index f935f24..722d37a 100644
+index f935f24..cb7d48f 100644
 --- a/shell/settings/State.qml
 +++ b/shell/settings/State.qml
 @@ -17,7 +17,7 @@ Singleton {
@@ -268,6 +268,16 @@ index f935f24..722d37a 100644
    ]
    readonly property var pages: [
      "appearance", "wallpaper", "information", "manual", "display", "arrange", "system", "mouse", "keybinds", "password", "security", "fingerprints", "enroll", "lock", "keyboard", "time", "timezone", "updates"
+@@ -88,7 +88,8 @@ Singleton {
+ 
+   function focusedOutputName() {
+     if (Shell.NiriMsg.focusedOutputName !== "")
+-      return Shell.NiriMsg.focusedOutputName;
++      // The bottom screen is too narrow for some pages, and may have the keyboard on it.
++      return Shell.Displays.sidebarFor(Shell.NiriMsg.focusedOutputName);
+     return Quickshell.screens.length ? Quickshell.screens[0].name : "";
+   }
+ }
 diff --git a/shell/settings/Window.qml b/shell/settings/Window.qml
 index d1b57de..1b0be09 100644
 --- a/shell/settings/Window.qml
