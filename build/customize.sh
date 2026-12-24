@@ -1,6 +1,6 @@
 #!/bin/bash
 # Turn a running Armada container into our image. Runs inside the container.
-# Usage: customize.sh <repo> <dir holding the built rsinput.ko> <armada source> <dir from desktop/build.sh>
+# Usage: customize.sh <repo> <dir holding the built rsinput.ko> <armada source> <dir from desktop/install-pond.sh>
 #
 # Every edit to one of Armada's files checks what it replaces, so an Armada
 # release that changes it stops the build instead of shipping half a change.

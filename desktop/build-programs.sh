@@ -1,15 +1,13 @@
 #!/bin/bash
-# Build the desktop into a tree of files to add to Armada.
-# Usage: build.sh <repo> <empty output directory> <niri|shell>
+# Build the desktop's programs into a tree of files to add to Armada.
+# Usage: build-programs.sh <repo> <empty output directory>
 #
-# niri is by far the slowest part and changes least, so it is built on its own.
 # Runs in a throwaway container of the same Armada image the files are for, so
 # everything is compiled against the libraries it will meet there.
 set -euo pipefail
 
 repo=$1
 out=$2
-part=$3
 work=$(mktemp -d)
 source "$repo/desktop/versions.env"
 
@@ -44,18 +42,25 @@ unpack_packages() {
     # Desktop Mode is chosen by our own session file.
     rm -f "$out/usr/share/wayland-sessions/niri.desktop"
 }
-[[ $part != shell ]] || unpack_packages
+unpack_packages
 
 # --- Build tools ---
 # These may bring slightly newer libraries than the image has. check.sh makes
 # sure that what we build still runs on the image's own.
-dnf5 -yq install --setopt=install_weak_deps=False \
-    cargo clang cmake gcc-c++ meson ninja-build git-core patch pkgconf-pkg-config binutils ImageMagick \
-    qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel kf6-networkmanager-qt-devel \
-    wayland-devel wayland-protocols-devel \
-    libinput-devel libseat-devel mesa-libgbm-devel pango-devel pipewire-devel libdisplay-info-devel \
-    systemd-devel libxkbcommon-devel \
-    glib2-devel gtk3-devel gnome-desktop3-devel libbsd-devel >"$work/dnf.log" 2>&1 ||
+install_tools() {
+    # Fedora's servers sometimes stall. Another try usually finds a better one.
+    timeout 240 dnf5 -yq install --setopt=install_weak_deps=False --setopt=minrate=200k --setopt=timeout=15 "$@" \
+        >"$work/dnf.log" 2>&1
+}
+tools=(
+    cargo clang cmake gcc-c++ meson ninja-build git-core patch pkgconf-pkg-config binutils ImageMagick
+    qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel kf6-networkmanager-qt-devel
+    wayland-devel wayland-protocols-devel
+    libinput-devel libseat-devel mesa-libgbm-devel pango-devel pipewire-devel libdisplay-info-devel
+    systemd-devel libxkbcommon-devel
+    glib2-devel gtk3-devel gnome-desktop3-devel libbsd-devel
+)
+install_tools "${tools[@]}" || install_tools "${tools[@]}" || install_tools "${tools[@]}" ||
     { tail -50 "$work/dnf.log"; die "could not install the build tools"; }
 
 # --- niri ---
@@ -84,35 +89,33 @@ build_wheekboard() {
     DESTDIR=$out meson install -C wheekboard --no-rebuild >/dev/null
 }
 
-# --- Pond ---
+# --- Pond's two plugins and its pictures ---
+# The rest of Pond isn't compiled: install-pond.sh adds it.
 build_pond() {
-    local pond=$out/usr/share/pond-interface qml=$out/usr/lib64/qt6/qml/Pond
+    local qml=$out/usr/lib64/qt6/qml/Pond
+    # Each plugin finds its library beside it.
+    local options=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON)
 
     fetch https://github.com/bflycomputer/pond-interface "$POND_COMMIT" "$work/pond"
     cd "$work/pond"
-    patch -sp1 <"$repo/desktop/patches/pond.patch"
-    cp -r "$repo/desktop/deck" shell/deck
-
-    # Each plugin finds its library beside it, wherever the two are copied.
-    local options=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN')
+    # It asks for a newer Qt than Fedora 44 has, but doesn't use anything of it.
+    sed -i 's/find_package(Qt6 6\.12 /find_package(Qt6 6.11 /' CMakeLists.txt
     cmake -S . -B "$work/system" "${options[@]}" >/dev/null
     cmake --build "$work/system" -j"$(nproc)" >/dev/null
     cmake -S screenshot/native -B "$work/native" "${options[@]}" >/dev/null
     cmake --build "$work/native" -j"$(nproc)" >/dev/null
+    mkdir -p "$qml/Screenshot"
+    cp -r "$work/system/Pond/System" "$qml/System"
+    cp -r "$work/native/Pond/Screenshot/Native" "$qml/Screenshot/Native"
+    find "$work/system" -maxdepth 1 -name 'libpond_system.so*' -exec cp -a -t "$qml/System" {} +
+    find "$work/native" -maxdepth 1 -name 'libpond_screenshot_drag.so*' -exec cp -a -t "$qml/Screenshot/Native" {} +
 
     # The Thor's screens are 1080 lines high, and every update downloads these.
-    mogrify -resize '2560x1600>' -quality 88 -strip wallpaper/included/*.jpg
-
-    mkdir -p "$pond/xdg/quickshell" "$qml/Screenshot"
-    find . -name __pycache__ -prune -exec rm -r {} +
-    cp -r shell screenshot wallpaper config "$pond/"
-    ln -s ../../shell "$pond/xdg/quickshell/pond-shell"
-    cp -r "$work/system/Pond/System" "$qml/System"
-    cp -r wallpaper/desktop "$qml/Wallpaper"
-    cp -r wallpaper/daylight "$qml/Daylight"
-    cp -r screenshot/{qmldir,*.qml,assets,clipboard.py} "$qml/Screenshot/"
-    cp -r "$work/native/Pond/Screenshot/Native" "$qml/Screenshot/Native"
-    install -D -m 0644 LICENSE "$out/usr/share/licenses/pond-interface/LICENSE"
+    mkdir -p "$out/usr/share/pond-interface/wallpaper/included"
+    for picture in wallpaper/included/*.jpg; do
+        magick "$picture" -resize '2560x1600>' -quality 88 -strip \
+            "$out/usr/share/pond-interface/wallpaper/included/${picture##*/}"
+    done
 }
 
 # --- Pond's font ---
@@ -125,9 +128,8 @@ fetch_font() {
     curl -fsSL --retry 3 --create-dirs -o "$out/usr/share/licenses/onest/OFL.txt" "$base/OFL.txt"
 }
 
-case $part in
-    niri) build_niri ;;
-    shell) fetch_font; build_wheekboard; build_pond ;;
-    *) die "unknown part: $part" ;;
-esac
+fetch_font
+build_wheekboard
+build_pond
+build_niri
 du -sh "$out"

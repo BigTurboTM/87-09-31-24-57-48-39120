@@ -119,42 +119,32 @@ jobs:
           wait "$pull" || { cat "$RUNNER_TEMP/pull.log"; exit 1; }
           df -h / | tail -1
 
-      - name: Look for niri built earlier
-        id: niri
+      - name: Look for desktop programs built earlier
+        id: programs
         if: steps.base.outputs.build == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/niri.tar
-          key: niri-${{ steps.base.outputs.digest }}-${{ hashFiles('desktop/versions.env', 'desktop/patches/niri.patch') }}
+          path: ${{ runner.temp }}/programs.tar
+          key: programs-${{ steps.base.outputs.digest }}-${{ hashFiles('desktop/build-programs.sh', 'desktop/versions.env', 'desktop/patches/niri.patch') }}
 
-      - name: Build the desktop
-        if: steps.base.outputs.build == 'true'
+      - name: Build the desktop's programs
+        if: steps.base.outputs.build == 'true' && steps.programs.outputs.cache-hit != 'true'
         env:
           DIGEST: ${{ steps.base.outputs.digest }}
-          HAVE_NIRI: ${{ steps.niri.outputs.cache-hit }}
         run: |
           set -euo pipefail
-          part() {
-              mkdir -p "$RUNNER_TEMP/$1"
-              sudo podman run --rm --entrypoint /repo/desktop/build.sh \
-                  -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/$1:/out" "$ARMADA@$DIGEST" /repo /out "$1"
-          }
-          part shell &
-          shell=$!
-          if [[ "$HAVE_NIRI" != true ]]; then
-              part niri
-              tar -cf "$RUNNER_TEMP/niri.tar" -C "$RUNNER_TEMP/niri" .
-          fi
-          wait "$shell"
+          mkdir "$RUNNER_TEMP/programs"
+          sudo podman run --rm --entrypoint /repo/desktop/build-programs.sh \
+              -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/programs:/out" "$ARMADA@$DIGEST" /repo /out
+          tar -cf "$RUNNER_TEMP/programs.tar" -C "$RUNNER_TEMP/programs" .
 
       # Kept even if a later step fails, as it takes the longest.
-      - name: Keep niri for the next build
-        if: steps.base.outputs.build == 'true' && steps.niri.outputs.cache-hit != 'true'
+      - name: Keep the programs for the next build
+        if: steps.base.outputs.build == 'true' && steps.programs.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/niri.tar
-          key: ${{ steps.niri.outputs.cache-primary-key }}
-
+          path: ${{ runner.temp }}/programs.tar
+          key: ${{ steps.programs.outputs.cache-primary-key }}
 
       - name: Apply our changes to Armada
         if: steps.base.outputs.build == 'true'
@@ -162,12 +152,13 @@ jobs:
           DIGEST: ${{ steps.base.outputs.digest }}
         run: |
           set -euo pipefail
-          # Ours replaces Fedora's niri.
-          sudo tar -xf "$RUNNER_TEMP/niri.tar" --no-same-owner -C "$RUNNER_TEMP/shell"
+          mkdir "$RUNNER_TEMP/desktop"
+          tar -xf "$RUNNER_TEMP/programs.tar" --no-same-owner -C "$RUNNER_TEMP/desktop"
+          desktop/install-pond.sh "$PWD" "$RUNNER_TEMP/desktop"
           sudo podman run -d --name thor --entrypoint sleep \
               -v "$PWD:/run/repo:ro" -v "$RUNNER_TEMP/module:/run/module:ro" \
               -v "$RUNNER_TEMP/armada:/run/armada-source:ro" \
-              -v "$RUNNER_TEMP/shell:/run/desktop:ro" \
+              -v "$RUNNER_TEMP/desktop:/run/desktop:ro" \
               "$ARMADA@$DIGEST" infinity
           # Compare with Armada's own module before it is replaced.
           shipped=$(sudo podman exec thor bash -c 'find /usr/lib/modules -name "rsinput.ko*"')
