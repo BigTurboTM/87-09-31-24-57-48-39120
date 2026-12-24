@@ -1,0 +1,38 @@
+#!/usr/bin/bash
+# Runs once niri is up. Started from Pond's niri config.
+set -uo pipefail
+
+# niri turns the screens the right way up when the kernel says how they are
+# mounted. If it doesn't, both would be sideways, so turn them here.
+turn_screens() {
+    local transform connector
+
+    case ${ARMADA_PANEL_ORIENTATION:-normal} in
+        right) transform=270 ;;
+        left) transform=90 ;;
+        *) return ;;
+    esac
+    for connector in "${ARMADA_PRIMARY_CONNECTOR:-}" "${ARMADA_SECONDARY_CONNECTOR:-}"; do
+        [[ -n "$connector" ]] || continue
+        if niri msg -j outputs | jq -e --arg c "$connector" \
+            '.[$c].logical | . != null and .width < .height' >/dev/null; then
+            niri msg output "$connector" transform "$transform"
+        fi
+    done
+}
+
+start_keyboard() {
+    local schema=com.gitlab.CalcProgrammer1.Wheekboard
+
+    if [[ -n "${ARMADA_VIRTUAL_KEYBOARD_CONNECTOR:-}" &&
+        "$(gsettings get "$schema" preferred-display)" == "''" ]]; then
+        gsettings set "$schema" preferred-display "$ARMADA_VIRTUAL_KEYBOARD_CONNECTOR"
+    fi
+    gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true
+    /usr/bin/wheekboard &
+}
+
+turn_screens
+start_keyboard
+/usr/libexec/kf6/polkit-kde-authentication-agent-1 &
+wait

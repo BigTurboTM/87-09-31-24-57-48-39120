@@ -1,0 +1,12 @@
+#!/usr/bin/bash
+# Show or hide the on-screen keyboard.
+set -euo pipefail
+
+keyboard=(sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0)
+visible=$(busctl --user get-property "${keyboard[@]}" Visible)
+if [[ "$visible" == "b true" ]]; then
+    show=false
+else
+    show=true
+fi
+busctl --user call "${keyboard[@]}" SetVisible b "$show" >/dev/null

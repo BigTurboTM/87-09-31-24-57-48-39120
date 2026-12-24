@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Pond Desktop
+Comment=Pond's interface on niri, adapted for two touchscreens
+Exec=/usr/libexec/thor/pond-session
+TryExec=/usr/bin/niri
+Type=Application
+DesktopNames=niri

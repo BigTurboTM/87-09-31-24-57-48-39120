@@ -1,0 +1,481 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 668c4a8..46e94b1 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1,6 +1,6 @@
+ cmake_minimum_required(VERSION 3.21)
+ project(pond-interface LANGUAGES CXX)
+-find_package(Qt6 6.12 REQUIRED COMPONENTS Gui Qml DBus)
++find_package(Qt6 6.11 REQUIRED COMPONENTS Gui Qml DBus)
+ find_package(KF6NetworkManagerQt REQUIRED)
+ qt_standard_project_setup(REQUIRES 6.7)
+ qt_add_qml_module(pond_system
+diff --git a/config/niri/cfg/keybinds.kdl b/config/niri/cfg/keybinds.kdl
+index 1abef55..cd80bc5 100644
+--- a/config/niri/cfg/keybinds.kdl
++++ b/config/niri/cfg/keybinds.kdl
+@@ -6,14 +6,11 @@ binds {
+     Mod+Shift+ESCAPE                     { show-hotkey-overlay; }
+ 
+     // ─── Applications ───
+-    Mod+Return                          hotkey-overlay-title="Open Terminal: Kitty" { spawn "kitty"; }
+-    Mod+E                               hotkey-overlay-title="File Manager: Nautilus" { spawn "nautilus"; }
++    Mod+Return                          hotkey-overlay-title="Open Terminal: Konsole" { spawn "konsole"; }
++    Mod+E                               hotkey-overlay-title="File Manager: Dolphin" { spawn "dolphin"; }
+ 
+     // Shell defaults: uncomment and edit to override with personal settings.
+-    // Mod+Space                           repeat=false hotkey-overlay-title="Open Launcher" { spawn "/usr/bin/vicinae" "toggle"; }
+-    // Mod+V                               repeat=false hotkey-overlay-title="Open Clipboard History" { spawn "/usr/bin/vicinae" "vicinae://launch/clipboard/history?toggle=true"; }
+     // Mod+K                               hotkey-overlay-title="Switch Keyboard Language" { switch-layout "next"; }
+-    // Mod+L                               hotkey-overlay-title="Lock Screen" { spawn-sh "/usr/bin/qs -p /usr/share/pond-interface/lockscreen ipc call lockscreen lock || /usr/bin/qs -d -p /usr/share/pond-interface/lockscreen"; }
+     // Mod+B                               repeat=false hotkey-overlay-title="Expand/Collapse Sidebar" { spawn "qs" "-c" "pond-shell" "ipc" "call" "sidebar" "toggle"; }
+     // Mod+Comma                           repeat=false hotkey-overlay-title="Toggle Settings" { spawn "qs" "-c" "pond-shell" "ipc" "call" "settings" "toggle"; }
+ 
+diff --git a/config/niri/cfg/layout.kdl b/config/niri/cfg/layout.kdl
+index 04a6745..b1d6ed7 100644
+--- a/config/niri/cfg/layout.kdl
++++ b/config/niri/cfg/layout.kdl
+@@ -1,5 +1,5 @@
+ // Load defaults
+-include "../shell/layout.kdl"
++include "/usr/share/pond-interface/config/niri/shell/layout.kdl"
+ 
+ // Uncomment to override
+ 
+diff --git a/config/niri/cfg/misc.kdl b/config/niri/cfg/misc.kdl
+index ff3793b..f130d25 100644
+--- a/config/niri/cfg/misc.kdl
++++ b/config/niri/cfg/misc.kdl
+@@ -4,7 +4,7 @@ screenshot-path "~/Pictures/Screenshots/Screenshot %Y-%m-%d %-I.%M.%S %p.png"
+ environment {
+     ELECTRON_OZONE_PLATFORM_HINT "auto"
+     QT_QPA_PLATFORM "wayland"
+-    QT_QPA_PLATFORMTHEME "gtk3"
++    QT_QPA_PLATFORMTHEME "kde"
+     QT_WAYLAND_DISABLE_WINDOWDECORATION "1"
+     XDG_CURRENT_DESKTOP "niri"
+     XDG_SESSION_TYPE "wayland"
+diff --git a/config/niri/config.kdl b/config/niri/config.kdl
+index 13b983a..e8bf138 100644
+--- a/config/niri/config.kdl
++++ b/config/niri/config.kdl
+@@ -1,5 +1,6 @@
+-// Shell integration (don't modify these)
+-include "./shell/config.kdl"
++// The desktop itself (don't modify these, updates replace them)
++include "/usr/share/pond-interface/config/niri/shell/config.kdl"
++include "./shell/device.kdl"
+ 
+ // Personal settings (modify these)
+ include "./cfg/animation.kdl"
+@@ -9,4 +10,4 @@ include "./cfg/input.kdl"
+ include "./cfg/display.kdl"
+ include "./cfg/layout.kdl"
+ include "./cfg/rules.kdl"
+-include "./cfg/misc.kdl"
+\ No newline at end of file
++include "./cfg/misc.kdl"
+diff --git a/config/niri/shell/config.kdl b/config/niri/shell/config.kdl
+index fb90315..94fde9d 100644
+--- a/config/niri/shell/config.kdl
++++ b/config/niri/shell/config.kdl
+@@ -2,14 +2,13 @@
+ // Put personal settings in ~/.config/niri/cfg/*.kdl. Don't modify this file.
+ 
+ spawn-sh-at-startup "MALLOC_CONF=narenas:4 qs -c pond-shell"
++spawn-at-startup "/usr/libexec/thor/pond-start"
+ spawn-at-startup "python3" "/usr/share/pond-interface/shell/settings/display/control.py" "publish"
+ 
+ binds {
+     // These are defaults. Personal keybind choices go in ~/.config/niri/cfg/keybinds.kdl
+-    Mod+Space                           repeat=false hotkey-overlay-title="Open Launcher" { spawn "/usr/bin/vicinae" "toggle"; }
+-    Mod+V                               repeat=false hotkey-overlay-title="Open Clipboard History" { spawn "/usr/bin/vicinae" "vicinae://launch/clipboard/history?toggle=true"; }
++    Mod+Space                           repeat=false hotkey-overlay-title="Show Apps" { spawn "qs" "-c" "pond-shell" "ipc" "call" "deck" "toggle"; }
+     Mod+K                               hotkey-overlay-title="Switch Keyboard Language" { switch-layout "next"; }
+-    Mod+L                               hotkey-overlay-title="Lock Screen" { spawn-sh "/usr/bin/qs -p /usr/share/pond-interface/lockscreen ipc call lockscreen lock || /usr/bin/qs -d -p /usr/share/pond-interface/lockscreen"; }
+     Mod+B                               repeat=false hotkey-overlay-title="Expand/Collapse Sidebar" { spawn "qs" "-c" "pond-shell" "ipc" "call" "sidebar" "toggle"; }
+     Mod+Comma                           repeat=false hotkey-overlay-title="Toggle Settings" { spawn "qs" "-c" "pond-shell" "ipc" "call" "settings" "toggle"; }
+ 
+@@ -29,7 +28,7 @@ binds {
+ }
+ 
+ cursor {
+-    xcursor-theme "capitaine-cursors"
++    xcursor-theme "breeze_cursors"
+     xcursor-size 24
+ }
+ 
+@@ -47,8 +46,7 @@ layer-rule {
+ }
+ 
+ layer-rule {
+-    match namespace="^pond-((sidebar|volume|brightness|keyboard)$|calendar-|battery-|notification-|settings-)"
+-    match namespace="^vicinae$"
++    match namespace="^pond-((sidebar|deck|volume|brightness|keyboard)$|calendar-|battery-|notification-|settings-)"
+     background-effect {
+         xray false
+         saturation 1.0
+diff --git a/shell/NiriMsg.qml b/shell/NiriMsg.qml
+index 66ecaf6..7f0d4cb 100644
+--- a/shell/NiriMsg.qml
++++ b/shell/NiriMsg.qml
+@@ -3,6 +3,7 @@ import QtQuick
+ import Quickshell
+ import Quickshell.Io
+ import Pond.Screenshot as Screenshot
++import "deck" as Deck
+ 
+ Singleton {
+   id: root
+@@ -40,7 +41,7 @@ Singleton {
+     const workspace = workspaces.find(workspace => workspace.id === workspaceId);
+     if (!workspace) return;
+     _move(workspace.isFocused ? [] : [{ FocusWorkspace: { reference: { Id: workspaceId } } }], success => {
+-      if (success) Quickshell.execDetached(["vicinae", "open"]);
++      if (success) Deck.State.open();
+     });
+   }
+ 
+@@ -254,7 +255,7 @@ Singleton {
+       if (a.focused && target && !target.isFocused && !dragOrigin && !overviewOpen
+           && !Object.values(_windows).some(w => w.workspaceId === a.id)) {
+         _workspaceLauncherOpen = true;
+-        Quickshell.execDetached(["vicinae", "open"]);
++        Deck.State.open();
+       }
+     } else if (ev.WorkspaceActiveWindowChanged) {
+       const a = ev.WorkspaceActiveWindowChanged;
+@@ -298,7 +299,7 @@ Singleton {
+     if (_workspaceLauncherOpen && (overviewOpen || (focusedWorkspace
+         && Object.values(_windows).some(w => w.workspaceId === focusedWorkspace.id)))) {
+       _workspaceLauncherOpen = false;
+-      Quickshell.execDetached(["vicinae", "close"]);
++      Deck.State.close();
+     }
+     _recompute();
+   }
+diff --git a/shell/settings/State.qml b/shell/settings/State.qml
+index f935f24..722d37a 100644
+--- a/shell/settings/State.qml
++++ b/shell/settings/State.qml
+@@ -17,7 +17,7 @@ Singleton {
+   property string pendingSessionAction: ""
+ 
+   readonly property var sessionActions: [
+-    "lock", "suspend", "reboot", "shutdown"
++    "gamemode", "suspend", "reboot", "shutdown"
+   ]
+   readonly property var pages: [
+     "appearance", "wallpaper", "information", "manual", "display", "arrange", "system", "mouse", "keybinds", "password", "security", "fingerprints", "enroll", "lock", "keyboard", "time", "timezone", "updates"
+diff --git a/shell/settings/Window.qml b/shell/settings/Window.qml
+index d1b57de..1b0be09 100644
+--- a/shell/settings/Window.qml
++++ b/shell/settings/Window.qml
+@@ -54,8 +54,8 @@ PanelWindow {
+ 
+   readonly property var sessionButtons: [
+     {
+-      slot: 4, y: 0, action: "lock", name: "Lock screen",
+-      source: Qt.resolvedUrl("../assets/lock.svg"),
++      slot: 4, y: 0, action: "gamemode", name: "Game Mode",
++      source: Qt.resolvedUrl("../deck/icons/gamepad.svg"),
+       iconWidth: 32, iconHeight: 32,
+       hover: "#FFE51D", control: "#632B0F", labelWidth: 170,
+       dot: false
+@@ -159,6 +159,7 @@ PanelWindow {
+     width: 675
+     height: 538
+     anchors.centerIn: parent
++    scale: Math.min(1, (root.width - 24) / width, (root.height - 24) / height)
+     clip: false
+     enabled: root.cardsOpen
+     visible: opacity > 0
+diff --git a/shell/settings/appearance/State.qml b/shell/settings/appearance/State.qml
+index 62f76e7..025313d 100644
+--- a/shell/settings/appearance/State.qml
++++ b/shell/settings/appearance/State.qml
+@@ -22,7 +22,7 @@ Singleton {
+   property string error: ""
+   signal keyboardBrightnessChanged(string outputName, real value)
+   readonly property bool pickingWallpaper: picker.running
+-  readonly property bool busy: action.running || launcherTheme.running || picker.running
++  readonly property bool busy: action.running || picker.running
+   readonly property bool active: Settings.State.opened && Settings.State.page === "appearance"
+   readonly property bool wallpapersActive: Settings.State.opened && Settings.State.page === "wallpaper"
+   readonly property bool brightnessAvailable: display.brightness !== undefined && display.brightness !== null
+@@ -82,12 +82,6 @@ Singleton {
+       else if (root.active) root.refresh();
+     }
+   }
+-  Process {
+-    id: launcherTheme
+-    onExited: exitCode => {
+-      if (exitCode !== 0) root.error = "Theme saved, but the launcher theme could not be updated.";
+-    }
+-  }
+   FileView {
+     path: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/background"
+     preload: false
+@@ -123,9 +117,6 @@ Singleton {
+       const result = JSON.parse(text);
+       if (result.error) error = result.error;
+       if (result.theme) {
+-        const themed = ["hazel", "wisteria", "north"].includes(result.theme);
+-        launcherTheme.command = ["vicinae", "theme", "set", themed ? "pond-" + result.theme : "default"];
+-        launcherTheme.running = true;
+         Shell.Theme.reload();
+       }
+       if (result.mode) wallpaperFile.reload();
+diff --git a/shell/settings/appearance/control.py b/shell/settings/appearance/control.py
+index 040ba3e..5ef18f4 100755
+--- a/shell/settings/appearance/control.py
++++ b/shell/settings/appearance/control.py
+@@ -44,9 +44,13 @@ def brightness_device(output, cached=""):
+                 device = {"kind": "ddc", "device": bus[1]}
+                 break
+     elif not device:
+-        devices = sorted(Path("/sys/class/backlight").glob("*"))
++        # Each of the two screens has its own backlight.
++        named = {os.environ.get("ARMADA_PRIMARY_CONNECTOR"): os.environ.get("ARMADA_PRIMARY_BACKLIGHT"),
++                 os.environ.get("ARMADA_SECONDARY_CONNECTOR"): os.environ.get("ARMADA_SECONDARY_BACKLIGHT")}
++        devices = [named[output]] if named.get(output) else sorted(
++            path.name for path in Path("/sys/class/backlight").glob("*"))
+         if devices:
+-            device = {"kind": "backlight", "device": devices[0].name}
++            device = {"kind": "backlight", "device": devices[0]}
+     try:
+         if device and device["kind"] == "ddc":
+             value = run("ddcutil", "-b", device["device"], "getvcp", "10", "--brief",
+@@ -90,7 +94,10 @@ def set_brightness(output, value, cached=""):
+         run("ddcutil", "-b", device["device"], "--noverify", "--enable-dynamic-sleep",
+             "--sleep-multiplier=0.05", "setvcp", "10", str(round(value * device["max"])))
+     else:
+-        run("brightnessctl", "-d", device["device"], "set", f"{round(value * 100)}%")
++        # logind lets the session that is in use change the brightness.
++        run("busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
++            "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight",
++            device["device"], str(max(1, round(value * device["max"]))))
+     return {"brightness": value}
+ 
+ 
+diff --git a/shell/settings/session.py b/shell/settings/session.py
+index bbb9003..ce75dfb 100644
+--- a/shell/settings/session.py
++++ b/shell/settings/session.py
+@@ -1,39 +1,14 @@
+ #!/usr/bin/env python3
+-"""Run session actions, using Pond's confirmed session lock before suspend."""
+-from pathlib import Path
++"""Run session actions."""
+ import subprocess
+ import sys
+-import time
+-
+-
+-def run(action):
+-    if action in ('reboot', 'shutdown'):
+-        subprocess.run(['systemctl', 'reboot' if action == 'reboot' else 'poweroff'], check=True)
+-        return
+-    if action not in ('lock', 'suspend'):
+-        raise ValueError('Unsupported session action')
+-    method = 'lock' if action == 'lock' else 'lockAndSuspend'
+-    installed = Path('/usr/share/pond-interface/lockscreen')
+-    local = Path(__file__).resolve().parents[2] / 'lockscreen'
+-    # Reuse an existing installed or source instance before starting one.
+-    paths = list(dict.fromkeys((installed, local)))
+-    for path in paths:
+-        result = subprocess.run(['qs', '-p', str(path), 'ipc', 'call', 'lockscreen', method],
+-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+-        if result.returncode == 0:
+-            return
+-    path = installed if installed.is_dir() else local
+-    subprocess.run(['qs', '-d', '-p', str(path)], check=True)
+-    if action == 'lock':
+-        return
+-    for _ in range(30):
+-        result = subprocess.run(['qs', '-p', str(path), 'ipc', 'call', 'lockscreen', method],
+-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+-        if result.returncode == 0:
+-            return
+-        time.sleep(0.1)
+-    raise RuntimeError('Pond lockscreen did not start; refusing to suspend')
+ 
++ACTIONS = {
++    'gamemode': ['steamos-session-select', 'gamescope'],
++    'suspend': ['systemctl', 'suspend'],
++    'reboot': ['systemctl', 'reboot'],
++    'shutdown': ['systemctl', 'poweroff'],
++}
+ 
+ if __name__ == '__main__':
+-    run(sys.argv[1])
++    subprocess.run(ACTIONS[sys.argv[1]], check=True)
+diff --git a/shell/settings/system/Idle.qml b/shell/settings/system/Idle.qml
+index dc053bf..bd0c4a5 100644
+--- a/shell/settings/system/Idle.qml
++++ b/shell/settings/system/Idle.qml
+@@ -7,7 +7,7 @@ import Quickshell.Services.UPower
+ 
+ Singleton {
+   id: root
+-  readonly property var defaults: ({lock: 0, display: 0, sleep: 0})
++  readonly property var defaults: ({lock: 0, display: 300, sleep: 0})
+   readonly property var choices: [0, 60, 120, 180, 300, 600, 900, 1200, 1500, 1800, 2700, 3600, 7200, 10800, 14400, 18000]
+   readonly property var options: choices.map(seconds => ({label: label(seconds), value: String(seconds)}))
+   property var timeouts: ({pluggedIn: defaults, battery: defaults})
+diff --git a/shell/settings/system/Lock.qml b/shell/settings/system/Lock.qml
+index 61ff026..d730711 100644
+--- a/shell/settings/system/Lock.qml
++++ b/shell/settings/system/Lock.qml
+@@ -8,13 +8,12 @@ import "../.." as Shell
+ Settings.Modal {
+   id: root
+   objectName: "lockPanel"
+-  title: "Lock & sleep"; closeLabel: "Back to System"; bodyTop: 92
++  title: "Sleep"; closeLabel: "Back to System"; bodyTop: 92
+   contentHeight: fields.height + 30
+   property string power: System.Idle.source
+   property string dropdownField: ""
+   property real dropdownCenter: 0
+   readonly property var rows: [
+-    {key: "lock", title: "Lock screen after inactivity for"},
+     {key: "display", title: "Turn display off after inactivity for"},
+     {key: "sleep", title: "Sleep after inactivity"}
+   ]
+diff --git a/shell/settings/system/Panel.qml b/shell/settings/system/Panel.qml
+index ddd06b6..433ed9f 100644
+--- a/shell/settings/system/Panel.qml
++++ b/shell/settings/system/Panel.qml
+@@ -28,7 +28,7 @@ Settings.Modal {
+     Settings.Field {
+       objectName: "systemLock"
+       width: parent.width; navigation: true
+-      title: "Lock & sleep"; value: System.Idle.label(System.Idle.current.lock)
++      title: "Sleep"; value: System.Idle.label(System.Idle.current.sleep)
+       onClicked: Settings.State.openPage("lock")
+     }
+     Settings.Field {
+@@ -44,18 +44,6 @@ Settings.Modal {
+       value: [System.State.timezoneCity, System.DateTime.timeFormat + "-hour"].filter(Boolean).join(", ")
+       onClicked: Settings.State.openPage("time")
+     }
+-    Settings.Field {
+-      objectName: "systemPassword"
+-      width: parent.width; navigation: true
+-      title: System.Reader.present ? "Password & Fingerprints" : "Change password"
+-      onClicked: Settings.State.openPage(System.Reader.present ? "security" : "password")
+-    }
+-    Settings.Field {
+-      objectName: "systemUpdates"
+-      width: parent.width; navigation: true
+-      title: "Updates"
+-      onClicked: Settings.State.openPage("updates")
+-    }
+     Text {
+       width: parent.width; visible: !!System.State.error
+       text: System.State.error; color: "#ffb4ab"; wrapMode: Text.Wrap
+diff --git a/shell/shell.qml b/shell/shell.qml
+index 4053b9a..6740723 100644
+--- a/shell/shell.qml
++++ b/shell/shell.qml
+@@ -5,6 +5,7 @@ import Quickshell.Io
+ import Quickshell.Wayland
+ import "battery" as Battery
+ import "calendar" as Calendar
++import "deck" as Deck
+ import "settings" as Settings
+ import "settings/appearance" as Appearance
+ import "settings/system" as System
+@@ -20,19 +21,12 @@ ShellRoot {
+ 
+   Logind {
+     id: logind
+-    sleepInhibited: true
+-    onPreparingForSleepChanged: {
+-      if (preparingForSleep)
+-        sleepLock.running = true;
+-      else
+-        sleepInhibited = true;
+-    }
+-    onLockRequested: Quickshell.execDetached(["python3", Quickshell.shellDir + "/settings/session.py", "lock"])
++    // There is no lock screen: the on-screen keyboard couldn't type its password.
++    sleepInhibited: false
+   }
+ 
+   Variants {
+     readonly property var commands: ({
+-      lock: ["python3", Quickshell.shellDir + "/settings/session.py", "lock"],
+       sleep: ["python3", Quickshell.shellDir + "/settings/session.py", "suspend"]
+     })
+     model: Object.keys(commands).filter(key => System.Idle.current[key] > 0)
+@@ -46,24 +40,6 @@ ShellRoot {
+ 
+   IdleFade {}
+ 
+-  Process {
+-    id: sleepLock
+-    command: ["sh", "-c", "python3 \"$0\" lock; for _ in $(seq 40); do qs -p /usr/share/pond-interface/lockscreen ipc call lockscreen isSecure 2>/dev/null | grep -qx true && exit; sleep 0.1; done", Quickshell.shellDir + "/settings/session.py"]
+-    onExited: if (logind.preparingForSleep) logind.sleepInhibited = false
+-  }
+-
+-  FileView {
+-    path: Quickshell.screens.length
+-        ? (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/pond-interface/manual-shown"
+-        : ""
+-    printErrors: false
+-    onLoadFailed: error => {
+-      if (error !== FileViewError.FileNotFound) return;
+-      Settings.State.open("", "manual");
+-      Qt.callLater(() => setText("shown\n"));
+-    }
+-  }
+-
+   IpcHandler {
+     target: "sidebar"
+     function toggle() { root.expanded = !root.expanded; }
+@@ -88,6 +64,7 @@ ShellRoot {
+     model: Quickshell.screens
+     delegate: Scope {
+       required property var modelData
++      Deck.Pill { screen: modelData }
+       Wallpaper.Window {
+         screen: modelData
+         custom: Appearance.State.wallpaperMode === "custom"
+@@ -98,6 +75,14 @@ ShellRoot {
+     }
+   }
+ 
++  Variants {
++    model: Quickshell.screens.filter(screen => screen.name === Deck.State.outputName)
++    delegate: Deck.Window {
++      required property var modelData
++      screen: modelData
++    }
++  }
++
+   Variants {
+     model: Quickshell.screens.filter(screen => Displays.hasSidebar(screen.name))
+     delegate: Scope {
+diff --git a/shell/updates/State.qml b/shell/updates/State.qml
+index e178ae1..3a8aecb 100644
+--- a/shell/updates/State.qml
++++ b/shell/updates/State.qml
+@@ -40,7 +40,7 @@ Singleton {
+   Process {
+     id: backgroundQuery
+     command: ["systemctl", "is-enabled", "--quiet", "pond-pm-download.timer"]
+-    running: true
++    running: false
+     onExited: exitCode => { if (!backgroundAction.running) root.background = exitCode === 0; }
+   }
+ 
+@@ -51,7 +51,8 @@ Singleton {
+ 
+   Timer {
+     interval: 12 * 60 * 60 * 1000
+-    running: true
++    // Updates come from Armada's updater in Game Mode, not from Pond's.
++    running: false
+     repeat: true
+     triggeredOnStart: true
+     onTriggered: check.running = true

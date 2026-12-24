@@ -1,0 +1,408 @@
+diff --git a/niri-config/src/input.rs b/niri-config/src/input.rs
+index dceb5c6c..604ae5d6 100644
+--- a/niri-config/src/input.rs
++++ b/niri-config/src/input.rs
+@@ -377,6 +377,19 @@ pub struct Touch {
+     pub calibration_matrix: Option<Vec<f32>>,
+     #[knuffel(child, unwrap(argument))]
+     pub map_to_output: Option<String>,
++    #[knuffel(child, unwrap(argument))]
++    pub edge_swipe: Option<u16>,
++    #[knuffel(children(name = "device"))]
++    pub devices: Vec<TouchDevice>,
++}
++
++/// Settings for one touchscreen, matched by its input device name.
++#[derive(knuffel::Decode, Debug, Default, Clone, PartialEq)]
++pub struct TouchDevice {
++    #[knuffel(argument)]
++    pub name: String,
++    #[knuffel(child, unwrap(argument))]
++    pub map_to_output: Option<String>,
+ }
+ 
+ #[derive(knuffel::Decode, Debug, Clone, Copy, PartialEq)]
+diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
+index 329b7669..1faa08d7 100644
+--- a/niri-config/src/lib.rs
++++ b/niri-config/src/lib.rs
+@@ -726,6 +726,10 @@ mod tests {
+ 
+                 touch {
+                     map-to-output "eDP-1"
++                    edge-swipe 16
++                    device "bottom_touchscreen" {
++                        map-to-output "DSI-1"
++                    }
+                 }
+ 
+                 disable-power-key-handling
+@@ -1121,6 +1125,17 @@ mod tests {
+                     map_to_output: Some(
+                         "eDP-1",
+                     ),
++                    edge_swipe: Some(
++                        16,
++                    ),
++                    devices: [
++                        TouchDevice {
++                            name: "bottom_touchscreen",
++                            map_to_output: Some(
++                                "DSI-1",
++                            ),
++                        },
++                    ],
+                 },
+                 disable_power_key_handling: true,
+                 warp_mouse_to_focus: Some(
+diff --git a/src/backend/tty.rs b/src/backend/tty.rs
+index 5368c7ec..81ef4f66 100644
+--- a/src/backend/tty.rs
++++ b/src/backend/tty.rs
+@@ -8,7 +8,7 @@ use std::path::Path;
+ use std::rc::Rc;
+ use std::sync::{Arc, Mutex};
+ use std::time::Duration;
+-use std::{io, mem};
++use std::{env, io, mem};
+ 
+ use anyhow::{anyhow, bail, ensure, Context};
+ use bytemuck::cast_slice_mut;
+@@ -784,8 +784,9 @@ impl Tty {
+             // Software EGL devices (e.g., llvmpipe/softpipe) are rejected for now. They have some
+             // problems (segfault on importing dmabufs from other renderers) and need to be
+             // excluded from some places like DRM leasing.
++            // Tests on virtual screens have nothing else to render with.
+             ensure!(
+-                !egl_device.is_software(),
++                !egl_device.is_software() || env::var_os("NIRI_ALLOW_SOFTWARE_EGL").is_some(),
+                 "software EGL renderers are skipped"
+             );
+ 
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index f1ad4932..87c12c09 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -19,6 +19,7 @@ use smithay::backend::input::{
+     TabletToolTipState, TouchEvent,
+ };
+ use smithay::backend::libinput::LibinputInputBackend;
++use smithay::desktop::LayerSurface;
+ use smithay::input::dnd::DnDGrab;
+ use smithay::input::keyboard::{keysyms, FilterResult, Keysym, Layout, ModifiersState};
+ use smithay::input::pointer::{
+@@ -37,7 +38,9 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+ use smithay::utils::{Logical, Point, Rectangle, Transform, SERIAL_COUNTER};
+ use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitor;
+ use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraint};
++use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
+ use smithay::wayland::tablet_manager::{TabletDescriptor, TabletSeatTrait};
++use touch_edge_grab::TouchEdgeGrab;
+ use touch_overview_grab::TouchOverviewGrab;
+ 
+ use self::move_grab::MoveGrab;
+@@ -53,7 +56,7 @@ use crate::niri::{CastTarget, PointerVisibility, State};
+ use crate::ui::mru::{WindowMru, WindowMruUi};
+ use crate::ui::screenshot_ui::ScreenshotUi;
+ use crate::utils::spawning::{spawn, spawn_sh};
+-use crate::utils::{center, get_monotonic_time, CastSessionId, ResizeEdge};
++use crate::utils::{center, get_monotonic_time, output_size, CastSessionId, ResizeEdge};
+ 
+ pub mod backend_ext;
+ pub mod move_grab;
+@@ -64,6 +67,7 @@ pub mod scroll_swipe_gesture;
+ pub mod scroll_tracker;
+ pub mod spatial_movement_grab;
+ pub mod swipe_tracker;
++pub mod touch_edge_grab;
+ pub mod touch_overview_grab;
+ pub mod touch_resize_grab;
+ 
+@@ -3000,7 +3004,10 @@ impl State {
+                 // FIXME: granular.
+                 self.niri.queue_redraw_all();
+             } else if let Some(output) = self.niri.output_under_cursor() {
+-                self.niri.layout.focus_output(&output);
++                let layer_under = self.niri.contents_under(pointer.current_location()).layer;
++                if !layer_refuses_keyboard_focus(layer_under.as_ref()) {
++                    self.niri.layout.focus_output(&output);
++                }
+ 
+                 // FIXME: granular.
+                 self.niri.queue_redraw_all();
+@@ -4053,7 +4060,28 @@ impl State {
+         &self,
+         evt: &impl AbsolutePositionEvent<I>,
+     ) -> Option<Point<f64, Logical>> {
+-        self.compute_absolute_location(evt, self.niri.output_for_touch())
++        let device_name = evt.device().name();
++        self.compute_absolute_location(evt, self.niri.output_for_touch(&device_name))
++    }
++
++    /// Returns the output if a touch at this position should start an edge swipe.
++    fn output_for_edge_swipe(
++        &self,
++        pos: Point<f64, Logical>,
++        layer: Option<&LayerSurface>,
++    ) -> Option<Output> {
++        let edge = f64::from(self.niri.config.borrow().input.touch.edge_swipe?);
++        if self.niri.is_locked() {
++            return None;
++        }
++
++        // Leave panels and on-screen keyboards alone.
++        if layer.is_some_and(|layer| matches!(layer.layer(), Layer::Top | Layer::Overlay)) {
++            return None;
++        }
++
++        let (output, pos_within_output) = self.niri.output_under(pos)?;
++        (pos_within_output.y >= output_size(output).h - edge).then(|| output.clone())
+     }
+ 
+     fn on_touch_down<I: InputBackend>(&mut self, evt: I::TouchDownEvent) {
+@@ -4145,6 +4173,16 @@ impl State {
+                     window,
+                 );
+                 handle.set_grab(self, grab, serial);
++            } else if let Some(output) = (!mod_down)
++                .then(|| self.output_for_edge_swipe(pos, under.layer.as_ref()))
++                .flatten()
++            {
++                let start_data = TouchGrabStartData {
++                    focus: None,
++                    slot,
++                    location: pos,
++                };
++                handle.set_grab(self, TouchEdgeGrab::new(start_data, output), serial);
+             } else if let Some((window, _)) = under.window {
+                 self.niri.layout.activate_window(&window);
+ 
+@@ -4165,7 +4203,9 @@ impl State {
+                 // FIXME: granular.
+                 self.niri.queue_redraw_all();
+             } else if let Some(output) = under.output {
+-                self.niri.layout.focus_output(&output);
++                if !layer_refuses_keyboard_focus(under.layer.as_ref()) {
++                    self.niri.layout.focus_output(&output);
++                }
+ 
+                 // FIXME: granular.
+                 self.niri.queue_redraw_all();
+@@ -4491,6 +4531,15 @@ fn find_configured_switch_action(
+         .map(|switch_action| Action::Spawn(switch_action.spawn.clone()))
+ }
+ 
++/// Whether this is a layer surface that never wants the keyboard.
++///
++/// Pressing one, like a key on an on-screen keyboard, must not move the focus to its output.
++fn layer_refuses_keyboard_focus(layer: Option<&LayerSurface>) -> bool {
++    layer.is_some_and(|layer| {
++        layer.cached_state().keyboard_interactivity == KeyboardInteractivity::None
++    })
++}
++
+ fn modifiers_from_state(mods: ModifiersState) -> Modifiers {
+     let mut modifiers = Modifiers::empty();
+     if mods.ctrl {
+diff --git a/src/input/touch_edge_grab.rs b/src/input/touch_edge_grab.rs
+new file mode 100644
+index 00000000..2b4f34c4
+--- /dev/null
++++ b/src/input/touch_edge_grab.rs
+@@ -0,0 +1,172 @@
++use std::time::Duration;
++
++use smithay::input::touch::{
++    DownEvent, GrabStartData as TouchGrabStartData, MotionEvent, OrientationEvent, ShapeEvent,
++    TouchGrab, TouchInnerHandle, UpEvent,
++};
++use smithay::input::SeatHandler;
++use smithay::output::Output;
++use smithay::utils::{Logical, Point, Serial};
++
++use crate::niri::State;
++
++/// A swipe that started at the bottom edge of a touchscreen.
++///
++/// Moving sideways scrolls through the windows, and moving up opens the overview. Both follow the
++/// finger.
++pub struct TouchEdgeGrab {
++    start_data: TouchGrabStartData<State>,
++    last_location: Point<f64, Logical>,
++    output: Output,
++    gesture: GestureState,
++}
++
++#[derive(Debug, Clone, Copy)]
++enum GestureState {
++    Recognizing,
++    ViewOffset,
++    Overview,
++}
++
++impl TouchEdgeGrab {
++    pub fn new(start_data: TouchGrabStartData<State>, output: Output) -> Self {
++        Self {
++            last_location: start_data.location,
++            start_data,
++            output,
++            gesture: GestureState::Recognizing,
++        }
++    }
++
++    fn on_ungrab(&mut self, state: &mut State) {
++        let layout = &mut state.niri.layout;
++        match self.gesture {
++            GestureState::Recognizing => (),
++            GestureState::ViewOffset => {
++                layout.view_offset_gesture_end(Some(false));
++            }
++            GestureState::Overview => {
++                layout.overview_gesture_end();
++            }
++        }
++        state.niri.queue_redraw_all();
++    }
++}
++
++impl TouchGrab<State> for TouchEdgeGrab {
++    fn down(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        _focus: Option<(<State as SeatHandler>::TouchFocus, Point<f64, Logical>)>,
++        event: &DownEvent,
++        seq: Serial,
++    ) {
++        handle.down(data, None, event, seq);
++    }
++
++    fn up(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        event: &UpEvent,
++        seq: Serial,
++    ) {
++        handle.up(data, event, seq);
++
++        if event.slot == self.start_data.slot {
++            handle.unset_grab(self, data);
++        }
++    }
++
++    fn motion(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        _focus: Option<(<State as SeatHandler>::TouchFocus, Point<f64, Logical>)>,
++        event: &MotionEvent,
++        seq: Serial,
++    ) {
++        handle.motion(data, None, event, seq);
++
++        if event.slot != self.start_data.slot {
++            return;
++        }
++
++        let timestamp = Duration::from_millis(u64::from(event.time));
++        let layout = &mut data.niri.layout;
++
++        if matches!(self.gesture, GestureState::Recognizing) {
++            let c = event.location - self.start_data.location;
++
++            // Check if the gesture moved far enough to decide. Threshold copied from libadwaita.
++            if c.x * c.x + c.y * c.y < 16. * 16. {
++                return;
++            }
++
++            if c.x.abs() > c.y.abs() {
++                layout.view_offset_gesture_begin(&self.output, None, false);
++                self.gesture = GestureState::ViewOffset;
++            } else {
++                layout.overview_gesture_begin();
++                self.gesture = GestureState::Overview;
++            }
++        }
++
++        let delta = event.location - self.last_location;
++        self.last_location = event.location;
++
++        let ongoing = match self.gesture {
++            GestureState::Recognizing => unreachable!(),
++            GestureState::ViewOffset => layout
++                .view_offset_gesture_update(-delta.x, timestamp, false)
++                .is_some(),
++            GestureState::Overview => layout
++                .overview_gesture_update(-delta.y, timestamp)
++                .is_some(),
++        };
++
++        if ongoing {
++            data.niri.queue_redraw_all();
++        } else {
++            handle.unset_grab(self, data);
++        }
++    }
++
++    fn frame(&mut self, data: &mut State, handle: &mut TouchInnerHandle<'_, State>, seq: Serial) {
++        handle.frame(data, seq);
++    }
++
++    fn cancel(&mut self, data: &mut State, handle: &mut TouchInnerHandle<'_, State>, seq: Serial) {
++        handle.cancel(data, seq);
++        handle.unset_grab(self, data);
++    }
++
++    fn shape(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        event: &ShapeEvent,
++        seq: Serial,
++    ) {
++        handle.shape(data, event, seq);
++    }
++
++    fn orientation(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        event: &OrientationEvent,
++        seq: Serial,
++    ) {
++        handle.orientation(data, event, seq);
++    }
++
++    fn start_data(&self) -> &TouchGrabStartData<State> {
++        &self.start_data
++    }
++
++    fn unset(&mut self, data: &mut State) {
++        self.on_ungrab(data);
++    }
++}
+diff --git a/src/niri.rs b/src/niri.rs
+index ec40e01c..31ba4021 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -3613,8 +3613,18 @@ impl Niri {
+         }
+     }
+ 
+-    pub fn output_for_touch(&self) -> Option<&Output> {
++    /// Returns the output for a touchscreen.
++    ///
++    /// A touchscreen that is mapped to an output that isn't there has no output, rather than
++    /// touching a different screen.
++    pub fn output_for_touch(&self, device_name: &str) -> Option<&Output> {
+         let config = self.config.borrow();
++        let device = config.input.touch.devices.iter();
++        let mut device = device.filter(|device| device.name == device_name);
++        if let Some(name) = device.find_map(|device| device.map_to_output.as_ref()) {
++            return self.output_by_name_match(name);
++        }
++
+         let map_to_output = config.input.touch.map_to_output.as_ref();
+         map_to_output
+             .and_then(|name| self.output_by_name_match(name))
