@@ -19,7 +19,7 @@ concurrency:
 env:
   ARMADA: ghcr.io/armada-os/armada
   CHANNEL: stable
-  CRANE_VERSION: 
+  CRANE_VERSION: v0.22.1
   CRANE_SHA256: 898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110
 
 jobs:
