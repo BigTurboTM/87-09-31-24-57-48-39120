@@ -117,6 +117,24 @@ index fb90315..50890bd 100644
      background-effect {
          xray false
          saturation 1.0
+diff --git a/config/niri/shell/layout.kdl b/config/niri/shell/layout.kdl
+index 21e9c6a..f8dc237 100644
+--- a/config/niri/shell/layout.kdl
++++ b/config/niri/shell/layout.kdl
+@@ -16,10 +16,11 @@ layout {
+         off
+     }
+ 
++    // The Thor's screens are small: one app fills them, or two share them.
++    default-column-width { proportion 1.0; }
+     preset-column-widths {
+-        proportion 0.33333
+         proportion 0.5
+-        proportion 0.66667
++        proportion 1.0
+     }
+ 
+ }
 diff --git a/shell/Displays.qml b/shell/Displays.qml
 index 3d3d98b..77d16b8 100644
 --- a/shell/Displays.qml
