@@ -143,7 +143,7 @@ def main():
     wait("the top screen is upright", lambda: niri("outputs")[TOP]["logical"]["width"] == 853)
     wait("the bottom screen is upright", lambda: niri("outputs")[BOTTOM]["logical"]["width"] == 496)
     wait("the sidebar is on the top screen", lambda: "pond-sidebar" in layers(TOP))
-    wait("the deck is on the bottom screen", lambda: layers(BOTTOM).get("pond-deck") == "Bottom")
+    wait("the keyboard is on the bottom screen", lambda: layers(BOTTOM).get("pond-deck") == "Top")
     wait("the sidebar is only on the top screen", lambda: "pond-sidebar" not in layers(BOTTOM))
     time.sleep(4)
     picture("1-start")
@@ -152,31 +152,29 @@ def main():
                             capture_output=True, text=True, check=False).stdout
     wait("the system settings can be read", lambda: "timezones" in json.loads(helper), 1)
 
-    # The deck's first button.
-    touch("bottom", 0.11, 0.87)
-    wait("the Overview button opens the overview", lambda: niri("overview-state")["is_open"], 5)
-    # The deck moves above the overview, and a tap during that is lost.
-    wait("the buttons stay usable during it", lambda: layers(BOTTOM).get("pond-deck") == "Top", 5)
+    apps, overview, close = (0.806, 0.068), (0.806, 0.18), (0.927, 0.068)
+    touch("bottom", *overview)
+    wait("the Overview key opens the overview", lambda: niri("overview-state")["is_open"], 5)
     time.sleep(0.5)
-    touch("bottom", 0.11, 0.87)
+    touch("bottom", *overview)
     wait("and closes it", lambda: not niri("overview-state")["is_open"], 5)
 
     # The mouse goes to the bottom edge of the bottom screen, past the middle of the top one.
     mouse((-5000, -5000), (400, 0), (0, 5000), (0, -50))
     picture("2-mouse")
     wait("the overview is closed before that tap", lambda: not niri("overview-state")["is_open"], 1)
-    touch("bottom", 0.11, 0.87)
+    touch("bottom", *overview)
     wait("the first tap after using a mouse works", lambda: niri("overview-state")["is_open"], 5)
     subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
     time.sleep(1)
 
     # Dolphin, at the end of the first row.
-    touch("bottom", 0.87, 0.12)
+    touch("bottom", *apps)
+    picture("2-apps")
+    touch("bottom", 0.87, 0.35)
     wait("tapping an app opens it", lambda: len(windows()) == 1, 40)
     wait("it opens on the top screen", lambda: niri("focused-output")["name"] == TOP and windows()[0]["is_focused"])
     picture("2-opened")
-
-    wait("the keyboard and trackpad take the bottom screen", lambda: layers(BOTTOM).get("pond-deck") == "Top")
 
     # The last one also writes down what the mouse does.
     log = HOME / "typed"
@@ -225,23 +223,41 @@ def main():
     wait("the window keeps the focus",
          lambda: niri("focused-window")["id"] == focused["id"] and niri("focused-output")["name"] == TOP)
 
-    touch("bottom", 0.927, 0.18)
-    wait("the Overview key opens the overview", lambda: niri("overview-state")["is_open"], 5)
-    touch("bottom", 0.927, 0.18)
-    wait("and closes it again", lambda: not niri("overview-state")["is_open"], 5)
+    reported("the Apps key brings the letters back too", lambda got: got == "e", tap(*apps), tap(*apps), tap(*e))
 
-    touch("bottom", 0.927, 0.068)
-    wait("the Apps key brings the apps back", lambda: layers(BOTTOM).get("pond-deck") == "Bottom", 5)
-    touch("bottom", 0.73, 0.87)
-    wait("the Keyboard button leaves them", lambda: layers(BOTTOM).get("pond-deck") == "Top", 5)
+    def on_bottom():
+        spaces = [w["id"] for w in niri("workspaces") if w["output"] == BOTTOM]
+        return [w["id"] for w in windows() if w["workspace_id"] in spaces]
 
     subprocess.run(["niri", "msg", "action", "move-window-to-monitor-down"], check=False)
-    wait("a window on the bottom screen covers the keyboard", lambda: layers(BOTTOM).get("pond-deck") == "Bottom", 5)
-    wait("and gets one that opens for text", lambda: "osk" in layers(BOTTOM))
-    picture("4-covered")
-    subprocess.run(["niri", "msg", "action", "move-window-to-monitor-up"], check=False)
-    wait("which leaves with it",
-         lambda: "osk" not in layers(BOTTOM) and layers(BOTTOM).get("pond-deck") == "Top")
+    wait("a window moved to the bottom screen goes back", lambda: not on_bottom(), 5)
+    wait("and keeps the focus", lambda: niri("focused-window")["id"] == focused["id"], 5)
+
+    # Xwayland lists a screen that comes back later last.
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "sh", "-c",
+                    f"/test/monitors.py >{HOME}/monitors.new 2>&1; mv {HOME}/monitors.new {HOME}/monitors"], check=False)
+    monitors = HOME / "monitors"
+    wait("X11 programs can ask for the screens", monitors.exists)
+    print(f"      X11 screens: {monitors.read_text() if monitors.exists() else None}", flush=True)
+    wait("X11 games see the top screen first", lambda: monitors.read_text().startswith(TOP), 1)
+
+    # Closing and opening the lid, or a top screen that is late.
+    subprocess.run(["niri", "msg", "output", TOP, "off"], check=False)
+    wait("with the top screen off, windows are on the bottom one", lambda: len(on_bottom()) == len(windows()))
+    wait("and the keyboard makes room for them", lambda: "pond-deck" not in layers(BOTTOM))
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "konsole", "-e", "sleep", "1000"], check=False)
+    wait("an app can start there", lambda: len(on_bottom()) == 5, 30)
+    wait("it gets a keyboard that opens for text", lambda: "osk" in layers(BOTTOM))
+    picture("4-one-screen")
+    subprocess.run(["niri", "msg", "output", TOP, "on"], check=False)
+    wait("once the top screen is back, all windows go there", lambda: len(windows()) == 5 and not on_bottom())
+    wait("and the keyboard is back", lambda: layers(BOTTOM).get("pond-deck") == "Top" and "osk" not in layers(BOTTOM))
+    wait("the sidebar is back on top", lambda: "pond-sidebar" in layers(TOP) and "pond-sidebar" not in layers(BOTTOM))
+    picture("4-both-again")
+    subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
+    time.sleep(1)
+    reported("its keys still reach the top screen", lambda got: got == "e", tap(*e))
+    reported("and so does the trackpad", lambda got: got.count(left) == 2, swipe(0.3, 0.1, 0.4, 0.12), tap(0.5, 0.1))
 
     touch("top", 0.4, 0.995, 0.95, 0.985, 0.25)
     wait("swiping along the edge goes to another window", lambda: niri("focused-window")["id"] != focused["id"])
@@ -251,6 +267,12 @@ def main():
     picture("6-overview")
     subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
 
+    dolphin = next(w["id"] for w in windows() if w["app_id"] == "org.kde.dolphin")
+    subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(dolphin)], check=False)
+    time.sleep(2)
+    touch("bottom", *close)
+    wait("the Close key closes the app on the top screen", lambda: dolphin not in [w["id"] for w in windows()] and len(windows()) == 4, 10)
+
     subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "settings", "open", ""], check=False,
                    env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
     picture("7-settings")
@@ -258,13 +280,6 @@ def main():
                    env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
     picture("8-system")
     wait("the shell is still running", lambda: "pond-sidebar" in layers(TOP), 1)
-
-    subprocess.run(["niri", "msg", "action", "spawn", "--", "sh", "-c",
-                    f"/test/monitors.py >{HOME}/monitors.new 2>&1; mv {HOME}/monitors.new {HOME}/monitors"], check=False)
-    monitors = HOME / "monitors"
-    wait("X11 programs can ask for the screens", monitors.exists)
-    print(f"      X11 screens: {monitors.read_text() if monitors.exists() else None}", flush=True)
-    wait("X11 games see the top screen first", lambda: monitors.read_text().startswith(TOP), 1)
 
     update_window()
 

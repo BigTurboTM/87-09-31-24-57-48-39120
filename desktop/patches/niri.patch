@@ -1,5 +1,5 @@
 diff --git a/niri-config/src/input.rs b/niri-config/src/input.rs
-index dceb5c6..604ae5d 100644
+index dceb5c6c..604ae5d6 100644
 --- a/niri-config/src/input.rs
 +++ b/niri-config/src/input.rs
 @@ -377,6 +377,19 @@ pub struct Touch {
@@ -23,7 +23,7 @@ index dceb5c6..604ae5d 100644
  
  #[derive(knuffel::Decode, Debug, Clone, Copy, PartialEq)]
 diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
-index 329b766..1faa08d 100644
+index 329b7669..1faa08d7 100644
 --- a/niri-config/src/lib.rs
 +++ b/niri-config/src/lib.rs
 @@ -726,6 +726,10 @@ mod tests {
@@ -56,7 +56,7 @@ index 329b766..1faa08d 100644
                  disable_power_key_handling: true,
                  warp_mouse_to_focus: Some(
 diff --git a/src/backend/tty.rs b/src/backend/tty.rs
-index 5368c7e..e100888 100644
+index 5368c7ec..5bd0e8e2 100644
 --- a/src/backend/tty.rs
 +++ b/src/backend/tty.rs
 @@ -8,11 +8,12 @@ use std::path::Path;
@@ -81,7 +81,64 @@ index 5368c7e..e100888 100644
  use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
  use smithay::backend::renderer::gles::GlesRenderer;
  use smithay::backend::renderer::multigpu::gbm::GbmGlesBackend;
-@@ -454,6 +456,25 @@ impl Tty {
+@@ -239,6 +241,28 @@ impl OutputDevice {
+ 
+         let mut req = AtomicModeReq::new();
+ 
++        let is_primary = |plane: plane::Handle| {
++            if let Some((_, info, value)) = find_drm_property(&self.drm, plane, "type") {
++                match info.value_type().convert_value(value) {
++                    property::Value::Enum(Some(val)) => val.value() == PlaneType::Primary as u64,
++                    _ => false,
++                }
++            } else {
++                debug!("couldn't find plane type property");
++                false
++            }
++        };
++
++        // When a primary plane can serve several CRTCs, we may pick one that another CRTC still uses. The
++        // kernel refuses to move a plane from one active CRTC to another, so then turn off everything.
++        let shared_planes = plane_handles.iter().any(|plane| {
++            is_primary(*plane)
++                && self
++                    .drm
++                    .get_plane(*plane)
++                    .is_ok_and(|info| res_handles.filter_crtcs(info.possible_crtcs()).len() > 1)
++        });
++
+         // We want to disable all CRTCs that do not correspond to a connector we're using.
+         let mut cleanup = HashSet::<crtc::Handle>::new();
+         cleanup.extend(res_handles.crtcs());
+@@ -268,7 +292,7 @@ impl OutputDevice {
+                     }
+                 }
+ 
+-                if !has_different_crtc && !should_be_off(crtc, info) {
++                if !shared_planes && !has_different_crtc && !should_be_off(crtc, info) {
+                     // Keep the corresponding CRTC.
+                     cleanup.remove(&crtc);
+                     continue;
+@@ -297,18 +321,6 @@ impl OutputDevice {
+         }
+ 
+         // Disable non-primary planes, and planes belonging to disabled CRTCs.
+-        let is_primary = |plane: plane::Handle| {
+-            if let Some((_, info, value)) = find_drm_property(&self.drm, plane, "type") {
+-                match info.value_type().convert_value(value) {
+-                    property::Value::Enum(Some(val)) => val.value() == PlaneType::Primary as u64,
+-                    _ => false,
+-                }
+-            } else {
+-                debug!("couldn't find plane type property");
+-                false
+-            }
+-        };
+-
+         for plane in plane_handles {
+             let info = match self.drm.get_plane(plane) {
+                 Ok(x) => x,
+@@ -454,6 +466,25 @@ impl Tty {
              })
              .unwrap();
  
@@ -107,7 +164,7 @@ index 5368c7e..e100888 100644
          event_loop
              .insert_source(notifier, move |event, _, state| {
                  state.backend.tty().on_session_event(&mut state.niri, event);
-@@ -784,8 +805,9 @@ impl Tty {
+@@ -784,8 +815,9 @@ impl Tty {
              // Software EGL devices (e.g., llvmpipe/softpipe) are rejected for now. They have some
              // problems (segfault on importing dmabufs from other renderers) and need to be
              // excluded from some places like DRM leasing.
@@ -118,7 +175,7 @@ index 5368c7e..e100888 100644
                  "software EGL renderers are skipped"
              );
  
-@@ -2540,7 +2562,19 @@ impl Tty {
+@@ -2540,11 +2572,32 @@ impl Tty {
  
          // Sort by output name to get more predictable first focused output at initial compositor
          // startup, when multiple connectors appear at once.
@@ -137,10 +194,26 @@ index 5368c7e..e100888 100644
 +            });
 +        }
  
-         for (node, connector, crtc, _name) in to_connect {
-             if let Err(err) = self.connector_connected(niri, node, connector, crtc) {
+-        for (node, connector, crtc, _name) in to_connect {
+-            if let Err(err) = self.connector_connected(niri, node, connector, crtc) {
+-                warn!("error connecting connector: {err:?}");
++        // One that fails may work once the others have taken the resources they need.
++        let mut failed = vec![];
++        for (node, connector, crtc, name) in to_connect {
++            if let Err(err) = self.connector_connected(niri, node, connector.clone(), crtc) {
++                warn!("error connecting connector {}: {err:?}", name.connector);
++                failed.push((node, connector, crtc, name));
++            }
++        }
++        for (node, connector, crtc, name) in failed {
++            match self.connector_connected(niri, node, connector, crtc) {
++                Ok(()) => debug!("connected {} at the second attempt", name.connector),
++                Err(err) => warn!("error connecting connector {}: {err:?}", name.connector),
+             }
+         }
+ 
 diff --git a/src/input/mod.rs b/src/input/mod.rs
-index f1ad493..3f1e94d 100644
+index f1ad4932..3f1e94dc 100644
 --- a/src/input/mod.rs
 +++ b/src/input/mod.rs
 @@ -19,6 +19,7 @@ use smithay::backend::input::{
@@ -316,7 +389,7 @@ index f1ad493..3f1e94d 100644
      if mods.ctrl {
 diff --git a/src/input/touch_edge_grab.rs b/src/input/touch_edge_grab.rs
 new file mode 100644
-index 0000000..2b4f34c
+index 00000000..2b4f34c4
 --- /dev/null
 +++ b/src/input/touch_edge_grab.rs
 @@ -0,0 +1,172 @@
@@ -493,7 +566,7 @@ index 0000000..2b4f34c
 +    }
 +}
 diff --git a/src/niri.rs b/src/niri.rs
-index ec40e01..31ba402 100644
+index ec40e01c..31ba4021 100644
 --- a/src/niri.rs
 +++ b/src/niri.rs
 @@ -3613,8 +3613,18 @@ impl Niri {

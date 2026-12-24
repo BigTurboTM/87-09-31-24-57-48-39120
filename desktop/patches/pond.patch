@@ -621,7 +621,7 @@ index 1ca77ca..adba90c 100644
  
  
 diff --git a/shell/shell.qml b/shell/shell.qml
-index 4053b9a..6740723 100644
+index 4053b9a..6caa12f 100644
 --- a/shell/shell.qml
 +++ b/shell/shell.qml
 @@ -5,6 +5,7 @@ import Quickshell.Io
@@ -683,7 +683,7 @@ index 4053b9a..6740723 100644
      model: Quickshell.screens
      delegate: Scope {
        required property var modelData
-+      Deck.Pill { screen: modelData }
++      Deck.Pill { screen: modelData; output: modelData.name }
        Wallpaper.Window {
          screen: modelData
          custom: Appearance.State.wallpaperMode === "custom"

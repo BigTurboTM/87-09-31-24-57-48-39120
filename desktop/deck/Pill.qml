@@ -5,8 +5,10 @@ import "." as Deck
 
 // Shows where the edge swipe starts. niri handles the swipe itself.
 PanelWindow {
+  required property string output
+
   // The keyboard takes the whole screen, and its lowest keys aren't an edge.
-  visible: !(Deck.State.padShown && screen.name === Deck.State.outputName)
+  visible: !(Deck.State.shown && output === Deck.State.outputName)
   color: "transparent"
   anchors.bottom: true
   implicitWidth: 120
