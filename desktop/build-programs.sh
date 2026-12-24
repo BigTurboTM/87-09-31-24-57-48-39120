@@ -52,7 +52,11 @@ install_tools() {
     timeout 240 dnf5 -yq install --setopt=install_weak_deps=False --setopt=minrate=200k --setopt=timeout=15 "$@" \
         >"$work/dnf.log" 2>&1
 }
+# Quickshell uses parts of Qt that may change with every release, so it has to
+# be built with the image's own.
 qt=$(rpm -q --qf '%{version} ' qt6-qtbase qt6-qtdeclarative)
+mapfile -t qt_packages < <(rpm -qa --qf '%{name}\n' 'qt6-*' | sort -u)
+dnf5 -yq versionlock add "${qt_packages[@]}" >/dev/null
 tools=(
     cargo clang cmake gcc-c++ meson ninja-build git-core patch pkgconf-pkg-config binutils ImageMagick
     qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtdeclarative-private-devel
@@ -65,9 +69,8 @@ tools=(
 )
 install_tools "${tools[@]}" || install_tools "${tools[@]}" || install_tools "${tools[@]}" ||
     { tail -50 "$work/dnf.log"; die "could not install the build tools"; }
-# Quickshell uses parts of Qt that may change with every release.
 [[ $(rpm -q --qf '%{version} ' qt6-qtbase qt6-qtdeclarative) == "$qt" ]] ||
-    die "Fedora's Qt is newer than Armada's ($qt), so Quickshell would not fit"
+    die "the build tools replaced Armada's Qt ($qt), so Quickshell would not fit"
 
 # --- Quickshell, which runs Pond's shell ---
 build_quickshell() {
