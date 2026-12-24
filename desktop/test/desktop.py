@@ -59,6 +59,12 @@ def windows():
     return niri("windows")
 
 
+def toggle_keyboard():
+    subprocess.run(["busctl", "--user", "get-property", "sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "Visible"],
+                   check=False)
+    subprocess.run(["/usr/libexec/thor/toggle-keyboard"], check=False)
+
+
 def prepare():
     """What a real Thor has and the virtual one doesn't."""
     env = os.environ | {"ARMADA_DEVICE_ENV": "/test/device-env", "THOR_NIRI_SESSION": "/usr/bin/true",
@@ -109,7 +115,7 @@ def main():
     picture("2-app")
 
     typed = HOME / "typed"
-    for title in ("one", "two"):
+    for title in ("one", "two", "three"):
         subprocess.run(["niri", "msg", "action", "spawn", "--", "konsole", "-e", "sh", "-c", f"cat > {typed}-{title}"],
                        check=True, stdout=subprocess.DEVNULL)
         wait(f"terminal {title} opens", lambda n=len(windows()) + 1: len(windows()) >= n, 30)
@@ -118,16 +124,16 @@ def main():
     wait("tapping the bottom screen keeps the window's focus",
          lambda: niri("focused-window")["id"] == focused["id"] and niri("focused-output")["name"] == TOP)
 
-    subprocess.run(["/usr/libexec/thor/toggle-keyboard"], check=False)
-    wait("the keyboard opens on the bottom screen",
-         lambda: any("osk" in name.lower() or "board" in name.lower() for name in layers(BOTTOM)))
+    toggle_keyboard()
+    wait("the keyboard opens on the bottom screen", lambda: "osk" in layers(BOTTOM))
     picture("3-keyboard")
     for x in (0.25, 0.45, 0.65):
         touch("bottom", x, 0.72)
     wait("its keys reach the window on the top screen",
          lambda: niri("focused-window")["id"] == focused["id"])
     picture("4-typed")
-    subprocess.run(["/usr/libexec/thor/toggle-keyboard"], check=False)
+    toggle_keyboard()
+    wait("the keyboard closes again", lambda: "osk" not in layers(BOTTOM))
 
     touch("top", 0.4, 0.995, 0.95, 0.985, 0.25)
     wait("swiping along the edge goes to another window", lambda: niri("focused-window")["id"] != focused["id"])

@@ -23,12 +23,13 @@ for card in /dev/dri/card*; do
 done
 echo "screens: ${names[*]} on $ours"
 
+# The top screen is the second connector on the Thor too.
 cat >/run/test.env <<END
 TEST_CARD=$ours
 TEST_IGNORE=${others[*]:-}
 ARMADA_MODEL="AYN Thor"
-TEST_TOP=${names[0]}
-TEST_BOTTOM=${names[1]}
+TEST_TOP=${names[1]}
+TEST_BOTTOM=${names[0]}
 END
 
 SEATD_VTBOUND=0 seatd -g video >/results/seatd.log 2>&1 &

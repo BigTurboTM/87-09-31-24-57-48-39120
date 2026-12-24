@@ -116,6 +116,22 @@ index fb90315..f5ba746 100644
      background-effect {
          xray false
          saturation 1.0
+diff --git a/shell/Displays.qml b/shell/Displays.qml
+index 3d3d98b..77d16b8 100644
+--- a/shell/Displays.qml
++++ b/shell/Displays.qml
+@@ -17,6 +17,11 @@ Singleton {
+     return enabled.length ? enabled : order.slice(0, 1);
+   }
+ 
++  function label(name) {
++    if (name === Quickshell.env("ARMADA_SECONDARY_CONNECTOR")) return "Bottom screen";
++    if (name === Quickshell.env("ARMADA_PRIMARY_CONNECTOR")) return "Top screen";
++    return "Display " + number(name);
++  }
+   function number(name) { return order.indexOf(name) + 1; }
+   function hasSidebar(name) { return sidebars.includes(name); }
+   function sidebarFor(name) { return hasSidebar(name) ? name : sidebars[0] ?? ""; }
 diff --git a/shell/NiriMsg.qml b/shell/NiriMsg.qml
 index 66ecaf6..7f0d4cb 100644
 --- a/shell/NiriMsg.qml
@@ -155,6 +171,71 @@ index 66ecaf6..7f0d4cb 100644
      }
      _recompute();
    }
+diff --git a/shell/PanelBorder.qml b/shell/PanelBorder.qml
+index b589009..a44ba65 100644
+--- a/shell/PanelBorder.qml
++++ b/shell/PanelBorder.qml
+@@ -11,20 +11,26 @@ Shape {
+   visible: Theme.translucent
+   preferredRendererType: Shape.CurveRenderer
+ 
++  // The space between two rectangles, as Qt 6.11 can't stroke a gradient.
+   ShapePath {
+-    strokeWidth: 1
+-    fillColor: "transparent"
+-    strokeGradient: LinearGradient {
++    strokeWidth: -1
++    fillRule: ShapePath.OddEvenFill
++    fillGradient: LinearGradient {
+       y2: root.height
+       GradientStop { position: 0; color: root.color }
+       GradientStop { position: 1; color: Qt.alpha(root.color, 0) }
+     }
+     PathRectangle {
+-      x: 0.5
+-      y: 0.5
+-      width: root.width - 1
+-      height: root.height - 1
+-      radius: root.radius - 0.5
++      width: root.width
++      height: root.height
++      radius: root.radius
++    }
++    PathRectangle {
++      x: 1
++      y: 1
++      width: root.width - 2
++      height: root.height - 2
++      radius: root.radius - 1
+     }
+   }
+ }
+diff --git a/shell/Theme.qml b/shell/Theme.qml
+index e3f2c9d..2cdd3ae 100644
+--- a/shell/Theme.qml
++++ b/shell/Theme.qml
+@@ -95,7 +95,7 @@ Singleton {
+   readonly property int mediaRevealDuration: 180
+   readonly property int sidebarStrokeWidth: 1
+   readonly property string fontFamily: "Onest"
+-  readonly property string titleFontFamily: "Pond Gramercy"
++  readonly property string titleFontFamily: "Onest"
+   readonly property string plexFontFamily: "IBM Plex Mono"
+ 
+   function collapseWidth(progress) { return ramp(progress, 0, 0.56); }
+diff --git a/shell/minimap/Map.qml b/shell/minimap/Map.qml
+index 6992a90..d7d0042 100644
+--- a/shell/minimap/Map.qml
++++ b/shell/minimap/Map.qml
+@@ -243,7 +243,7 @@ Shell.Card {
+               id: displayName
+               x: 12
+               y: 15 + displayMetrics.capitalHeight - baselineOffset
+-              text: "Display " + Shell.Displays.number(section.modelData)
++              text: Shell.Displays.label(section.modelData)
+               color: Shell.Theme.sidebarForeground
+               opacity: displayHeader.highlighted ? 1 : 0.7
+               font.family: Shell.Theme.fontFamily
 diff --git a/shell/settings/State.qml b/shell/settings/State.qml
 index f935f24..722d37a 100644
 --- a/shell/settings/State.qml
@@ -259,6 +340,19 @@ index 040ba3e..5ef18f4 100755
      return {"brightness": value}
  
  
+diff --git a/shell/settings/display/control.py b/shell/settings/display/control.py
+index e4811c6..408b57a 100644
+--- a/shell/settings/display/control.py
++++ b/shell/settings/display/control.py
+@@ -118,6 +118,8 @@ def status(data=None):
+         # Fractional scaling is a compositor capability, not an EDID mode list.
+         scales = sorted(set(SCALES) | {monitor['logical']['scale']})
+         label = 'Built-in' if name.startswith(('eDP-', 'LVDS-', 'DSI-', 'DPI-')) else monitor.get('model') or monitor.get('make') or name
++        if name == os.environ.get('ARMADA_SECONDARY_CONNECTOR'): label = 'Bottom screen'
++        elif name == os.environ.get('ARMADA_PRIMARY_CONNECTOR'): label = 'Top screen'
+         monitors.append(dict(name=name, label=label,
+             identity=identity(monitor), logical=placement(monitor), mode=mode_id(mode),
+             width=mode['width'], height=mode['height'], refresh=mode['refresh_rate'],
 diff --git a/shell/settings/session.py b/shell/settings/session.py
 index bbb9003..ce75dfb 100644
 --- a/shell/settings/session.py

@@ -48,11 +48,13 @@ Shell.Card {
         }
         Shell.Slider {
           id: slider
-          x: 28
+          // Leaves room for the handle at both ends.
+          readonly property int overhang: 17
+          x: 22 + overhang
           // Pond's slider is drawn for a mouse.
           scale: 1.25
           transformOrigin: Item.TopLeft
-          width: (level.width - x) / scale
+          width: (level.width - x - overhang) / scale
           height: 32
           externalValue: level.volume ? Audio.State.outputVolume : Deck.Brightness.value
           muted: level.volume && Audio.State.outputMuted

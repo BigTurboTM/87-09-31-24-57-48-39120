@@ -118,17 +118,25 @@ build_pond() {
     done
 }
 
-# --- Pond's font ---
-fetch_font() {
-    local base=https://raw.githubusercontent.com/google/fonts/$FONTS_COMMIT/ofl/onest
+# --- Pond's fonts ---
+fetch_font() { # <file in Google Fonts' ofl directory> <checksum> <name to save as>
+    local base=https://raw.githubusercontent.com/google/fonts/$FONTS_COMMIT/ofl family=${1%%/*}
 
-    mkdir -p "$out"/usr/share/{fonts,licenses}/onest
-    curl -fsSL --retry 3 -o "$out/usr/share/fonts/onest/Onest.ttf" "$base/Onest%5Bwght%5D.ttf"
-    echo "$ONEST_SHA256  $out/usr/share/fonts/onest/Onest.ttf" | sha256sum -c -
-    curl -fsSL --retry 3 -o "$out/usr/share/licenses/onest/OFL.txt" "$base/OFL.txt"
+    mkdir -p "$out"/usr/share/{fonts,licenses}/pond/"$family"
+    curl -fsSL --retry 3 -o "$out/usr/share/fonts/pond/$family/$3" "$base/$1"
+    echo "$2  $out/usr/share/fonts/pond/$family/$3" | sha256sum -c -
+    curl -fsSL --retry 3 -o "$out/usr/share/licenses/pond/$family/OFL.txt" "$base/$family/OFL.txt"
 }
 
-fetch_font
+fetch_fonts() {
+    fetch_font 'onest/Onest%5Bwght%5D.ttf' "$ONEST_SHA256" Onest.ttf
+    # The clock, and the narrow sidebar.
+    fetch_font 'adventpro/AdventPro%5Bwdth,wght%5D.ttf' "$ADVENT_PRO_SHA256" AdventPro.ttf
+    fetch_font ibmplexmono/IBMPlexMono-Regular.ttf "$PLEX_MONO_SHA256" IBMPlexMono-Regular.ttf
+    fetch_font ibmplexmono/IBMPlexMono-Medium.ttf "$PLEX_MONO_MEDIUM_SHA256" IBMPlexMono-Medium.ttf
+}
+
+fetch_fonts
 build_wheekboard
 build_pond
 build_niri
