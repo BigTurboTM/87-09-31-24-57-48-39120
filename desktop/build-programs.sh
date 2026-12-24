@@ -138,6 +138,17 @@ build_pond() {
     done
 }
 
+# --- The keyboard and trackpad's way to the compositor ---
+build_input() {
+    local qml=$out/usr/lib64/qt6/qml/Thor
+
+    cmake -S "$repo/desktop/input" -B "$work/input" -DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON >/dev/null
+    cmake --build "$work/input" -j"$(nproc)" >/dev/null
+    mkdir -p "$qml"
+    cp -r "$work/input/Thor/Input" "$qml/Input"
+    find "$work/input" -maxdepth 1 -name 'libthor_input.so*' -exec cp -a -t "$qml/Input" {} +
+}
+
 # --- Pond's fonts ---
 fetch_font() { # <file in Google Fonts' ofl directory> <checksum> <name to save as>
     local base=https://raw.githubusercontent.com/google/fonts/$FONTS_COMMIT/ofl family=${1%%/*}
@@ -159,6 +170,7 @@ fetch_fonts() {
 fetch_fonts
 build_wheekboard
 build_pond
+build_input
 build_quickshell
 build_niri
 # Everything here is for everyone to read, whatever made it.

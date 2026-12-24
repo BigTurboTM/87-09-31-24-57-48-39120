@@ -1,9 +1,12 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import "." as Deck
 
 // Shows where the edge swipe starts. niri handles the swipe itself.
 PanelWindow {
+  // The keyboard takes the whole screen, and its lowest keys aren't an edge.
+  visible: !(Deck.State.padShown && screen.name === Deck.State.outputName)
   color: "transparent"
   anchors.bottom: true
   implicitWidth: 120

@@ -45,10 +45,10 @@ def picture(name):
         subprocess.run(["grim", "-c", "-t", "jpeg", "-q", "88", "-o", output, RESULTS / f"{name}-{screen}.jpg"], check=False)
 
 
-def touch(screen, x0, y0, x1=None, y1=None, seconds=0.08):
+def touch(screen, x0, y0, x1=None, y1=None, seconds=0.08, fingers=1, pause=0.6):
     with open("/pipes/touch", "w", encoding="ascii") as pipe:
-        pipe.write(f"{screen} {x0} {y0} {x0 if x1 is None else x1} {y0 if y1 is None else y1} {seconds}\n")
-    time.sleep(seconds + 0.6)
+        pipe.write(f"{screen} {x0} {y0} {x0 if x1 is None else x1} {y0 if y1 is None else y1} {seconds} {fingers}\n")
+    time.sleep(seconds + pause)
 
 
 def mouse(*moves):
@@ -135,26 +135,72 @@ def main():
     wait("it opens on the top screen", lambda: niri("focused-output")["name"] == TOP and windows()[0]["is_focused"])
     picture("2-opened")
 
-    typed = HOME / "typed"
+    wait("the keyboard and trackpad take the bottom screen", lambda: layers(BOTTOM).get("pond-deck") == "Top")
+
+    # The last one also writes down what the mouse does.
+    log = HOME / "typed"
+    report = r"printf '\033[?1003h\033[?1006h'; stty raw -echo; "
     for title in ("one", "two", "three"):
-        subprocess.run(["niri", "msg", "action", "spawn", "--", "konsole", "-e", "sh", "-c", f"stty -icanon; cat > {typed}-{title}"],
+        subprocess.run(["niri", "msg", "action", "spawn", "--", "konsole", "-e", "sh", "-c",
+                        f"{report if title == 'three' else ''}cat > {log}-{title}"],
                        check=True, stdout=subprocess.DEVNULL)
         wait(f"terminal {title} opens", lambda n=len(windows()) + 1: len(windows()) >= n, 30)
+    time.sleep(3)
     focused = niri("focused-window")
-    wait("the keyboard opens on the bottom screen for text", lambda: "osk" in layers(BOTTOM))
+    log = HOME / "typed-three"
+
+    def reported(what, check, *steps):
+        """Do something on the bottom screen, and look at what the terminal got from it."""
+        before = len(log.read_bytes())
+        for step in steps:
+            step()
+        wait(what, lambda: check(log.read_bytes()[before:].decode()), 5)
+
+    def tap(x, y, fingers=1):
+        return lambda: touch("bottom", x, y, fingers=fingers)
+
+    def swipe(x0, y0, x1, y1, seconds=0.2, fingers=1):
+        return lambda: touch("bottom", x0, y0, x1, y1, seconds, fingers)
+
+    e, t, u, a = (0.256, 0.466), (0.452, 0.466), (0.646, 0.466), (0.113, 0.616)
+    shift, ctrl, page = (0.083, 0.764), (0.19, 0.912), (0.074, 0.912)
+    reported("its keys reach the window on the top screen", lambda got: got == "etu", tap(*e), tap(*t), tap(*u))
+    reported("Shift applies to one letter", lambda got: got == "Aa", tap(*shift), tap(*a), tap(*a))
+    reported("Ctrl makes a shortcut", lambda got: got == "\x05e", tap(*ctrl), tap(*e), tap(*e))
+    reported("the second page has symbols", lambda got: got == "!a", tap(*page), tap(0.06, 0.466), tap(*page), tap(*a))
     picture("3-keyboard")
-    for x in (0.25, 0.45, 0.65):
-        touch("bottom", x, 0.72)
-    wait("its keys reach the window on the top screen", lambda: (HOME / "typed-three").read_text())
-    wait("which keeps the focus",
+
+    # xterm's mouse reports: ESC [ < what ; column ; row, then M for pressed and m for let go.
+    move, left, right, drag = "\x1b[<35;", "\x1b[<0;", "\x1b[<2;", "\x1b[<32;"
+    reported("the trackpad moves the mouse on the top screen", lambda got: move in got, swipe(0.3, 0.1, 0.4, 0.12))
+    reported("a tap clicks", lambda got: got.count(left) == 2 and got.endswith("m"), tap(0.5, 0.1))
+    reported("two fingers right-click", lambda got: right in got and left not in got, tap(0.4, 0.1, 2))
+    reported("two fingers scroll", lambda got: "\x1b[<64;" in got or "\x1b[<65;" in got, swipe(0.4, 0.04, 0.4, 0.2, 0.2, 2))
+    reported("a tap and a hold drag", lambda got: drag in got and got.endswith("m"),
+             lambda: touch("bottom", 0.3, 0.1, pause=0.05), swipe(0.3, 0.1, 0.5, 0.12, 0.4))
+    reported("the mouse stays on the top screen", lambda got: left in got,
+             *[swipe(0.5, 0.03, 0.5, 0.2, 0.08)] * 8, swipe(0.5, 0.15, 0.5, 0.05, 0.1), tap(0.5, 0.1))
+    picture("4-trackpad")
+    wait("the window keeps the focus",
          lambda: niri("focused-window")["id"] == focused["id"] and niri("focused-output")["name"] == TOP)
-    picture("4-typed")
-    subprocess.run(["/usr/libexec/thor/toggle-keyboard"], check=False)
-    wait("the keyboard closes", lambda: "osk" not in layers(BOTTOM))
-    # Between the two cards.
-    touch("bottom", 0.5, 0.658)
-    wait("tapping the bottom screen keeps the window's focus",
-         lambda: niri("focused-window")["id"] == focused["id"] and niri("focused-output")["name"] == TOP)
+
+    touch("bottom", 0.927, 0.18)
+    wait("the Overview key opens the overview", lambda: niri("overview-state")["is_open"], 5)
+    touch("bottom", 0.927, 0.18)
+    wait("and closes it again", lambda: not niri("overview-state")["is_open"], 5)
+
+    touch("bottom", 0.927, 0.068)
+    wait("the Apps key brings the apps back", lambda: layers(BOTTOM).get("pond-deck") == "Bottom", 5)
+    touch("bottom", 0.73, 0.87)
+    wait("the Keyboard button leaves them", lambda: layers(BOTTOM).get("pond-deck") == "Top", 5)
+
+    subprocess.run(["niri", "msg", "action", "move-window-to-monitor-down"], check=False)
+    wait("a window on the bottom screen covers the keyboard", lambda: layers(BOTTOM).get("pond-deck") == "Bottom", 5)
+    wait("and gets one that opens for text", lambda: "osk" in layers(BOTTOM))
+    picture("4-covered")
+    subprocess.run(["niri", "msg", "action", "move-window-to-monitor-up"], check=False)
+    wait("which leaves with it",
+         lambda: "osk" not in layers(BOTTOM) and layers(BOTTOM).get("pond-deck") == "Top")
 
     touch("top", 0.4, 0.995, 0.95, 0.985, 0.25)
     wait("swiping along the edge goes to another window", lambda: niri("focused-window")["id"] != focused["id"])

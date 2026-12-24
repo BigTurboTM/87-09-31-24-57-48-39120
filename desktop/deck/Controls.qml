@@ -15,7 +15,7 @@ Shell.Card {
     {name: "Resize", icon: "icons/resize.svg", niri: ["switch-preset-column-width"]},
     {name: "Full screen", icon: "icons/fullscreen.svg", niri: ["fullscreen-window"]},
     {name: "Close", icon: "icons/close.svg", niri: ["close-window"]},
-    {name: "Keyboard", icon: "icons/keyboard.svg", run: () => Deck.State.toggleKeyboard()},
+    {name: "Keyboard", icon: "icons/keyboard.svg", run: () => Deck.State.showPad()},
     // Leaving closes every app, so it takes a second tap.
     {name: "Game Mode", icon: "icons/gamepad.svg", confirm: true, run: () => Settings.State.requestSessionAction("gamemode")}
   ]

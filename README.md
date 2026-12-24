@@ -38,8 +38,10 @@ Changes apply immediately and are kept. Calibrating the sticks in Armada Control
 
 The desktop is [Pond](https://github.com/bflycomputer/pond-interface), adapted for the Thor. To use it, pick Pond Desktop in Armada Control, or run `thor-desktop pond` in a terminal, and then switch to Desktop Mode. `thor-desktop plasma` goes back.
 
-Apps open on the top screen and sit side by side in a row. Each fills the screen, and Resize lets two share it. The bottom screen has your apps, volume, brightness and window buttons. The on-screen keyboard opens there by itself when you tap into text.
+Apps open on the top screen and sit side by side in a row. Each fills the screen, and Resize lets two share it. The bottom screen has your apps, volume, brightness and window buttons. Once a window is open, it becomes a keyboard and trackpad that stay there; Apps and Keyboard switch between the two.
 
+- **Trackpad:** one finger moves the mouse on the top screen, and a tap clicks. Two fingers scroll, and tap for a right click. Tap and then hold to drag.
+- **Shift, Ctrl and Alt** stay down for the next key when tapped, or work like real ones when held. The keys are a US layout.
 - **Swipe along the bottom edge** of a screen to move between its windows.
 - **Swipe up from the bottom edge** to see all windows.
 - **Game Mode** on the bottom screen leaves the desktop. It closes your apps, so it asks for a second tap.
@@ -63,7 +65,7 @@ Off by default: Fedora's crash reporter, network name announcements, company log
 `.github/workflows/build.yml` runs on every change here and checks for a new stable Armada release once a day. It takes Armada's published image, rebuilds only the stick driver from the exact source of that release, and adds one layer with our files. If Armada changes something we depend on, the build stops and the last good version stays published.
 
 - `driver/`: the curve, the driver patch, and the check that the driver fits Armada's kernel
-- `desktop/`: how Pond's desktop is built, our changes to it and to [niri](https://github.com/niri-wm/niri), the window manager under it, and the bottom screen's controls (`deck/`). `desktop/test/` runs the result on two virtual screens with virtual touchscreens and keeps pictures of it.
+- `desktop/`: how Pond's desktop is built, our changes to it and to [niri](https://github.com/niri-wm/niri), the window manager under it, and the bottom screen's controls (`deck/`) with their way to type and move the mouse (`input/`). `desktop/test/` runs the result on two virtual screens with virtual touchscreens and keeps pictures of it.
 - `rootfs/`: files added to the system
 - `backports/`: things a later Armada release already has, used until it arrives
 - `build/`: how the changes (and the early boot image, which has its own copy of the stick driver) are applied and packed

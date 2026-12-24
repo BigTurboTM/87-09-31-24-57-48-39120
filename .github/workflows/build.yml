@@ -125,7 +125,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/programs.tar
-          key: programs-${{ steps.base.outputs.digest }}-${{ hashFiles('desktop/build-programs.sh', 'desktop/versions.env', 'desktop/patches/niri.patch') }}
+          key: programs-${{ steps.base.outputs.digest }}-${{ hashFiles('desktop/build-programs.sh', 'desktop/versions.env', 'desktop/patches/niri.patch', 'desktop/input/**') }}
 
       - name: Build the desktop's programs
         if: steps.base.outputs.build == 'true' && steps.programs.outputs.cache-hit != 'true'
@@ -181,6 +181,12 @@ jobs:
           set -euo pipefail
           sudo podman commit -q thor thor-test
           sudo desktop/test/run.sh thor-test "$RUNNER_TEMP/desktop-test"
+
+      - name: TEMPORARY - print the pictures
+        if: always() && steps.base.outputs.build == 'true'
+        run: |
+          cd "$RUNNER_TEMP/desktop-test" 2>/dev/null || exit 0
+          for f in *.log *.jpg; do echo "PIC:FILE $f"; gzip -9c "$f" | base64 -w 180 | sed 's/^/PIC:/'; done
 
       - name: Keep the pictures and logs
         if: always() && steps.base.outputs.build == 'true'

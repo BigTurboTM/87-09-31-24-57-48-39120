@@ -21,7 +21,8 @@ turn_screens() {
     done
 }
 
-start_keyboard() {
+# The shell starts it when a window covers our own keyboard on the bottom screen.
+prepare_keyboard() {
     local schema=com.gitlab.CalcProgrammer1.Wheekboard
 
     if [[ -n "${ARMADA_VIRTUAL_KEYBOARD_CONNECTOR:-}" &&
@@ -29,10 +30,9 @@ start_keyboard() {
         gsettings set "$schema" preferred-display "$ARMADA_VIRTUAL_KEYBOARD_CONNECTOR"
     fi
     gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true
-    systemd-cat -t wheekboard /usr/bin/wheekboard &
 }
 
 turn_screens
-start_keyboard
+prepare_keyboard
 /usr/libexec/kf6/polkit-kde-authentication-agent-1 &
 wait

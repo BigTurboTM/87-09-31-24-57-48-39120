@@ -1,10 +1,10 @@
 #!/usr/bin/python3 -I
 """Two virtual touchscreens, named and laid out like the Thor's, and a mouse.
 
-Reads commands from a pipe: <top|bottom> <x0> <y0> <x1> <y1> <seconds>
+Reads commands from a pipe: <top|bottom> <x0> <y0> <x1> <y1> <seconds> <fingers>
                          or: mouse <dx> <dy>
 Positions are fractions of the screen as it is held, and are turned into the
-panel's own, sideways, coordinates here.
+panel's own, sideways, coordinates here. More fingers go beside the first.
 Usage: touch.py <pipe>
 """
 
@@ -79,21 +79,28 @@ def main(pipe):
                         time.sleep(0.01)
                     print(line.strip(), flush=True)
                     continue
-                x0, y0, x1, y1, seconds = map(float, numbers)
+                x0, y0, x1, y1, seconds, fingers = map(float, numbers)
                 fd, (width, height) = devices[name], SIZES[name]
                 steps = max(1, int(seconds * 100))
-                tracking += 1
                 for step in range(steps + 1):
                     x = x0 + (x1 - x0) * step / steps
                     y = y0 + (y1 - y0) * step / steps
-                    # Held sideways: the panel's right edge is up.
-                    px, py = int((1 - y) * (width - 1)), int(x * (height - 1))
-                    down = [(EV_ABS, SLOT, 0), (EV_ABS, TRACKING, tracking)] if step == 0 else []
-                    key = [(EV_KEY, BTN_TOUCH, 1)] if step == 0 else []
-                    emit(fd, *down, (EV_ABS, MT_X, px), (EV_ABS, MT_Y, py), *key,
-                         (EV_ABS, ABS_X, px), (EV_ABS, ABS_Y, py))
+                    events = []
+                    for finger in range(int(fingers)):
+                        # Held sideways: the panel's right edge is up.
+                        px, py = int((1 - y) * (width - 1)), int((x + 0.12 * finger) * (height - 1))
+                        events += [(EV_ABS, SLOT, finger)]
+                        if step == 0:
+                            tracking += 1
+                            events += [(EV_ABS, TRACKING, tracking)]
+                        events += [(EV_ABS, MT_X, px), (EV_ABS, MT_Y, py)]
+                    if step == 0:
+                        events += [(EV_KEY, BTN_TOUCH, 1)]
+                    emit(fd, *events)
                     time.sleep(0.01)
-                emit(fd, (EV_ABS, TRACKING, -1), (EV_KEY, BTN_TOUCH, 0))
+                lift = [event for finger in range(int(fingers))
+                        for event in ((EV_ABS, SLOT, finger), (EV_ABS, TRACKING, -1))]
+                emit(fd, *lift, (EV_KEY, BTN_TOUCH, 0))
                 print(line.strip(), flush=True)
 
 
