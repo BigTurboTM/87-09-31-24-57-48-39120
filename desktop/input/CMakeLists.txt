@@ -32,9 +32,15 @@ target_include_directories(thor_input PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${C
 target_link_libraries(thor_input PRIVATE Qt6::Gui Qt6::Quick PkgConfig::XKBCOMMON PkgConfig::WAYLAND)
 set_target_properties(thor_inputplugin PROPERTIES INSTALL_RPATH "$ORIGIN")
 
-find_package(Qt6 COMPONENTS Test QUIET)
-if(Qt6Test_FOUND)
+find_package(Qt6 COMPONENTS GuiPrivate Test QUIET)
+if(Qt6Test_FOUND AND Qt6GuiPrivate_FOUND)
     qt_add_executable(pad_test pad/test.cpp ${pad})
     target_compile_definitions(pad_test PRIVATE WORDS="${CMAKE_CURRENT_SOURCE_DIR}/pad/words-en.txt")
     target_link_libraries(pad_test PRIVATE Qt6::Gui Qt6::Test)
+
+    qt_add_executable(area_test area_test.cpp PadArea.h PadArea.cpp TextField.h TextField.cpp Globals.h Globals.cpp
+        VirtualInput.h ${pad} ${protocols})
+    target_compile_definitions(area_test PRIVATE WORDS="${CMAKE_CURRENT_SOURCE_DIR}/pad/words-en.txt")
+    target_include_directories(area_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(area_test PRIVATE Qt6::GuiPrivate Qt6::Quick Qt6::Test PkgConfig::XKBCOMMON PkgConfig::WAYLAND)
 endif()

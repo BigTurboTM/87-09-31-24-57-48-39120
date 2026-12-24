@@ -65,41 +65,38 @@ def emit(fd, *events):
 
 
 def type_taps(fd, size, interval, taps):
-    """Report all fingers at once every few ms, like a real panel does."""
-    slots, tracking = {}, 30000
+    """Type like on the Thor's lower panel.
+
+    It gives a finger the lowest free number, and the driver looks at it every few
+    ms. If a finger lifts in between and the next one gets its number, that looks
+    like one finger that moved.
+    """
+    taps = sorted(taps, key=lambda tap: tap[2])
+    numbers = []
+    for i, (_, _, down, _) in enumerate(taps):
+        used = {numbers[j] for j in range(i) if taps[j][3] > down}
+        numbers.append(min(set(range(10)) - used))
     start = time.monotonic()
-    waiting = sorted(taps, key=lambda tap: tap[2])
-    report = 0
-    while waiting or slots:
+    before, tracking, report = {}, 30000, 0
+    while before or report * interval <= taps[-1][3]:
         now = report * interval
         time.sleep(max(0, start + now / 1000 - time.monotonic()))
-        events, free = [], set(range(10)) - set(slots)
-        for slot, (x, y, _, up) in list(slots.items()):
-            if up <= now:
-                del slots[slot]
-                events += [(EV_ABS, SLOT, slot), (EV_ABS, TRACKING, -1)]
-            else:
-                events += [(EV_ABS, SLOT, slot), (EV_ABS, MT_X, int((1 - y) * (size[0] - 1)) + report % 2)]
-        while waiting and waiting[0][2] <= now:
-            x, y, *_ = tap = waiting.pop(0)
-            slots[slot := min(free)] = tap
-            free.remove(slot)
-            tracking += 1
-            events += [(EV_ABS, SLOT, slot), (EV_ABS, TRACKING, tracking),
-                       (EV_ABS, MT_X, int((1 - y) * (size[0] - 1))), (EV_ABS, MT_Y, int(x * (size[1] - 1)))]
+        fingers = {number: tap for number, tap in zip(numbers, taps) if tap[2] <= now < tap[3]}
+        events = []
+        for slot in sorted(before.keys() | fingers.keys()):
+            events.append((EV_ABS, SLOT, slot))
+            if slot not in fingers:
+                events.append((EV_ABS, TRACKING, -1))
+                continue
+            if slot not in before:
+                tracking += 1
+                events.append((EV_ABS, TRACKING, tracking))
+            x, y, *_ = fingers[slot]
+            events += [(EV_ABS, MT_X, int((1 - y) * (size[0] - 1)) + report % 2), (EV_ABS, MT_Y, int(x * (size[1] - 1)))]
         if events:
-            emit(fd, *sorted_slots(events), (EV_KEY, BTN_TOUCH, 1 if slots else 0))
+            emit(fd, *events, (EV_KEY, BTN_TOUCH, 1 if fingers else 0))
+        before = fingers
         report += 1
-
-
-def sorted_slots(events):
-    """The same events, with the slots in order."""
-    groups = []
-    for event in events:
-        if event[1] == SLOT:
-            groups.append([])
-        groups[-1].append(event)
-    return [event for group in sorted(groups, key=lambda group: group[0][2]) for event in group]
 
 
 def main(pipe):

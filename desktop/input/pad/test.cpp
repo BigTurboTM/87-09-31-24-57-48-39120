@@ -135,6 +135,18 @@ private slots:
         QCOMPARE(m_Output.sent, QStringList({ "+a0", "+48", "-a0", "+45", "-48", "-45" }));
     }
 
+    void sameKeyWithBothThumbs()
+    {
+        Recorder output;
+        PadKeyboard keyboard(&output);
+        const PadKey* key = PadKey::get("l");
+        keyboard.press(key);
+        keyboard.press(key);
+        keyboard.release(key);
+        keyboard.release(key);
+        QCOMPARE(output.sent, QStringList({ "+4c", "-4c", "+4c", "-4c" }));
+    }
+
     void heldModifierStaysDownForSeveralKeys()
     {
         press("Alt");

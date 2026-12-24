@@ -10,6 +10,15 @@ namespace {
 
 // As long as programs wait before they repeat a key.
 constexpr int heldMs = 400;
+// How long after a key another one probably follows.
+constexpr int typingMs = 700;
+// The bottom screen's touch panel is read slowly. It can miss that a finger lifts
+// when another one lands right after, and then moves the first finger there. A
+// finger that slides gets there in smaller steps, and thumbs roll less than that.
+constexpr qreal jump = 6, roll = 2;
+// It can also miss that the last finger lifts. A real one hardly ever rests this
+// long without moving a little. Keys like Backspace are held on purpose more often.
+constexpr int stillMs = 2000, stillLongMs = 5000;
 // In units, like all sizes here.
 constexpr qreal margin = 1.8, keyGap = 1, sideWidth = 13, keyRadius = 2.1, suggestionText = 4.4;
 // Keys with a name instead of a character are a little darker.
@@ -61,6 +70,9 @@ int toLinux(int vk) {
 PadArea::PadArea(QQuickItem *parent) : QQuickItem(parent), m_keyboard(this), m_trackpad(this) {
     setAcceptTouchEvents(true);
     setAcceptedMouseButtons(Qt::LeftButton);
+    m_typingEnds.setSingleShot(true);
+    m_typingEnds.setInterval(typingMs);
+    connect(&m_typingEnds, &QTimer::timeout, this, [this]() { setTyping(false); });
 }
 
 PadArea::~PadArea() {
@@ -146,6 +158,14 @@ bool PadArea::isActive(int index, int) const {
         if (finger.second.key == key)
             return true;
     return m_keyboard.isActive(key);
+}
+
+void PadArea::setTyping(bool typing) {
+    m_typingEnds.stop();
+    if (m_typing == typing)
+        return;
+    m_typing = typing;
+    emit typingChanged();
 }
 
 void PadArea::showPressed() {
@@ -347,7 +367,13 @@ void PadArea::mouseUngrabEvent() {
 }
 
 void PadArea::fingerDown(int id, QPointF at, qint64 time) {
-    m_down.insert(id);
+    if (const auto down = m_down.constFind(id); down != m_down.constEnd()) {
+        // Qt delivers an event twice if one finger lands in it and another lifts.
+        if (*down == time)
+            return;
+        fingerUp(id, at, time);
+    }
+    m_down.insert(id, time);
     const int suggestion = m_touchedSuggestion.isEmpty() ? suggestionAt(at) : -1;
     if (suggestion >= 0) {
         m_touchedSuggestion = m_suggestions.at(suggestion).toMap()["label"].toString();
@@ -364,13 +390,32 @@ void PadArea::fingerDown(int id, QPointF at, qint64 time) {
     const PadKey *key = keyAt(at);
     if (!key)
         return;
+    m_resting.insert(id, {at, at});
     if (key->kind == PadKey::Kind::Symbols) {
         m_symbols = !m_symbols;
         arrange();
         return;
     }
 
-    Finger finger{key, nullptr};
+    // Like on phones, the next letter takes over from one that is still down.
+    // Modifiers stay for it.
+    for (auto it = m_fingers.begin(); it != m_fingers.end();) {
+        const PadKey *other = it->second.key;
+        const int finger = it->first;
+        ++it;
+        if (other == key || (other->kind == PadKey::Kind::Normal && key->kind == PadKey::Kind::Normal))
+            letGo(finger);
+    }
+
+    Finger finger{key, nullptr, std::make_unique<QTimer>()};
+    finger.still->setSingleShot(true);
+    finger.still->setInterval(key->character(false) ? stillMs : stillLongMs);
+    // Queued, because it ends the timer too.
+    connect(finger.still.get(), &QTimer::timeout, this, [this, id]() { letGo(id); }, Qt::QueuedConnection);
+    finger.still->start();
+    for (auto &other : m_fingers)
+        other.second.still->start();
+    setTyping(true);
     if (key->kind != PadKey::Kind::Action) {
         // Type as the finger lands, so that fast typing with overlapping thumbs keeps its order.
         m_keyboard.press(key);
@@ -382,16 +427,46 @@ void PadArea::fingerDown(int id, QPointF at, qint64 time) {
         connect(finger.held.get(), &QTimer::timeout, this, [this, key]() { m_corrections->keyHeld(key); });
         finger.held->start(heldMs);
     }
-    m_fingers[id] = std::move(finger);
+    m_fingers.insert_or_assign(id, std::move(finger));
     showPressed();
 }
 
 void PadArea::fingerMoved(int id, QPointF at, qint64 time) {
     m_trackpad.fingerMoved(id, toTrackpad(at), time);
+    const auto resting = m_resting.find(id);
+    if (resting == m_resting.end() || resting->at == at)
+        return;
+    if (QLineF(resting->at, at).length() > jump * unit()) {
+        const QPointF before = resting->at;
+        fingerUp(id, before, time);
+        fingerDown(id, at, time);
+        return;
+    }
+    if (auto finger = m_fingers.find(id); finger != m_fingers.end())
+        finger->second.still->start();
+    if (QLineF(resting->landed, at).length() > roll * unit())
+        m_resting.erase(resting);
+    else
+        resting->at = at;
+}
+
+// The key goes up, even if the finger may still be there.
+void PadArea::letGo(int id) {
+    auto finger = m_fingers.find(id);
+    if (finger == m_fingers.end())
+        return;
+    const PadKey *key = finger->second.key;
+    m_fingers.erase(finger);
+    if (m_fingers.empty())
+        m_typingEnds.start();
+    if (key->kind != PadKey::Kind::Action)
+        m_keyboard.release(key);
+    showPressed();
 }
 
 void PadArea::fingerUp(int id, QPointF at, qint64 time) {
     m_down.remove(id);
+    m_resting.remove(id);
     if (!m_touchedSuggestion.isEmpty() && id == m_suggestionFinger) {
         const QString label = m_touchedSuggestion;
         // Thumbs roll while they tap, so a swipe has to be longer than one suggestion is high.
@@ -412,10 +487,7 @@ void PadArea::fingerUp(int id, QPointF at, qint64 time) {
     if (finger == m_fingers.end())
         return;
     const PadKey *key = finger->second.key;
-    m_fingers.erase(finger);
-    if (key->kind != PadKey::Kind::Action)
-        m_keyboard.release(key);
-    showPressed();
+    letGo(id);
     if (key->kind == PadKey::Kind::Action)
         emit action(key->label);
 }
@@ -423,7 +495,10 @@ void PadArea::fingerUp(int id, QPointF at, qint64 time) {
 // Lets go of every key and mouse button, so that nothing stays down.
 void PadArea::releaseAll() {
     m_down.clear();
+    m_resting.clear();
     m_fingers.clear();
+    if (m_typing)
+        m_typingEnds.start();
     m_keyboard.releaseAll();
     m_trackpad.cancel();
     if (!m_touchedSuggestion.isEmpty()) {

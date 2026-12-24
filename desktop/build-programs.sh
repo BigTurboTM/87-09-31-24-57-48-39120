@@ -144,7 +144,10 @@ build_input() {
 
     cmake -S "$repo/desktop/input" -B "$work/input" -DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON >/dev/null
     cmake --build "$work/input" -j"$(nproc)" >/dev/null
-    QT_QPA_PLATFORM=offscreen "$work/input/pad_test" >"$work/pad.log" 2>&1 || { cat "$work/pad.log"; die "the keyboard's tests failed"; }
+    local test
+    for test in pad_test area_test; do
+        QT_QPA_PLATFORM=offscreen "$work/input/$test" >"$work/pad.log" 2>&1 || { cat "$work/pad.log"; die "the keyboard's tests failed"; }
+    done
     mkdir -p "$qml"
     cp -r "$work/input/Thor/Input" "$qml/Input"
     find "$work/input" -maxdepth 1 -name 'libthor_input.so*' -exec cp -a -t "$qml/Input" {} +

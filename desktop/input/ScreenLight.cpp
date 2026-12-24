@@ -53,13 +53,21 @@ void ScreenLight::setUnits(QSizeF units) {
     emit changed();
 }
 
+void ScreenLight::setPaused(bool paused) {
+    if (m_paused == paused)
+        return;
+    m_paused = paused;
+    emit pausedChanged();
+    drawn();
+}
+
 void ScreenLight::drawn() {
-    if (!m_looking && !m_next.isActive())
+    if (!m_paused && !m_looking && !m_next.isActive())
         m_next.start(qMax<qint64>(0, m_shownAt + intervalMs - m_clock.elapsed()));
 }
 
 void ScreenLight::look() {
-    if (!m_source || !m_source->window() || !m_source->isVisible())
+    if (m_paused || !m_source || !m_source->window() || !m_source->isVisible())
         return;
     // Twice as large as needed, to be made smaller smoothly.
     auto result = m_source->grabToImage(QSize(2 * Reflection::k_SourceWidth, 2 * Reflection::k_SourceHeight));
