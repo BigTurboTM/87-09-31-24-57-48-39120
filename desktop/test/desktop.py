@@ -42,13 +42,20 @@ def picture(name):
     shown = {output: layers(output) for output in (TOP, BOTTOM)}
     print(f"      {name}: {shown}, windows: {[w['app_id'] for w in windows()]}", flush=True)
     for screen, output in (("top", TOP), ("bottom", BOTTOM)):
-        subprocess.run(["grim", "-t", "jpeg", "-q", "88", "-o", output, RESULTS / f"{name}-{screen}.jpg"], check=False)
+        subprocess.run(["grim", "-c", "-t", "jpeg", "-q", "88", "-o", output, RESULTS / f"{name}-{screen}.jpg"], check=False)
 
 
 def touch(screen, x0, y0, x1=None, y1=None, seconds=0.08):
     with open("/pipes/touch", "w", encoding="ascii") as pipe:
         pipe.write(f"{screen} {x0} {y0} {x0 if x1 is None else x1} {y0 if y1 is None else y1} {seconds}\n")
     time.sleep(seconds + 0.6)
+
+
+def mouse(*moves):
+    for dx, dy in moves:
+        with open("/pipes/touch", "w", encoding="ascii") as pipe:
+            pipe.write(f"mouse {dx} {dy}\n")
+        time.sleep(1)
 
 
 def layers(output):
@@ -78,7 +85,7 @@ def prepare():
 
 def start():
     env = os.environ | {
-        "ARMADA_DEVICE_ENV": "/test/device-env", "SHELL": "/bin/bash", "WAYLAND_DEBUG": "client",
+        "ARMADA_DEVICE_ENV": "/test/device-env", "SHELL": "/bin/bash",
         "LIBSEAT_BACKEND": "seatd", "NIRI_ALLOW_SOFTWARE_EGL": "1", "LIBGL_ALWAYS_SOFTWARE": "1",
     }
     log = open(RESULTS / "session.log", "w", encoding="utf-8")
@@ -103,33 +110,25 @@ def main():
     time.sleep(4)
     picture("1-start")
 
-    # DEBUG: which first tap is lost?
-    print("cursor", niri("focused-output")["name"], time.strftime("%T"), flush=True)
-    touch("bottom", 0.11, 0.87)
-    print("after 1st", niri("overview-state"), time.strftime("%T"), flush=True)
-    time.sleep(2)
-    print("after 1st+2s", niri("overview-state"), time.strftime("%T"), flush=True)
-    touch("bottom", 0.11, 0.87)
-    print("after 2nd", niri("overview-state"), time.strftime("%T"), flush=True)
-    time.sleep(2)
-    subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
-    time.sleep(1)
-    touch("bottom", 0.11, 0.87)
-    time.sleep(2)
-    print("after 3rd", niri("overview-state"), time.strftime("%T"), flush=True)
-    subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
-    time.sleep(2)
     # The deck's first button.
     touch("bottom", 0.11, 0.87)
     wait("the Overview button opens the overview", lambda: niri("overview-state")["is_open"], 5)
     touch("bottom", 0.11, 0.87)
     wait("and closes it", lambda: not niri("overview-state")["is_open"], 5)
 
+    # The mouse goes to the bottom edge of the bottom screen, past the middle of the top one.
+    mouse((-5000, -5000), (400, 0), (0, 5000), (0, -50))
+    picture("2-mouse")
+    touch("bottom", 0.11, 0.87)
+    wait("the first tap after using a mouse works", lambda: niri("overview-state")["is_open"], 5)
+    subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
+    time.sleep(1)
+
     # Dolphin, at the end of the first row.
     touch("bottom", 0.87, 0.12)
     wait("tapping an app opens it", lambda: len(windows()) == 1, 40)
     wait("it opens on the top screen", lambda: niri("focused-output")["name"] == TOP and windows()[0]["is_focused"])
-    picture("2-app")
+    picture("2-opened")
 
     typed = HOME / "typed"
     for title in ("one", "two", "three"):

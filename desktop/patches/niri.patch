@@ -56,10 +56,10 @@ index 329b7669..1faa08d7 100644
                  disable_power_key_handling: true,
                  warp_mouse_to_focus: Some(
 diff --git a/src/backend/tty.rs b/src/backend/tty.rs
-index 5368c7ec..81ef4f66 100644
+index 5368c7ec..d064be93 100644
 --- a/src/backend/tty.rs
 +++ b/src/backend/tty.rs
-@@ -8,7 +8,7 @@ use std::path::Path;
+@@ -8,11 +8,12 @@ use std::path::Path;
  use std::rc::Rc;
  use std::sync::{Arc, Mutex};
  use std::time::Duration;
@@ -68,7 +68,46 @@ index 5368c7ec..81ef4f66 100644
  
  use anyhow::{anyhow, bail, ensure, Context};
  use bytemuck::cast_slice_mut;
-@@ -784,8 +784,9 @@ impl Tty {
+ use drm_ffi::drm_mode_modeinfo;
++use input::event::{DeviceEvent, EventTrait as _};
+ use libc::dev_t;
+ use niri_config::output::Modeline;
+ use niri_config::{Config, OutputName};
+@@ -28,6 +29,7 @@ use smithay::backend::drm::{
+ };
+ use smithay::backend::egl::context::ContextPriority;
+ use smithay::backend::egl::{EGLDevice, EGLDisplay};
++use smithay::backend::input::InputEvent;
+ use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
+ use smithay::backend::renderer::gles::GlesRenderer;
+ use smithay::backend::renderer::multigpu::gbm::GbmGlesBackend;
+@@ -454,6 +456,25 @@ impl Tty {
+             })
+             .unwrap();
+ 
++        // The devices found above are already queued in libinput, but its fd only wakes us up on the
++        // next input. Take them now, so that clients know about a touchscreen before its first tap.
++        let mut queued = libinput.clone();
++        event_loop.insert_idle(move |state| {
++            for event in &mut queued {
++                let input::Event::Device(event) = event else {
++                    continue;
++                };
++                let device = event.device();
++                let mut event = match event {
++                    DeviceEvent::Added(_) => InputEvent::DeviceAdded { device },
++                    DeviceEvent::Removed(_) => InputEvent::DeviceRemoved { device },
++                    _ => continue,
++                };
++                state.process_libinput_event(&mut event);
++                state.process_input_event(event);
++            }
++        });
++
+         event_loop
+             .insert_source(notifier, move |event, _, state| {
+                 state.backend.tty().on_session_event(&mut state.niri, event);
+@@ -784,8 +805,9 @@ impl Tty {
              // Software EGL devices (e.g., llvmpipe/softpipe) are rejected for now. They have some
              // problems (segfault on importing dmabufs from other renderers) and need to be
              // excluded from some places like DRM leasing.

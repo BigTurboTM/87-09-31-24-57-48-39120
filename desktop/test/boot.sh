@@ -13,6 +13,5 @@ done
 # The machine running the test already looks after its devices.
 systemctl mask -q systemd-udevd.service systemd-udevd-{control,kernel}.socket \
     systemd-udev-{trigger,settle}.service
-mkdir -p /etc/systemd/journald.conf.d; printf "[Journal]\nRateLimitIntervalSec=0\n" >/etc/systemd/journald.conf.d/x.conf
 touch /results/booting
 exec /sbin/init --unit=basic.target

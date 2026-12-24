@@ -1,7 +1,8 @@
 #!/usr/bin/python3 -I
-"""Two virtual touchscreens, named and laid out like the Thor's.
+"""Two virtual touchscreens, named and laid out like the Thor's, and a mouse.
 
 Reads commands from a pipe: <top|bottom> <x0> <y0> <x1> <y1> <seconds>
+                         or: mouse <dx> <dy>
 Positions are fractions of the screen as it is held, and are turned into the
 panel's own, sideways, coordinates here.
 Usage: touch.py <pipe>
@@ -18,9 +19,11 @@ UI_DEV_SETUP = 0x405C5503
 UI_ABS_SETUP = 0x401C5504
 UI_SET_EVBIT = 0x40045564
 UI_SET_KEYBIT = 0x40045565
+UI_SET_RELBIT = 0x40045566
 UI_SET_PROPBIT = 0x4004556E
-EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
-BTN_TOUCH = 0x14A
+EV_SYN, EV_KEY, EV_REL, EV_ABS = 0, 1, 2, 3
+BTN_LEFT, BTN_TOUCH = 0x110, 0x14A
+REL_X, REL_Y = 0, 1
 ABS_X, ABS_Y, SLOT, MT_X, MT_Y, TRACKING = 0, 1, 0x2F, 0x35, 0x36, 0x39
 SIZES = {"top": (1080, 1920), "bottom": (1080, 1240)}
 
@@ -41,6 +44,19 @@ def create(name, size):
     return fd
 
 
+def create_mouse():
+    fd = os.open("/dev/uinput", os.O_WRONLY)
+    fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+    fcntl.ioctl(fd, UI_SET_EVBIT, EV_REL)
+    fcntl.ioctl(fd, UI_SET_KEYBIT, BTN_LEFT)
+    fcntl.ioctl(fd, UI_SET_RELBIT, REL_X)
+    fcntl.ioctl(fd, UI_SET_RELBIT, REL_Y)
+    name = b"test_mouse"
+    fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("4H80sI", 3, 1, 2, 1, name, 0))
+    fcntl.ioctl(fd, UI_DEV_CREATE)
+    return fd
+
+
 def emit(fd, *events):
     for kind, code, value in (*events, (EV_SYN, 0, 0)):
         os.write(fd, struct.pack("llHHi", 0, 0, kind, code, value))
@@ -48,6 +64,7 @@ def emit(fd, *events):
 
 def main(pipe):
     devices = {name: create(f"{name}_touchscreen", size) for name, size in SIZES.items()}
+    mouse = create_mouse()
     os.mkfifo(pipe)
     os.chmod(pipe, 0o666)
     tracking = 0
@@ -55,6 +72,13 @@ def main(pipe):
         with open(pipe, encoding="ascii") as commands:
             for line in commands:
                 name, *numbers = line.split()
+                if name == "mouse":
+                    dx, dy = map(int, numbers)
+                    for _ in range(50):
+                        emit(mouse, (EV_REL, REL_X, dx // 50), (EV_REL, REL_Y, dy // 50))
+                        time.sleep(0.01)
+                    print(line.strip(), flush=True)
+                    continue
                 x0, y0, x1, y1, seconds = map(float, numbers)
                 fd, (width, height) = devices[name], SIZES[name]
                 steps = max(1, int(seconds * 100))
