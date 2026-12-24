@@ -1,0 +1,86 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Publish UPower's battery estimates to Steam.
+
+Same files, values and timing as Armada's version. Armada starts five busctl
+processes every two seconds to read them; this keeps one D-Bus connection open
+and lets UPower report changes.
+"""
+
+import logging
+import os
+from pathlib import Path
+
+LOG = logging.getLogger("armada-steam-charging-eta")
+ROOT = Path(os.environ.get("THOR_ROOT", "/")) / "run/vpower"
+INTERVAL = 2
+
+
+def values(battery, on_battery):
+    state = int(battery("State"))
+    charging = state == 1
+    discharging = state in (2, 3, 6)
+    status = (
+        "Charging" if charging else "Discharging" if discharging else
+        "Full" if state == 4 else "Not charging"
+    )
+    time_to_full = int(battery("TimeToFull"))
+    time_to_empty = int(battery("TimeToEmpty"))
+    # Steam uses separate files for the charging and discharging estimates.
+    return {
+        "ac_status": "Disconnected" if on_battery else "Connected",
+        "battery_percent": f"{float(battery('Percentage')):.2f}",
+        "battery_status": status,
+        "secs_until_battery_full": time_to_full if charging and time_to_full > 0 else -1,
+        "secs_until_shutdown_request":
+            time_to_empty if discharging and time_to_empty > 0 else -1,
+    }
+
+
+def write(name, value):
+    temporary = ROOT / f".{name}.{os.getpid()}"
+    temporary.write_text(f"{value}\n", encoding="utf-8")
+    os.replace(temporary, ROOT / name)
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    from gi.repository import Gio, GLib
+
+    def connect(path, interface):
+        proxy = Gio.DBusProxy.new_for_bus_sync(
+            Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, None,
+            "org.freedesktop.UPower", path, interface, None)
+
+        def read(name):
+            value = proxy.get_cached_property(name)
+            if value is None:
+                raise RuntimeError(f"UPower has no {name}")
+            return value.unpack()
+        return read
+
+    # If the system bus is not up yet this fails, and systemd starts it again.
+    battery = connect("/org/freedesktop/UPower/devices/DisplayDevice",
+                      "org.freedesktop.UPower.Device")
+    upower = connect("/org/freedesktop/UPower", "org.freedesktop.UPower")
+    last_error = None
+
+    def publish():
+        nonlocal last_error
+        try:
+            for name, value in values(battery, upower("OnBattery")).items():
+                write(name, value)
+            last_error = None
+        except Exception as error:
+            if str(error) != last_error:
+                LOG.warning("vpower update unavailable: %s", error)
+                last_error = str(error)
+        return True
+
+    publish()
+    GLib.timeout_add_seconds(INTERVAL, publish)
+    GLib.MainLoop().run()
+
+
+if __name__ == "__main__":
+    main()
