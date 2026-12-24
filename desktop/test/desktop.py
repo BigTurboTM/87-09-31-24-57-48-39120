@@ -117,17 +117,21 @@ def privileged_command(action):
         path.write_text(text)
     (root / "bin/skopeo").chmod(0o755)
     with open(RESULTS / "update.log", "w", encoding="utf-8") as log:
-        subprocess.Popen(["thor-update", "window"], stdout=log, stderr=log,
-                         env=os.environ | {"THOR_ROOT": str(root), "PATH": f"{root}/bin:{os.environ['PATH']}"})
+        code = ("import faulthandler,runpy,sys; faulthandler.dump_traceback_later(55); faulthandler.dump_traceback_later(55);"
+                "sys.argv=['thor-update','window']; runpy.run_path('/usr/bin/thor-update', run_name='__main__')")
+        subprocess.Popen(["python3", "-c", code], stdout=log, stderr=log,
+                         env=os.environ | {"THOR_ROOT": str(root), "PATH": f"{root}/bin:{os.environ['PATH']}",
+                                           "G_DBUS_DEBUG": "call"})
+        control = open(RESULTS / "control.log", "w", encoding="utf-8")
+        subprocess.Popen(["armada-tools"], stdout=control, stderr=control)
     # The settings panel is still open in front of it and keeps the focus.
     begin = time.monotonic()
     opened = wait("the update window opens", lambda: "org.thor.Update" in [w["app_id"] for w in windows()], 90)
     print(f"      after {time.monotonic() - begin:.0f} seconds", flush=True)
-    if not opened:
-        print((RESULTS / "update.log").read_text(), flush=True)
-    for command in (["busctl", "--user", "list", "--no-pager"], ["systemctl", "--user", "--no-pager", "list-jobs"],
-                    ["sh", "-c", "journalctl --user -b --no-pager | grep -iE 'portal|thor.Update|dbus|gtk' | tail -40"],
-                    ["sh", "-c", "ls /usr/share/xdg-desktop-portal/* /usr/share/xdg-desktop-portal/portals; env | grep -E 'XDG|WAYLAND|DISPLAY'"]):
+    for name in ("update.log", "control.log"):
+        print(name, (RESULTS / name).read_text()[-9000:], flush=True)
+    for command in (["sh", "-c", "for p in $(pgrep -f 'thor-update|armada-tools'); do tr '\\0' ' ' </proc/$p/cmdline; echo; cat /proc/$p/wchan; echo; done"],
+                    ["sh", "-c", "systemctl --user cat xdg-desktop-portal steamos-manager graphical-session.target; journalctl --user -b --no-pager -u steamos-manager -u graphical-session.target | tail -20"]):
         print(subprocess.run(command, capture_output=True, text=True, check=False).stdout, flush=True)
     picture("9-update")
 
