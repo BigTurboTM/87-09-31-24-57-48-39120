@@ -34,9 +34,9 @@ Singleton {
   }
 
   // The window that the target screen shows.
+  readonly property var targetWindow: Shell.NiriMsg.workspaces.find(w => w.output === targetName && w.isActive)?.activeWindowId ?? null
   function act(action) {
-    const id = Shell.NiriMsg.workspaces.find(w => w.output === targetName && w.isActive)?.activeWindowId;
-    if (id) Quickshell.execDetached(["niri", "msg", "action", action, "--id", String(id)]);
+    if (targetWindow) Quickshell.execDetached(["niri", "msg", "action", action, "--id", String(targetWindow)]);
   }
 
   // A window on the bottom screen would be stuck behind the keyboard. That

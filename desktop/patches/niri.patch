@@ -589,3 +589,89 @@ index ec40e01c..31ba4021 100644
          let map_to_output = config.input.touch.map_to_output.as_ref();
          map_to_output
              .and_then(|name| self.output_by_name_match(name))
+diff --git a/src/protocols/screencopy.rs b/src/protocols/screencopy.rs
+index c7600433..533b6168 100644
+--- a/src/protocols/screencopy.rs
++++ b/src/protocols/screencopy.rs
+@@ -24,6 +24,7 @@ use wayland_backend::server::Credentials;
+ use zwlr_screencopy_frame_v1::{Flags, ZwlrScreencopyFrameV1};
+ use zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1;
+ 
++use crate::render_helpers::shm_rows_fit;
+ use crate::utils::{get_credentials_for_client, get_monotonic_time, CastSessionId, CastStreamId};
+ 
+ const VERSION: u32 = 3;
+@@ -576,11 +577,11 @@ where
+                 return;
+             }
+         } else if shm::with_buffer_contents(&buffer, |_, shm_len, buffer_data| {
++            // Rows can be padded: Qt aligns them to 256 bytes since 6.11.2.
+             buffer_data.format == Format::Xrgb8888
+                 && buffer_data.width == size.w
+                 && buffer_data.height == size.h
+-                && buffer_data.stride == size.w * 4
+-                && shm_len == buffer_data.stride as usize * buffer_data.height as usize
++                && shm_rows_fit(shm_len, &buffer_data)
+         })
+         .unwrap_or(false)
+         {
+diff --git a/src/render_helpers/mod.rs b/src/render_helpers/mod.rs
+index 474437af..4bbcc01d 100644
+--- a/src/render_helpers/mod.rs
++++ b/src/render_helpers/mod.rs
+@@ -297,6 +297,25 @@ pub fn render_to_dmabuf(
+     Ok(res.sync)
+ }
+ 
++/// Whether all rows of a buffer with 4 bytes per pixel lie inside its pool.
++pub fn shm_rows_fit(shm_len: usize, data: &shm::BufferData) -> bool {
++    let (Ok(offset), Ok(width), Ok(height), Ok(stride)) = (
++        usize::try_from(data.offset),
++        usize::try_from(data.width),
++        usize::try_from(data.height),
++        usize::try_from(data.stride),
++    ) else {
++        return false;
++    };
++    let row_len = width * 4;
++    height > 0
++        && stride >= row_len
++        && (height - 1)
++            .checked_mul(stride)
++            .and_then(|len| len.checked_add(offset + row_len))
++            .is_some_and(|len| len <= shm_len)
++}
++
+ pub fn render_to_shm(
+     renderer: &mut GlesRenderer,
+     damage_tracker: &mut OutputDamageTracker,
+@@ -314,8 +333,7 @@ pub fn render_to_shm(
+             buffer_data.format == wl_shm::Format::Xrgb8888
+                 && buffer_data.width == size.w
+                 && buffer_data.height == size.h
+-                && buffer_data.stride == size.w * 4
+-                && shm_len == buffer_data.stride as usize * buffer_data.height as usize,
++                && shm_rows_fit(shm_len, &buffer_data),
+             "invalid buffer format or size"
+         );
+ 
+@@ -342,9 +360,18 @@ pub fn render_to_shm(
+             .map_texture(&mapping)
+             .context("error mapping texture")?;
+ 
++        let row_len = size.w as usize * 4;
++        let stride = buffer_data.stride as usize;
++        ensure!(
++            bytes.len() >= row_len * size.h as usize,
++            "the rendered picture is too small"
++        );
+         unsafe {
+             let _span = tracy_client::span!("copy_nonoverlapping");
+-            ptr::copy_nonoverlapping(bytes.as_ptr(), shm_buffer.cast(), shm_len);
++            let start = shm_buffer.cast::<u8>().add(buffer_data.offset as usize);
++            for (y, row) in bytes.chunks_exact(row_len).take(size.h as usize).enumerate() {
++                ptr::copy_nonoverlapping(row.as_ptr(), start.add(y * stride), row_len);
++            }
+         }
+ 
+         Ok(())

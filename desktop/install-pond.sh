@@ -21,6 +21,9 @@ find . -name __pycache__ -prune -exec rm -r {} +
 rm wallpaper/included/*.jpg
 cp -r shell screenshot wallpaper config "$pond/"
 cp -r "$repo/desktop/deck" "$pond/shell/deck"
+# The words that the keyboard suggests.
+cp "$repo/desktop/input/pad/words-en.txt" "$pond/shell/deck/"
+install -D -m 0644 "$repo/desktop/input/pad/words-en.LICENSE.txt" "$out/usr/share/licenses/thor-input/words-en.txt"
 mkdir -p "$pond/xdg/quickshell"
 ln -s ../../shell "$pond/xdg/quickshell/pond-shell"
 cp -r wallpaper/desktop "$qml/Wallpaper"

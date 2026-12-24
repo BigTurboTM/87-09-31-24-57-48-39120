@@ -1,0 +1,7 @@
+words-en.txt holds English words, the most common ones first. It comes from
+frequency_dictionary_en_82_765.txt in symspellpy 6.10.2 (MIT License, Copyright (c) 2025 mmb L,
+Copyright (c) 2021 Wolf Garbe), which combines the Google Books Ngram data (Creative Commons
+Attribution 3.0) with the SCOWL word lists (Copyright 2000-2018 by Kevin Atkinson).
+
+The frequencies, contractions without their apostrophe and words over 20 letters were left out,
+contractions were moved up, and a few words were added.
