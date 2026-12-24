@@ -1,24 +1,12 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell
 import "." as Deck
 import ".." as Shell
 import "../audio" as Audio
-import "../settings" as Settings
 
 Shell.Card {
   id: root
-  height: 124
-
-  readonly property var actions: [
-    {name: "Overview", icon: "icons/overview.svg", niri: ["toggle-overview"]},
-    {name: "Resize", icon: "icons/resize.svg", niri: ["switch-preset-column-width"]},
-    {name: "Full screen", icon: "icons/fullscreen.svg", niri: ["fullscreen-window"]},
-    {name: "Close", icon: "icons/close.svg", niri: ["close-window"]},
-    {name: "Keyboard", icon: "icons/keyboard.svg", run: () => Deck.State.showPad()},
-    // Leaving closes every app, so it takes a second tap.
-    {name: "Game Mode", icon: "icons/gamepad.svg", confirm: true, run: () => Settings.State.requestSessionAction("gamemode")}
-  ]
+  height: 60
 
   Row {
     x: 14
@@ -63,73 +51,6 @@ Shell.Card {
             if (level.volume) Audio.State.setOutputVolume(value);
             else Deck.Brightness.set(value);
           }
-        }
-      }
-    }
-  }
-
-  Row {
-    x: 8
-    y: 58
-    Repeater {
-      model: root.actions
-      Item {
-        id: button
-        required property var modelData
-        property bool confirming: false
-        width: (root.width - 16) / root.actions.length
-        height: 58
-        Accessible.role: Accessible.Button
-        Accessible.name: modelData.name
-        Accessible.onPressAction: activate()
-
-        function activate() {
-          if (modelData.confirm && !confirming) {
-            confirming = true;
-            forget.restart();
-            return;
-          }
-          confirming = false;
-          if (modelData.run) modelData.run();
-          else Quickshell.execDetached(["niri", "msg", "action"].concat(modelData.niri));
-        }
-
-        Timer {
-          id: forget
-          interval: 3000
-          onTriggered: button.confirming = false
-        }
-        Rectangle {
-          anchors.fill: parent
-          anchors.margins: 3
-          radius: 12
-          color: press.pressed ? Shell.PanelStyle.controlHover : Shell.PanelStyle.controlFill
-          border.width: button.confirming ? 1 : 0
-          border.color: Shell.PanelStyle.accent
-        }
-        Image {
-          anchors.horizontalCenter: parent.horizontalCenter
-          y: 11
-          width: 20
-          height: 20
-          source: button.modelData.icon
-          sourceSize: Qt.size(40, 40)
-        }
-        Text {
-          y: 36
-          width: parent.width
-          text: button.confirming ? "Tap again" : button.modelData.name
-          color: Shell.Theme.colors.text
-          opacity: 0.8
-          horizontalAlignment: Text.AlignHCenter
-          font.family: Shell.Theme.fontFamily
-          font.weight: Font.Medium
-          font.pixelSize: 11
-        }
-        MouseArea {
-          id: press
-          anchors.fill: parent
-          onClicked: button.activate()
         }
       }
     }

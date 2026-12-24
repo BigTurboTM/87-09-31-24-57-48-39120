@@ -37,7 +37,7 @@ write_device_config() {
         echo "    }"
         echo "}"
         echo
-        echo "// Apps open on the top screen. They can be moved to the bottom one."
+        echo "// Apps open on the top screen. The bottom one has the keyboard."
         echo "window-rule {"
         echo "    open-on-output \"$ARMADA_PRIMARY_CONNECTOR\""
         echo "}"
