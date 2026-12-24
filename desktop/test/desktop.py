@@ -230,8 +230,24 @@ def main():
     reported("two fingers scroll", lambda got: "\x1b[<64;" in got or "\x1b[<65;" in got, swipe(0.4, 0.04, 0.4, 0.2, 0.2, 2))
     reported("a tap and a hold drag", lambda got: drag in got and got.endswith("m"),
              lambda: touch("bottom", 0.3, 0.1, pause=0.05), swipe(0.3, 0.1, 0.5, 0.12, 0.4))
-    reported("the mouse stays on the top screen", lambda got: left in got,
-             *[swipe(0.5, 0.03, 0.5, 0.2, 0.08)] * 8, swipe(0.5, 0.15, 0.5, 0.05, 0.1), tap(0.5, 0.1))
+    # Far past the bottom edge. How far a swipe goes depends on how fast the runner
+    # is, so come back up in small steps until the click lands in the terminal.
+    for _ in range(8):
+        touch("bottom", 0.5, 0.03, 0.5, 0.2, 0.08)
+    before, steps = len(log.read_bytes()), 0
+
+    def clicked():
+        nonlocal steps
+        touch("bottom", 0.5, 0.1, pause=1.5)
+        if left in log.read_bytes()[before:].decode():
+            return True
+        if steps < 4:
+            steps += 1
+            touch("bottom", 0.5, 0.15, 0.5, 0.05, 0.1)
+        return False
+
+    wait("the mouse stays on the top screen", clicked)
+    print(f"      steps up from the edge: {steps}", flush=True)
     picture("4-trackpad")
     wait("the window keeps the focus",
          lambda: niri("focused-window")["id"] == focused["id"] and niri("focused-output")["name"] == TOP)
