@@ -46,6 +46,12 @@ systemctl start steamos-manager.service
 status=0
 run /test/default.sh || status=$?
 run /test/desktop.py || status=$?
+# Armada's Plasma desktops, on two screens of KWin's own.
+sed -e 's/=DSI-2$/=Virtual-1/' -e 's/=DSI-1$/=Virtual-0/' \
+    < <(ARMADA_MODEL="AYN Thor" /usr/libexec/armada/device-env) >/run/plasma-env
+printf '#!/bin/bash\ncat /run/plasma-env\n' >/run/plasma-device-env
+chmod 0755 /run/plasma-device-env
+run timeout -k 5 150 /test/plasma.py || status=$?
 run journalctl --user -b --no-pager >/results/journal.log 2>&1 || true
 journalctl -b --no-pager >>/results/journal.log 2>&1 || true
 exit "$status"

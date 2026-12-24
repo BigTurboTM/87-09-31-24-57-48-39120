@@ -1,5 +1,5 @@
 diff --git a/niri-config/src/input.rs b/niri-config/src/input.rs
-index dceb5c6c..604ae5d6 100644
+index dceb5c6..604ae5d 100644
 --- a/niri-config/src/input.rs
 +++ b/niri-config/src/input.rs
 @@ -377,6 +377,19 @@ pub struct Touch {
@@ -23,7 +23,7 @@ index dceb5c6c..604ae5d6 100644
  
  #[derive(knuffel::Decode, Debug, Clone, Copy, PartialEq)]
 diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
-index 329b7669..1faa08d7 100644
+index 329b766..1faa08d 100644
 --- a/niri-config/src/lib.rs
 +++ b/niri-config/src/lib.rs
 @@ -726,6 +726,10 @@ mod tests {
@@ -56,7 +56,7 @@ index 329b7669..1faa08d7 100644
                  disable_power_key_handling: true,
                  warp_mouse_to_focus: Some(
 diff --git a/src/backend/tty.rs b/src/backend/tty.rs
-index 5368c7ec..d064be93 100644
+index 5368c7e..e100888 100644
 --- a/src/backend/tty.rs
 +++ b/src/backend/tty.rs
 @@ -8,11 +8,12 @@ use std::path::Path;
@@ -118,8 +118,29 @@ index 5368c7ec..d064be93 100644
                  "software EGL renderers are skipped"
              );
  
+@@ -2540,7 +2562,19 @@ impl Tty {
+ 
+         // Sort by output name to get more predictable first focused output at initial compositor
+         // startup, when multiple connectors appear at once.
+-        to_connect.sort_unstable_by(|a, b| a.3.compare(&b.3));
++        //
++        // The one focused at startup goes first. X11 has no main screen until a window has focus, and
++        // programs then take the first.
++        {
++            let config = self.config.borrow();
++            let is_main = |name: &OutputName| {
++                let output = config.outputs.find(name);
++                output.is_some_and(|output| output.focus_at_startup)
++            };
++            to_connect.sort_unstable_by(|a, b| {
++                (is_main(&b.3).cmp(&is_main(&a.3))).then_with(|| a.3.compare(&b.3))
++            });
++        }
+ 
+         for (node, connector, crtc, _name) in to_connect {
+             if let Err(err) = self.connector_connected(niri, node, connector, crtc) {
 diff --git a/src/input/mod.rs b/src/input/mod.rs
-index f1ad4932..3f1e94dc 100644
+index f1ad493..3f1e94d 100644
 --- a/src/input/mod.rs
 +++ b/src/input/mod.rs
 @@ -19,6 +19,7 @@ use smithay::backend::input::{
@@ -295,7 +316,7 @@ index f1ad4932..3f1e94dc 100644
      if mods.ctrl {
 diff --git a/src/input/touch_edge_grab.rs b/src/input/touch_edge_grab.rs
 new file mode 100644
-index 00000000..2b4f34c4
+index 0000000..2b4f34c
 --- /dev/null
 +++ b/src/input/touch_edge_grab.rs
 @@ -0,0 +1,172 @@
@@ -472,7 +493,7 @@ index 00000000..2b4f34c4
 +    }
 +}
 diff --git a/src/niri.rs b/src/niri.rs
-index ec40e01c..31ba4021 100644
+index ec40e01..31ba402 100644
 --- a/src/niri.rs
 +++ b/src/niri.rs
 @@ -3613,8 +3613,18 @@ impl Niri {
