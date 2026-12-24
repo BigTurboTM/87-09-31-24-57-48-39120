@@ -39,6 +39,8 @@ def wait(what, check, seconds=20):
 
 def picture(name):
     time.sleep(1.5)
+    shown = {output: layers(output) for output in (TOP, BOTTOM)}
+    print(f"      {name}: {shown}, windows: {[w['app_id'] for w in windows()]}", flush=True)
     for screen, output in (("top", TOP), ("bottom", BOTTOM)):
         subprocess.run(["grim", "-t", "jpeg", "-q", "88", "-o", output, RESULTS / f"{name}-{screen}.jpg"], check=False)
 

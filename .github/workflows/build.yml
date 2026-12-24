@@ -185,7 +185,7 @@ jobs:
       - name: TEMPORARY - print the pictures
         if: always() && steps.base.outputs.build == 'true'
         run: |
-          cd "$RUNNER_TEMP/desktop-test" && sudo chmod -R a+rX . && tar -cz * | base64 -w 200 | sed 's/^/PIC:/'
+          cd "$RUNNER_TEMP/desktop-test" && sudo rm -f booting && sudo chmod -R a+rX . && tar -cz * | base64 -w 200 | sed 's/^/PIC:/'
 
       - name: Keep the pictures and logs
         if: always() && steps.base.outputs.build == 'true'

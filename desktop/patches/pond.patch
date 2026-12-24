@@ -75,13 +75,15 @@ index 13b983a..e8bf138 100644
 \ No newline at end of file
 +include "./cfg/misc.kdl"
 diff --git a/config/niri/shell/config.kdl b/config/niri/shell/config.kdl
-index fb90315..94fde9d 100644
+index fb90315..f5ba746 100644
 --- a/config/niri/shell/config.kdl
 +++ b/config/niri/shell/config.kdl
-@@ -2,14 +2,13 @@
+@@ -1,15 +1,14 @@
+ // Pond shell integration.
  // Put personal settings in ~/.config/niri/cfg/*.kdl. Don't modify this file.
  
- spawn-sh-at-startup "MALLOC_CONF=narenas:4 qs -c pond-shell"
+-spawn-sh-at-startup "MALLOC_CONF=narenas:4 qs -c pond-shell"
++spawn-sh-at-startup "MALLOC_CONF=narenas:4 exec systemd-cat -t pond-shell qs -c pond-shell"
 +spawn-at-startup "/usr/libexec/thor/pond-start"
  spawn-at-startup "python3" "/usr/share/pond-interface/shell/settings/display/control.py" "publish"
  

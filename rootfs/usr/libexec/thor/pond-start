@@ -29,7 +29,7 @@ start_keyboard() {
         gsettings set "$schema" preferred-display "$ARMADA_VIRTUAL_KEYBOARD_CONNECTOR"
     fi
     gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true
-    /usr/bin/wheekboard &
+    systemd-cat -t wheekboard /usr/bin/wheekboard &
 }
 
 turn_screens
