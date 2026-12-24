@@ -227,6 +227,108 @@ class EstimatesTest(unittest.TestCase):
         self.assertEqual((result["ac_status"], result["battery_status"]), ("Connected", "Full"))
 
 
+class UpdaterTest(Case):
+    """What the image does to Armada's updater, on a copy of the part it edits."""
+
+    TARGET = """ARMADA_CANONICAL_REGISTRY="ghcr.io/armada-os/armada"
+ARMADA_CHANNELS="stable beta testing"
+armada_update_log() { echo "$*" >&2; }
+armada_desired_channel() { echo stable; }
+armada_update_target() {
+    local ref="$1" booted=stable repository desired
+    if [[ "$ref" == *ghcr.io/* ]]; then
+        repository="ghcr.io/${ref##*ghcr.io/}"; repository="${repository%:*}"; desired=stable
+    else
+        repository="$ARMADA_CANONICAL_REGISTRY"
+        desired="$(armada_desired_channel "$booted")"
+    fi
+    printf '%s %s\\n' "$repository" "$desired"
+}
+"""
+    RELEASE = 'NAME="Armada"\nVERSION="1.a"\nVERSION_ID="44"\nBUILD_ID="1.a"\nPRETTY_NAME="Armada 1.a"\nIMAGE_VERSION="1.a"\n'
+
+    def edit(self, target=TARGET):
+        self.lib = self.put("usr/lib/armada/update-lib", target)
+        self.release = self.put("usr/lib/os-release", self.RELEASE)
+        return self.run_tool(REPO / "build/own-updates.py", "ghcr.io/me/armada", "1.a-thor.7")
+
+    def test_never_falls_back_to_armada(self):
+        result = self.edit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lost = subprocess.run(["bash", "-c", f'source "{self.lib}"; armada_update_target ""'],
+                              capture_output=True, text=True)
+        self.assertEqual((lost.returncode, lost.stdout), (1, ""))
+
+    def test_shows_our_version(self):
+        self.edit()
+        self.assertEqual(self.release.read_text(), self.RELEASE.replace("1.a", "1.a-thor.7"))
+        self.assertEqual((self.root / "usr/share/thor/image").read_text(), "ghcr.io/me/armada\n")
+
+    def test_stops_when_armada_changes_its_updater(self):
+        self.assertNotEqual(self.edit(self.TARGET.replace("CANONICAL", "OTHER")).returncode, 0)
+
+
+class UpdateTest(Case):
+    IMAGE = "ghcr.io/me/armada"
+    BACKEND = """import json, os, pathlib
+ROOT = pathlib.Path(os.environ["THOR_ROOT"])
+def privileged_request(action):
+    return json.loads((ROOT / "state.json").read_text())
+def privileged_operation(action):
+    (ROOT / "state.json").write_text((ROOT / "after.json").read_text())
+def confirm(message, yes):
+    if not yes:
+        raise RuntimeError("Cancelled")
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.put("usr/lib/armada/armada_tools.py", self.BACKEND)
+        self.put("usr/share/thor/image", self.IMAGE + "\n")
+        self.put("bin/skopeo", '#!/bin/sh\n[ -n "$NEWEST" ] && echo "$NEWEST"\n', 0o755)
+
+    def state(self, name, booted, staged=None, image=IMAGE):
+        def deployment(version, source):
+            return {"version": version, "image": f"{source}:stable"} if version else None
+        self.put(name, json.dumps({"booted": deployment(booted, self.IMAGE if name == "after.json" else image),
+                                   "staged": deployment(staged, image)}))
+
+    def update(self, *args, newest="v2"):
+        return self.run_tool(REPO / "rootfs/usr/bin/thor-update", *args, NEWEST=newest,
+                             PATH=f"{self.root / 'bin'}:{os.environ['PATH']}")
+
+    def test_installs_the_newest(self):
+        self.state("state.json", "v1")
+        self.state("after.json", "v1", "v2")
+        self.assertIn("Run thor-update", self.update("status").stdout)
+        result = self.update("--yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Installed v2. Restart", result.stdout)
+        self.assertIn("Restart to finish", self.update().stdout)
+
+    def test_up_to_date(self):
+        self.state("state.json", "v2")
+        self.assertIn("up to date", self.update().stdout)
+
+    def test_does_nothing_without_a_yes(self):
+        self.state("state.json", "v1")
+        self.assertEqual(self.update().returncode, 1)
+        self.assertIsNone(json.loads((self.root / "state.json").read_text())["staged"])
+
+    def test_warns_before_restarting_into_another_image(self):
+        self.state("state.json", "v1")
+        self.state("after.json", "v1", "v2", image="ghcr.io/armada-os/armada")
+        result = self.update("--yes")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Do not restart", result.stderr)
+
+    def test_offline_and_other_images(self):
+        self.state("state.json", "v1")
+        self.assertIn("online", self.update(newest="").stderr)
+        self.state("state.json", "v1", image="ghcr.io/me/armada-other")
+        self.assertIn("armada-rebase", self.update().stderr)
+
+
 class LayerTest(Case):
     def pack(self, **diff):
         self.put("diff.json", json.dumps(diff))

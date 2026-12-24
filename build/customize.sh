@@ -1,5 +1,6 @@
 #!/bin/bash
 # Turn a running Armada container into our image. Runs inside the container.
+# THOR_IMAGE and THOR_VERSION name the image being built.
 # Usage: customize.sh <repo> <dir holding the built rsinput.ko> <armada source> <dir from desktop/install-pond.sh>
 #
 # Every edit to one of Armada's files checks what it replaces, so an Armada
@@ -63,6 +64,9 @@ mkdir -p /usr/lib/systemd/system/multi-user.target.wants
 ln -sf ../thor-schedutil.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
 systemd-analyze verify /usr/lib/systemd/system/thor-schedutil.service
+
+# --- Updates ---
+"$repo/build/own-updates.py" "$THOR_IMAGE" "$THOR_VERSION"
 
 # --- Pond desktop ---
 cp -a --no-preserve=ownership "$desktop/usr/." /usr/
