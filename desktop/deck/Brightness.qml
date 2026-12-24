@@ -17,9 +17,10 @@ Singleton {
   function set(level) {
     value = level;
     if (writer.running) { pending = true; return; }
-    const commands = [[primary, level], [secondary, Math.min(1, level * ratio)]].filter(([name]) => name);
+    let levels = primary ? [primary, String(level)] : [];
+    if (secondary) levels = levels.concat([secondary, String(Math.min(1, level * ratio))]);
     writer.command = ["sh", "-c", 'helper=$1; shift; while [ $# -gt 1 ]; do python3 "$helper" brightness "$1" "$2"; shift 2; done',
-        "sh", helper].concat(commands.flat().map(String));
+        "sh", helper].concat(levels);
     writer.running = true;
   }
 

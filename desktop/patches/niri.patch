@@ -80,7 +80,7 @@ index 5368c7ec..81ef4f66 100644
              );
  
 diff --git a/src/input/mod.rs b/src/input/mod.rs
-index f1ad4932..87c12c09 100644
+index f1ad4932..8011c024 100644
 --- a/src/input/mod.rs
 +++ b/src/input/mod.rs
 @@ -19,6 +19,7 @@ use smithay::backend::input::{
@@ -160,7 +160,22 @@ index f1ad4932..87c12c09 100644
      }
  
      fn on_touch_down<I: InputBackend>(&mut self, evt: I::TouchDownEvent) {
-@@ -4145,6 +4173,16 @@ impl State {
+@@ -4065,6 +4093,14 @@ impl State {
+         };
+         let slot = evt.slot();
+ 
++        // We're using touch, hide the pointer. Do it before the touch reaches the client: when the
++        // pointer leaves in the middle of a tap, Qt takes the tap back.
++        self.niri.pointer_visibility = PointerVisibility::Disabled;
++        if self.update_pointer_contents() {
++            let pointer = self.niri.seat.get_pointer().unwrap();
++            pointer.frame(self);
++        }
++
+         let serial = SERIAL_COUNTER.next_serial();
+ 
+         let under = self.niri.contents_under(pos);
+@@ -4145,6 +4181,16 @@ impl State {
                      window,
                  );
                  handle.set_grab(self, grab, serial);
@@ -177,7 +192,7 @@ index f1ad4932..87c12c09 100644
              } else if let Some((window, _)) = under.window {
                  self.niri.layout.activate_window(&window);
  
-@@ -4165,7 +4203,9 @@ impl State {
+@@ -4165,7 +4211,9 @@ impl State {
                  // FIXME: granular.
                  self.niri.queue_redraw_all();
              } else if let Some(output) = under.output {
@@ -188,7 +203,17 @@ index f1ad4932..87c12c09 100644
  
                  // FIXME: granular.
                  self.niri.queue_redraw_all();
-@@ -4491,6 +4531,15 @@ fn find_configured_switch_action(
+@@ -4183,9 +4231,6 @@ impl State {
+                 time: evt.time_msec(),
+             },
+         );
+-
+-        // We're using touch, hide the pointer.
+-        self.niri.pointer_visibility = PointerVisibility::Disabled;
+     }
+     fn on_touch_up<I: InputBackend>(&mut self, evt: I::TouchUpEvent) {
+         let Some(handle) = self.niri.seat.get_touch() else {
+@@ -4491,6 +4536,15 @@ fn find_configured_switch_action(
          .map(|switch_action| Action::Spawn(switch_action.spawn.clone()))
  }
  
