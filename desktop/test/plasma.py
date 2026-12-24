@@ -17,6 +17,8 @@ RESULTS = pathlib.Path("/results")
 CONFIG = pathlib.Path(os.environ["HOME"]) / ".config"
 LAYOUT = CONFIG / "kwinoutputconfig.json"
 BEFORE_KWIN = "/usr/libexec/thor/plasma-screens"
+# What programs that KWin starts get, such as where its X11 is.
+SESSION = pathlib.Path("/tmp/plasma-session")
 BOTTOM, TOP = "Virtual-0", "Virtual-1"
 ASK = """
 print("ASKED " + JSON.stringify({
@@ -35,6 +37,8 @@ def check(what, ok, found):
 
 
 class KWin:
+    running = None
+
     def __init__(self, name, prepare=True):
         self.log = RESULTS / f"kwin-{name}.log"
         env = os.environ | {"ARMADA_DEVICE_ENV": "/run/plasma-device-env", "LIBGL_ALWAYS_SOFTWARE": "1",
@@ -42,17 +46,21 @@ class KWin:
                             "QT_FORCE_STDERR_LOGGING": "1", "XDG_CURRENT_DESKTOP": "KDE"}
         if prepare and os.path.exists(BEFORE_KWIN):
             subprocess.run([BEFORE_KWIN], env=env, check=True)
+        SESSION.unlink(missing_ok=True)
         self.process = subprocess.Popen(
             ["kwin_wayland", "--virtual", "--output-count", "2", "--width", "1280", "--height", "720",
-             "--socket", "plasma-test", "--no-lockscreen", "--xwayland"],
+             "--socket", "plasma-test", "--no-lockscreen", "--xwayland", f"sh -c 'env -0 >{SESSION}'"],
             env=env, stdout=self.log.open("w"), stderr=subprocess.STDOUT)
         self.programs = []
         self.asked = 0
+        KWin.running = self
         time.sleep(6)
+        self.session = dict(word.split("=", 1) for word in SESSION.read_text().split("\0") if "=" in word)
+        print(f"      {name}: X11 is {self.session.get('DISPLAY')}", flush=True)
 
     def scripting(self, *args):
         return subprocess.run(["busctl", "--user", "call", "org.kde.KWin", *args],
-                              check=True, capture_output=True, text=True).stdout
+                              check=True, capture_output=True, text=True, timeout=10).stdout
 
     def ask(self):
         self.asked += 1
@@ -67,28 +75,28 @@ class KWin:
         return json.loads(answers[-1])
 
     def open(self, title, backend):
-        env = os.environ | {"GDK_BACKEND": backend, "WAYLAND_DISPLAY": "plasma-test", "DISPLAY": self.display()}
-        self.programs.append(subprocess.Popen(["zenity", "--info", f"--title={title}", "--text=test"], env=env))
+        env = self.session | {"GDK_BACKEND": backend}
+        self.programs.append(subprocess.Popen(["zenity", "--info", f"--title={title}", "--text=test"], env=env,
+                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         time.sleep(3)
         return dict(self.ask()["windows"]).get(title)
 
-    def display(self):
-        """KWin's Xwayland gets the newest X11 socket."""
-        sockets = sorted(pathlib.Path("/tmp/.X11-unix").glob("X*"), key=lambda p: p.stat().st_mtime)
-        return ":" + sockets[-1].name[1:]
-
     def x11_screens(self):
-        env = os.environ | {"DISPLAY": self.display()}
-        for path in sorted(pathlib.Path(os.environ["XDG_RUNTIME_DIR"]).glob("xauth_*"), key=lambda p: p.stat().st_mtime):
-            env["XAUTHORITY"] = str(path)
-        done = subprocess.run(["/test/monitors.py"], env=env, capture_output=True, text=True, check=False)
+        try:
+            done = subprocess.run(["/test/monitors.py"], env=self.session, capture_output=True, text=True,
+                                  check=False, timeout=20)
+        except subprocess.TimeoutExpired:
+            return ["no answer"]
         return done.stdout.split("\n") if done.returncode == 0 else [done.stderr]
 
     def stop(self):
-        for program in self.programs:
-            program.terminate()
-        self.process.terminate()
-        self.process.wait(20)
+        KWin.running = None
+        for process in [*self.programs, self.process]:
+            process.terminate()
+            try:
+                process.wait(10)
+            except subprocess.TimeoutExpired:
+                process.kill()
 
 
 def main():
@@ -115,5 +123,9 @@ def main():
 try:
     main()
 finally:
+    if KWin.running:
+        KWin.running.stop()
+    for log in sorted(RESULTS.glob("kwin-*.log")) if failures or sys.exc_info()[0] else []:
+        print(f"--- {log.name}", *log.read_text().splitlines()[-25:], sep="\n", flush=True)
     print(f"plasma: {len(failures)} failed", flush=True)
 sys.exit(bool(failures))
