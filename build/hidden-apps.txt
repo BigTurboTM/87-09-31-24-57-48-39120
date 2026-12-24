@@ -35,3 +35,6 @@ org.kde.kjournaldbrowser.desktop
 org.kde.ark.desktop
 org.kde.gwenview.desktop
 org.kde.kwrite.desktop
+
+# Ours, not Armada's: the on-screen keyboard, which the desktop starts itself
+wheekboard-uinput.desktop
