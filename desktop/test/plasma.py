@@ -128,10 +128,17 @@ def main():
         where = kwin.open(f"{backend} window", backend)
         check(f"a new {backend} window opens on the top screen", where == TOP, where)
 
-    kwin.scripting("/Scripting", "org.kde.kwin.Scripting", "unloadScript", "s", "thor-top-screen")
+    kwin.stop()
+
+    # Turned off in the settings. This also shows that the checks above can fail.
+    settings = CONFIG / "kwinrc"
+    with settings.open("a", encoding="utf-8") as f:
+        f.write("\n[Plugins]\nthor-top-screenEnabled=false\n")
+    kwin = KWin("off")
+    kwin.open("first", "wayland")
     kwin.run(USE_BOTTOM)
-    where = kwin.open("without our script", "wayland")
-    check("without our script it would open on the bottom one", where == BOTTOM, where)
+    where = kwin.open("second", "wayland")
+    check("with our script off, a new window opens on the bottom one", where == BOTTOM, where)
     kwin.stop()
 
 
