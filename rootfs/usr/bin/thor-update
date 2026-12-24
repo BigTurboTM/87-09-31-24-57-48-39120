@@ -83,9 +83,9 @@ def window():
 
     class Window(Adw.ApplicationWindow):
         def __init__(self, app):
-            super().__init__(application=app, title="System Update", default_width=560, default_height=420)
+            super().__init__(application=app, title="System Update", default_width=560, default_height=480)
             self.job = None
-            self.page = Adw.StatusPage(icon_name="system-software-update-symbolic", vexpand=True)
+            self.page = Adw.StatusPage(icon_name="software-update-available-symbolic", vexpand=True)
             self.progress = Gtk.ProgressBar(visible=False)
             self.button = Gtk.Button(halign=Gtk.Align.CENTER, visible=False)
             self.button.add_css_class("pill")

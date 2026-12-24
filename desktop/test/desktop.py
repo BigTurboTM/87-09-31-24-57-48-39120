@@ -119,7 +119,9 @@ def privileged_command(action):
     with open(RESULTS / "update.log", "w", encoding="utf-8") as log:
         subprocess.Popen(["thor-update", "window"], stdout=log, stderr=log,
                          env=os.environ | {"THOR_ROOT": str(root), "PATH": f"{root}/bin:{os.environ['PATH']}"})
-    wait("the update window opens", lambda: niri("focused-window")["app_id"] == "org.thor.Update")
+    # The settings panel is still open in front of it and keeps the focus.
+    if not wait("the update window opens", lambda: "org.thor.Update" in [w["app_id"] for w in windows()], 40):
+        print((RESULTS / "update.log").read_text(), flush=True)
     picture("9-update")
 
 
