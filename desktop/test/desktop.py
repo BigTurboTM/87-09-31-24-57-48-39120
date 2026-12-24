@@ -69,8 +69,9 @@ def prepare():
     display.write_text(text)
     debug = [f'render-drm-device "{ENV["TEST_CARD"]}"']
     debug += [f'ignore-drm-device "{card}"' for card in ENV["TEST_IGNORE"].split()]
-    with open(CONFIG / "cfg/misc.kdl", "a", encoding="utf-8") as f:
-        f.write("\ndebug {\n    " + "\n    ".join(debug) + "\n}\n")
+    (CONFIG / "cfg/test.kdl").write_text("debug {\n    " + "\n    ".join(debug) + "\n}\n")
+    with open(CONFIG / "config.kdl", "a", encoding="utf-8") as f:
+        f.write('\ninclude "./cfg/test.kdl"\n')
 
 
 def start():

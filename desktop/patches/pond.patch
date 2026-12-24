@@ -1,3 +1,14 @@
+diff --git a/config/niri/cfg/animation.kdl b/config/niri/cfg/animation.kdl
+index 4c6827b..88a71f4 100644
+--- a/config/niri/cfg/animation.kdl
++++ b/config/niri/cfg/animation.kdl
+@@ -1,5 +1,5 @@
+ // Load defaults
+-include "../shell/animation.kdl"
++include "/usr/share/pond-interface/config/niri/shell/animation.kdl"
+ 
+ // Uncomment to override
+ 
 diff --git a/config/niri/cfg/keybinds.kdl b/config/niri/cfg/keybinds.kdl
 index 1abef55..cd80bc5 100644
 --- a/config/niri/cfg/keybinds.kdl
