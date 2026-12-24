@@ -120,8 +120,15 @@ def privileged_command(action):
         subprocess.Popen(["thor-update", "window"], stdout=log, stderr=log,
                          env=os.environ | {"THOR_ROOT": str(root), "PATH": f"{root}/bin:{os.environ['PATH']}"})
     # The settings panel is still open in front of it and keeps the focus.
-    if not wait("the update window opens", lambda: "org.thor.Update" in [w["app_id"] for w in windows()], 40):
+    begin = time.monotonic()
+    opened = wait("the update window opens", lambda: "org.thor.Update" in [w["app_id"] for w in windows()], 90)
+    print(f"      after {time.monotonic() - begin:.0f} seconds", flush=True)
+    if not opened:
         print((RESULTS / "update.log").read_text(), flush=True)
+    for command in (["busctl", "--user", "list", "--no-pager"], ["systemctl", "--user", "--no-pager", "list-jobs"],
+                    ["sh", "-c", "journalctl --user -b --no-pager | grep -iE 'portal|thor.Update|dbus|gtk' | tail -40"],
+                    ["sh", "-c", "ls /usr/share/xdg-desktop-portal/* /usr/share/xdg-desktop-portal/portals; env | grep -E 'XDG|WAYLAND|DISPLAY'"]):
+        print(subprocess.run(command, capture_output=True, text=True, check=False).stdout, flush=True)
     picture("9-update")
 
 
