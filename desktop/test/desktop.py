@@ -7,6 +7,7 @@ import pathlib
 import subprocess
 import sys
 import time
+import zipfile
 
 RESULTS = pathlib.Path("/results")
 HOME = pathlib.Path(os.environ["HOME"])
@@ -130,6 +131,18 @@ def privileged_command(action):
     picture("9-update")
 
 
+def open_files():
+    """Apps without an icon still open their files."""
+    (HOME / "note.txt").write_text("hello\n")
+    with zipfile.ZipFile(HOME / "files.zip", "w") as archive:
+        archive.writestr("note.txt", "hello\n")
+    subprocess.run(["grim", "-o", TOP, HOME / "picture.png"], check=True)
+    for name, app in (("files.zip", "org.kde.ark"), ("picture.png", "org.kde.gwenview"), ("note.txt", "org.kde.kwrite")):
+        subprocess.run(["niri", "msg", "action", "spawn", "--", "kde-open", str(HOME / name)],
+                       check=False, stdout=subprocess.DEVNULL)
+        wait(f"{name} opens in {app}", lambda a=app: a in [w["app_id"] for w in windows()], 40)
+
+
 def main():
     prepare()
     session = start()
@@ -170,8 +183,8 @@ def main():
     subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
     time.sleep(1)
 
-    # Dolphin, at the end of the first row.
-    touch("bottom", 0.87, 0.12)
+    # Dolphin, in the middle of the first row.
+    touch("bottom", 0.5, 0.12)
     wait("tapping an app opens it", lambda: len(windows()) == 1, 40)
     wait("it opens on the top screen", lambda: niri("focused-output")["name"] == TOP and windows()[0]["is_focused"])
     picture("2-opened")
@@ -266,6 +279,7 @@ def main():
     print(f"      X11 screens: {monitors.read_text() if monitors.exists() else None}", flush=True)
     wait("X11 games see the top screen first", lambda: monitors.read_text().startswith(TOP), 1)
 
+    open_files()
     update_window()
 
     # steamos-manager leaves a desktop by stopping this target.

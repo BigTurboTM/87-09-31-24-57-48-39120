@@ -19,6 +19,7 @@ LAYER = REPO / "build/make-layer.py"
 CONVERTERS = REPO / "build/free-converters.py"
 BACKGROUND = REPO / "rootfs/usr/bin/thor-background"
 PROGRAMS = REPO / "rootfs/usr/share/thor/background.conf"
+HIDE = REPO / "build/hide-apps.py"
 CONDITIONS = REPO / "build/background-conditions.sh"
 ESTIMATES = REPO / "rootfs/usr/libexec/armada/armada-steam-charging-eta"
 AXES = ("leftx", "lefty", "rightx", "righty")
@@ -40,6 +41,24 @@ class Case(unittest.TestCase):
     def run_tool(self, *command, **env):
         return subprocess.run([str(c) for c in command], capture_output=True, text=True,
                               env={**os.environ, "THOR_ROOT": str(self.root), **env})
+
+
+class HideAppsTest(Case):
+    def test_hides_only_the_listed_apps(self):
+        listed = self.put("list", "# a comment\n\nsmall.desktop\nshown.desktop\ngone.desktop\n")
+        apps = "usr/share/applications"
+        small = self.put(f"{apps}/small.desktop",
+                         "# licence\n[Desktop Entry]\nName=Small\nMimeType=text/plain;\n\n[Desktop Action new]\nName=New\n")
+        shown = self.put(f"{apps}/shown.desktop", "[Desktop Entry]\nName=Shown\nNoDisplay=false")
+        kept = self.put(f"{apps}/kept.desktop", "[Desktop Entry]\nName=Kept\n")
+        done = self.run_tool(HIDE, listed, self.root)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(small.read_text(), "# licence\n[Desktop Entry]\nNoDisplay=true\nName=Small\n"
+                                            "MimeType=text/plain;\n\n[Desktop Action new]\nName=New\n")
+        self.assertEqual(shown.read_text(), "[Desktop Entry]\nNoDisplay=true\nName=Shown\n")
+        self.assertEqual(kept.read_text(), "[Desktop Entry]\nName=Kept\n")
+        self.assertIn("no gone.desktop", done.stdout)
+        self.assertEqual(done.stdout.split("Apps with an icon:\n")[1], "  Kept (kept.desktop)\n")
 
 
 class SticksTest(Case):

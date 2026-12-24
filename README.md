@@ -9,6 +9,7 @@
 - **Desktop:** Desktop Mode opens a desktop made for touch and both screens. Armada's two Plasma desktops stay as choices.
 - **Main screen:** the top screen is the main one in every desktop (see below).
 - **Background programs:** desktop and office leftovers no longer start (see below), and battery readings for Steam no longer start five new processes every two seconds.
+- **Apps:** Armada's small utilities have no icons (see below).
 - **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes. Ten power converters are no longer held in high-power mode, asleep or awake, which is how Android runs them.
 
 ## Install
@@ -82,6 +83,21 @@ sudo thor-background off phone-link
 ```
 
 Off by default: Fedora's crash reporter, network name announcements, company logins, hard disk monitoring, KDE push messages, KDE Connect and the file search index. `tuned` is off for good, because it changes the CPU governor behind Armada's power profiles; Armada has since removed it too. Desktop Mode's power slider now sets Armada's own Eco, Balanced and Performance profiles.
+
+## Apps
+
+These have an icon: Armada Tools, Bazaar, Dolphin, Firefox, Heroic, Konsole, Protontricks, Return to Game Mode, Steam, System Monitor, System Settings, System Update and Waydroid, plus whatever you install.
+
+Armada's other 24 don't, such as Emoji Selector, Filelight and KDE Connect. They are still installed, because our layer sits on top of Armada's and deleting them would free no space. Archives, pictures and text files still open in Ark, Gwenview and KWrite, and all of them start from a terminal. Armada's installer does too: `/usr/libexec/armada/armada-installer gui`.
+
+To get an icon back on your Thor, with Filelight as the example:
+
+```
+mkdir -p ~/.local/share/applications
+sed '/^NoDisplay=/d' /usr/share/applications/org.kde.filelight.desktop > ~/.local/share/applications/org.kde.filelight.desktop
+```
+
+The list is `build/hidden-apps.txt`.
 
 ## How it is built
 

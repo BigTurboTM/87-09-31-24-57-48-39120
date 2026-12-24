@@ -75,6 +75,9 @@ glib-compile-schemas /usr/share/glib-2.0/schemas
 # Offer it beside the two Plasma desktops, and make it the default.
 /usr/bin/python3 -I "$repo/desktop/add-choice.py"
 
+# --- Small apps ---
+"$repo/build/hide-apps.py" "$repo/build/hidden-apps.txt"
+
 # --- Background programs ---
 # tuned sets its own CPU governor over the chosen power profile. Armada dropped
 # it after 20261109, so it may be missing.
