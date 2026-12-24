@@ -42,8 +42,9 @@ unpack_packages() {
 }
 [[ $part != shell ]] || unpack_packages
 
-# --- Build tools, without moving any installed package ---
-dnf5 -yq versionlock add $(rpm -qa --qf '%{name}\n' | sort -u) >/dev/null
+# --- Build tools ---
+# These may bring slightly newer libraries than the image has. check.sh makes
+# sure that what we build still runs on the image's own.
 dnf5 -yq install --setopt=install_weak_deps=False \
     cargo clang cmake gcc-c++ meson ninja-build git-core patch pkgconf-pkg-config binutils ImageMagick \
     qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel kf6-networkmanager-qt-devel \
