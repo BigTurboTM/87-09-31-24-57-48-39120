@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# Start the Pond desktop. SDDM runs this from armada-pond.desktop.
+# Start the Pond desktop. SDDM runs this from thor-pond.desktop.
 set -euo pipefail
 
 # The Game Mode session exports its shell functions to every child.
