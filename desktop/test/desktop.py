@@ -139,6 +139,9 @@ def main():
     subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "settings", "open", ""], check=False,
                    env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
     picture("7-settings")
+    subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "settings", "open", "system"], check=False,
+                   env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
+    picture("8-system")
 
     # steamos-manager leaves a desktop by stopping this target.
     subprocess.run(["systemctl", "--user", "stop", "graphical-session.target"], check=False)
