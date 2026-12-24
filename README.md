@@ -19,9 +19,20 @@ You need Armada 20261109 or newer on the Thor. In a terminal:
 armada-rebase bigturbotm:stable
 ```
 
-Then restart. Games, saves and settings stay. Updates then come from this repository through Armada's normal update screen.
+Then restart. Games, saves and settings stay. Updates then come from this repository.
 
 To go back: hold volume down while starting and pick the entry marked Rollback, or run `armada-rebase armada-os:stable` and restart.
+
+## Update
+
+Open **System Update** in Desktop Mode, or in a terminal:
+
+```
+thor-update                 look for an update and install it
+thor-update status          only look
+```
+
+Then restart. Steam's update screen installs the same updates. All of them only ever install this image: if the running image can't be identified, the update stops instead of installing Armada's.
 
 ## Sticks
 
