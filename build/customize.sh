@@ -68,7 +68,7 @@ systemd-analyze verify /usr/lib/systemd/system/thor-schedutil.service
 cp -a --no-preserve=ownership "$desktop/usr/." /usr/
 glib-compile-schemas /usr/share/glib-2.0/schemas
 "$repo/desktop/check.sh"
-# Offer it beside the two Plasma desktops, which stay the default.
+# Offer it beside the two Plasma desktops, and make it the default.
 /usr/bin/python3 -I "$repo/desktop/add-choice.py"
 
 # --- Background programs ---

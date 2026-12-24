@@ -6,7 +6,7 @@
 
 - **Sticks:** a response curve in the controller driver. Small movements are finer, a full push is still full speed. The controller also reports smaller movements, more often.
 - **CPU:** the Eco and Balanced profiles use the `schedutil` governor, which lets the kernel place work on the most efficient cores.
-- **Desktop:** a third choice for Desktop Mode, made for touch and both screens. Armada's two Plasma desktops stay, and Plasma stays the default.
+- **Desktop:** Desktop Mode opens a desktop made for touch and both screens. Armada's two Plasma desktops stay as choices.
 - **Main screen:** the top screen is the main one in every desktop (see below).
 - **Background programs:** desktop and office leftovers no longer start (see below), and battery readings for Steam no longer start five new processes every two seconds.
 - **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes. Ten power converters are no longer held in high-power mode, asleep or awake, which is how Android runs them.
@@ -37,7 +37,9 @@ Changes apply immediately and are kept. Calibrating the sticks in Armada Control
 
 ## Desktop
 
-The desktop is [Pond](https://github.com/bflycomputer/pond-interface), adapted for the Thor. To use it, pick Pond Desktop in Armada Control, or run `thor-desktop pond` in a terminal, and then switch to Desktop Mode. `thor-desktop plasma` goes back.
+The desktop is [Pond](https://github.com/bflycomputer/pond-interface), adapted for the Thor. Desktop Mode opens it by default. To use Plasma instead, pick Plasma Desktop in Armada Control or run `thor-desktop plasma` in a terminal; `thor-desktop pond` goes back.
+
+On a Thor that had Plasma before, the first start after the update changes the choice to Pond, once. What you pick after that is kept.
 
 Apps open on the top screen and sit side by side in a row. Each fills the screen, and Resize lets two share it. The bottom screen has your apps, volume, brightness and window buttons. Once a window is open, it becomes a keyboard and trackpad that stay there; Apps and Keyboard switch between the two.
 
