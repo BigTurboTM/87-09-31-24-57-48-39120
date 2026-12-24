@@ -3,8 +3,10 @@
 
 Reads commands from a pipe: <top|bottom> <x0> <y0> <x1> <y1> <seconds> <fingers>
                          or: mouse <dx> <dy>
+                         or: type <ms between reports> <x>,<y>,<down>,<up> ...
 Positions are fractions of the screen as it is held, and are turned into the
 panel's own, sideways, coordinates here. More fingers go beside the first.
+Typing is on the bottom screen, with the times of each tap in ms. Taps can overlap.
 Usage: touch.py <pipe>
 """
 
@@ -62,6 +64,44 @@ def emit(fd, *events):
         os.write(fd, struct.pack("llHHi", 0, 0, kind, code, value))
 
 
+def type_taps(fd, size, interval, taps):
+    """Report all fingers at once every few ms, like a real panel does."""
+    slots, tracking = {}, 30000
+    start = time.monotonic()
+    waiting = sorted(taps, key=lambda tap: tap[2])
+    report = 0
+    while waiting or slots:
+        now = report * interval
+        time.sleep(max(0, start + now / 1000 - time.monotonic()))
+        events, free = [], set(range(10)) - set(slots)
+        for slot, (x, y, _, up) in list(slots.items()):
+            if up <= now:
+                del slots[slot]
+                events += [(EV_ABS, SLOT, slot), (EV_ABS, TRACKING, -1)]
+            else:
+                events += [(EV_ABS, SLOT, slot), (EV_ABS, MT_X, int((1 - y) * (size[0] - 1)) + report % 2)]
+        while waiting and waiting[0][2] <= now:
+            x, y, *_ = tap = waiting.pop(0)
+            slots[slot := min(free)] = tap
+            free.remove(slot)
+            tracking += 1
+            events += [(EV_ABS, SLOT, slot), (EV_ABS, TRACKING, tracking),
+                       (EV_ABS, MT_X, int((1 - y) * (size[0] - 1))), (EV_ABS, MT_Y, int(x * (size[1] - 1)))]
+        if events:
+            emit(fd, *sorted_slots(events), (EV_KEY, BTN_TOUCH, 1 if slots else 0))
+        report += 1
+
+
+def sorted_slots(events):
+    """The same events, with the slots in order."""
+    groups = []
+    for event in events:
+        if event[1] == SLOT:
+            groups.append([])
+        groups[-1].append(event)
+    return [event for group in sorted(groups, key=lambda group: group[0][2]) for event in group]
+
+
 def main(pipe):
     devices = {name: create(f"{name}_touchscreen", size) for name, size in SIZES.items()}
     mouse = create_mouse()
@@ -78,6 +118,11 @@ def main(pipe):
                         emit(mouse, (EV_REL, REL_X, dx // 50), (EV_REL, REL_Y, dy // 50))
                         time.sleep(0.01)
                     print(line.strip(), flush=True)
+                    continue
+                if name == "type":
+                    taps = [tuple(map(float, tap.split(","))) for tap in numbers[1:]]
+                    type_taps(devices["bottom"], SIZES["bottom"], float(numbers[0]), taps)
+                    print(f"typed {len(taps)}", flush=True)
                     continue
                 x0, y0, x1, y1, seconds, fingers = map(float, numbers)
                 fd, (width, height) = devices[name], SIZES[name]

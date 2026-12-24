@@ -54,4 +54,6 @@ chmod 0755 /run/plasma-device-env
 run timeout -k 5 150 /test/plasma.py || status=$?
 run journalctl --user -b --no-pager >/results/journal.log 2>&1 || true
 journalctl -b --no-pager >>/results/journal.log 2>&1 || true
+# TEMPORARY
+grep -iE "SYN_DROPPED|lagging|libinput|too slow" /results/journal.log | tail -40 | sed 's/^/LAG /' || true
 exit "$status"

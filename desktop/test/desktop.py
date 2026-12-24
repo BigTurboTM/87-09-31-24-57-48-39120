@@ -52,6 +52,23 @@ def touch(screen, x0, y0, x1=None, y1=None, seconds=0.08, fingers=1, pause=0.6):
     time.sleep(seconds + pause)
 
 
+ROWS = ("qwertyuiop", 0.466, 0.06), ("asdfghjkl", 0.616, 0.113), ("zxcvbnm", 0.764, 0.205)
+KEYS = {letter: (x + 0.0978 * i, y) for row, y, x in ROWS for i, letter in enumerate(row)} | {" ": (0.59, 0.912)}
+
+
+def type_fast(text, apart, held, interval=8.33):
+    """Type with two thumbs, the next key going down before the last one is up if held is longer than apart."""
+    taps, down = [], 0
+    for i, letter in enumerate(text):
+        x, y = KEYS[letter]
+        taps.append(f"{x:.4f},{y},{down:.1f},{down + held:.1f}")
+        # Thumbs aren't regular.
+        down += apart * (0.7, 1.2, 0.9, 1.3)[i % 4]
+    with open("/pipes/touch", "w", encoding="ascii") as pipe:
+        pipe.write(f"type {interval} {' '.join(taps)}\n")
+    time.sleep(down / 1000 + 1.5)
+
+
 def mouse(*moves):
     for dx, dy in moves:
         with open("/pipes/touch", "w", encoding="ascii") as pipe:
@@ -221,6 +238,12 @@ def main():
     reported("Shift applies to one letter", lambda got: got == "Aa", tap(*shift), tap(*a), tap(*a))
     reported("Ctrl makes a shortcut", lambda got: got == "\x05e", tap(*ctrl), tap(*e), tap(*e))
     reported("the second page has symbols", lambda got: got == "!a", tap(*page), tap(0.06, 0.466), tap(*page), tap(*a))
+    pangram = "the quick brown fox jumps over the lazy dog "
+    for apart, held in ((130, 70), (90, 90), (70, 100), (45, 80)):
+        reported(f"fast typing: a key every {apart} ms, held for {held}", lambda got: got == pangram * 2,
+                 lambda: type_fast(pangram * 2, apart, held))
+    reported("double letters with two thumbs", lambda got: got == "balloon sleep little " * 2,
+             lambda: type_fast("balloon sleep little " * 2, 70, 100))
     # "teh" as a new word, with the suggestion at the lower left of the trackpad. It goes back over "eh ".
     h, space = (0.597, 0.616), (0.59, 0.912)
     reported("a word with a mistake can be fixed", lambda got: got == " teh \x7f\x7f\x7fhe ",
