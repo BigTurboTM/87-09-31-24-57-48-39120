@@ -127,6 +127,7 @@ jobs:
           set -euo pipefail
           sudo podman run -d --name thor --entrypoint sleep \
               -v "$PWD:/run/repo:ro" -v "$RUNNER_TEMP/module:/run/module:ro" \
+              -v "$RUNNER_TEMP/armada:/run/armada-source:ro" \
               "$ARMADA@$DIGEST" infinity
           # Compare with Armada's own module before it is replaced.
           shipped=$(sudo podman exec thor bash -c 'find /usr/lib/modules -name "rsinput.ko*"')
@@ -136,7 +137,7 @@ jobs:
               *.xz) sudo xz -d "$RUNNER_TEMP/shipped-rsinput.ko.xz" ;;
           esac
           driver/verify-module.sh "$RUNNER_TEMP/shipped-rsinput.ko" "$RUNNER_TEMP/module/rsinput.ko"
-          sudo podman exec thor /run/repo/build/customize.sh /run/repo /run/module
+          sudo podman exec thor /run/repo/build/customize.sh /run/repo /run/module /run/armada-source
           sudo podman exec thor thor-sticks
           root=$(sudo podman mount thor)
           sudo podman diff --format json thor >"$RUNNER_TEMP/diff.json"
