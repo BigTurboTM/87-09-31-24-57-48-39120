@@ -23,14 +23,18 @@ qt_add_qml_module(thor_input
     URI Thor.Input
     VERSION 1.0
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Thor/Input"
-    SOURCES VirtualInput.h VirtualInput.cpp Globals.h Globals.cpp TextField.h TextField.cpp PadArea.h PadArea.cpp
+    SOURCES InputSink.h VirtualInput.h VirtualInput.cpp KernelInput.h KernelInput.cpp Globals.h Globals.cpp TextField.h TextField.cpp PadArea.h PadArea.cpp
         ScreenLight.h ScreenLight.cpp ImageTexture.h ImageTexture.cpp ${pad}
+    QML_FILES PadView.qml GameKeyboard.qml
 )
 qt_add_shaders(thor_input shaders PREFIX /thor/input BASE pad FILES pad/glass.frag)
 target_sources(thor_input PRIVATE ${protocols})
 target_include_directories(thor_input PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(thor_input PRIVATE Qt6::Gui Qt6::Quick PkgConfig::XKBCOMMON PkgConfig::WAYLAND)
 set_target_properties(thor_inputplugin PROPERTIES INSTALL_RPATH "$ORIGIN")
+
+qt_add_executable(thor-game-keyboard game-keyboard.cpp)
+target_link_libraries(thor-game-keyboard PRIVATE Qt6::Quick)
 
 find_package(Qt6 COMPONENTS Test QUIET)
 if(Qt6Test_FOUND)

@@ -1,7 +1,7 @@
 #pragma once
 
+#include "InputSink.h"
 #include "TextField.h"
-#include "VirtualInput.h"
 #include "pad/corrections.h"
 #include "pad/padkeyboard.h"
 #include "pad/trackpad.h"
@@ -19,7 +19,7 @@
 class PadArea : public QQuickItem, private PadOutput {
     Q_OBJECT
     QML_ELEMENT
-    Q_PROPERTY(VirtualInput *output MEMBER m_output REQUIRED)
+    Q_PROPERTY(InputSink *output MEMBER m_output REQUIRED)
     // Physical pixels in one of ours, here and on the top screen.
     Q_PROPERTY(qreal pixelScale READ pixelScale WRITE setPixelScale NOTIFY arranged)
     Q_PROPERTY(qreal topScale MEMBER m_topScale)
@@ -29,6 +29,8 @@ class PadArea : public QQuickItem, private PadOutput {
     Q_PROPERTY(bool readsText MEMBER m_readsText WRITE setReadsText)
     // Something else is shown in place of the letters.
     Q_PROPERTY(bool lettersHidden MEMBER m_lettersHidden WRITE setLettersHidden NOTIFY arranged)
+    // False leaves out the keys that do something here instead of typing.
+    Q_PROPERTY(bool hasActions MEMBER m_hasActions WRITE setHasActions NOTIFY arranged)
     Q_PROPERTY(QFont suggestionFont MEMBER m_suggestionFont)
 
     // One map per key: x, y, width, height, label, shifted and named.
@@ -55,6 +57,7 @@ public:
     void setPixelScale(qreal scale);
     void setReadsText(bool reads);
     void setLettersHidden(bool hidden);
+    void setHasActions(bool has);
     QVariantList keys() const { return m_keyMaps; }
     QRectF trackpad() const { return m_trackpadBounds; }
     QRectF letters() const { return m_lettersBounds; }
@@ -120,11 +123,11 @@ private:
     void releaseAll();
     void showPressed();
 
-    QPointer<VirtualInput> m_output;
+    QPointer<InputSink> m_output;
     qreal m_scale = 1, m_topScale = 1;
     QString m_words;
     QFont m_suggestionFont;
-    bool m_readsText = false, m_lettersHidden = false, m_symbols = false;
+    bool m_readsText = false, m_lettersHidden = false, m_hasActions = true, m_symbols = false;
 
     QList<Slot> m_slots;
     QVariantList m_keyMaps, m_suggestions;

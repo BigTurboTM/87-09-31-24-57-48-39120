@@ -15,7 +15,7 @@ constexpr qreal margin = 1.8, keyGap = 1, sideWidth = 13, keyRadius = 2.1, sugge
 // Keys with a name instead of a character are a little darker.
 constexpr float keyStrength = 1.05f, namedKeyStrength = .85f;
 // How far one of 120 parts of a wheel click goes, so that the page follows the fingers.
-constexpr qreal wheelPart = 18.0 / 120;
+constexpr qreal wheelPart = InputSink::wheelClick / 120;
 constexpr int mouseId = -1;
 
 QVariantMap toMap(const QRectF &bounds) {
@@ -138,6 +138,14 @@ void PadArea::setLettersHidden(bool hidden) {
     arrange();
 }
 
+void PadArea::setHasActions(bool has) {
+    if (m_hasActions == has)
+        return;
+    m_hasActions = has;
+    releaseAll();
+    arrange();
+}
+
 bool PadArea::isActive(int index, int) const {
     if (index < 0 || index >= m_slots.size())
         return false;
@@ -176,8 +184,9 @@ void PadArea::arrange() {
     const QRectF area = QRectF(0, 0, width(), height()).adjusted(edge, edge, -edge, -edge);
     const QRectF strip(area.left(), area.top(), area.width(), area.height() * PadLayout::k_StripShare);
     const qreal left = arrangeColumns(PadLayout::stripLeft(), strip, gap);
-    const qreal rightWidth = PadLayout::stripRight().size() * (sideWidth * u + gap);
-    arrangeColumns(PadLayout::stripRight(), strip.adjusted(strip.width() - rightWidth + gap, 0, 0, 0), gap);
+    const auto actions = m_hasActions ? PadLayout::stripRight() : QList<QList<const PadKey *>>();
+    const qreal rightWidth = actions.size() * (sideWidth * u + gap);
+    arrangeColumns(actions, strip.adjusted(strip.width() - rightWidth + gap, 0, 0, 0), gap);
     m_trackpadBounds = strip.adjusted(left, 0, -rightWidth, 0);
 
     m_lettersBounds = area.adjusted(0, strip.height() + 2 * gap, 0, 0);

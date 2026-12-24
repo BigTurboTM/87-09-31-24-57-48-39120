@@ -1,0 +1,16 @@
+#!/usr/bin/bash
+# Show the keyboard and trackpad on the bottom screen in Game Mode.
+# armada-bottom-screen.service runs this through armada-run-bottom.
+set -euo pipefail
+
+[[ -n "${DISPLAY:-}" ]] || { echo "${0##*/}: the bottom screen is not running" >&2; exit 1; }
+
+# Steam's settings for its own programs don't suit ours, so start clean.
+keep=()
+for name in HOME USER LANG XDG_RUNTIME_DIR DISPLAY XAUTHORITY; do
+    [[ -z "${!name:-}" ]] || keep+=("$name=${!name}")
+done
+# As an X11 window it is always behind an Android app's second screen, which is
+# a Wayland one. gamescope has no order for two of those.
+exec /usr/bin/env -i "${keep[@]}" PATH=/usr/bin QT_QPA_PLATFORM=xcb \
+    "${THOR_GAME_KEYBOARD:-/usr/libexec/thor/game-keyboard}"
