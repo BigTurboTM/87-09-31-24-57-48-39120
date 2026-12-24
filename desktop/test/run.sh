@@ -38,7 +38,7 @@ trap 'kill "$touch"; podman rm -f thor-test >/dev/null 2>&1 || true' EXIT
 for _ in {1..50}; do [[ -p $pipes/touch ]] && break; sleep 0.1; done
 udevadm settle
 
-podman run -d --name thor-test --privileged --systemd=always \
+podman run -d --name thor-test --privileged --systemd=always --pids-limit=-1 \
     -v /run/udev:/run/udev:ro -v "$here:/test:ro" -v "$results:/results" -v "$pipes:/pipes" \
     --entrypoint /test/boot.sh "$image" >/dev/null
 podman exec thor-test /test/inside.sh

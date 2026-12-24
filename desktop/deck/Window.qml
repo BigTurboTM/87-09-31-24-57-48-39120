@@ -9,11 +9,15 @@ PanelWindow {
   readonly property int margin: Shell.Theme.sidebarOuterMargin
   // The lowest strip belongs to the edge swipe.
   readonly property int edge: 20
+  // The overview shrinks the bottom layer. Without windows here there is
+  // nothing to show in it, so the buttons stay where they are.
+  readonly property bool keepsPlace: Shell.NiriMsg.overviewOpen
+      && !Shell.NiriMsg.workspaces.some(w => w.output === Deck.State.outputName && w.activeWindowId)
 
   visible: Deck.State.hasOwnScreen || Deck.State.raised
   color: "transparent"
   anchors { left: true; right: true; top: true; bottom: true }
-  WlrLayershell.layer: Deck.State.raised ? WlrLayer.Top : WlrLayer.Bottom
+  WlrLayershell.layer: Deck.State.raised || keepsPlace ? WlrLayer.Top : WlrLayer.Bottom
   WlrLayershell.namespace: "pond-deck"
   // Taps here must leave the keyboard with the window on the other screen.
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None

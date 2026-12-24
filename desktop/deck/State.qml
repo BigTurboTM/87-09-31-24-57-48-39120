@@ -18,6 +18,7 @@ Singleton {
   function launch(app) {
     if (app.runInTerminal) Quickshell.execDetached(["konsole", "-e"].concat(app.command));
     else app.execute();
+    Quickshell.execDetached(["niri", "msg", "action", "close-overview"]);
     close();
   }
 

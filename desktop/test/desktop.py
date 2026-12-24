@@ -123,6 +123,7 @@ def main():
     # The mouse goes to the bottom edge of the bottom screen, past the middle of the top one.
     mouse((-5000, -5000), (400, 0), (0, 5000), (0, -50))
     picture("2-mouse")
+    wait("the overview is closed before that tap", lambda: not niri("overview-state")["is_open"], 1)
     touch("bottom", 0.11, 0.87)
     wait("the first tap after using a mouse works", lambda: niri("overview-state")["is_open"], 5)
     subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
@@ -150,7 +151,8 @@ def main():
     picture("4-typed")
     subprocess.run(["/usr/libexec/thor/toggle-keyboard"], check=False)
     wait("the keyboard closes", lambda: "osk" not in layers(BOTTOM))
-    touch("bottom", 0.5, 0.4)
+    # Between the two cards.
+    touch("bottom", 0.5, 0.658)
     wait("tapping the bottom screen keeps the window's focus",
          lambda: niri("focused-window")["id"] == focused["id"] and niri("focused-output")["name"] == TOP)
 
@@ -168,6 +170,7 @@ def main():
     subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "settings", "open", "system"], check=False,
                    env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
     picture("8-system")
+    wait("the shell is still running", lambda: "pond-sidebar" in layers(TOP), 1)
 
     # steamos-manager leaves a desktop by stopping this target.
     subprocess.run(["systemctl", "--user", "stop", "graphical-session.target"], check=False)
