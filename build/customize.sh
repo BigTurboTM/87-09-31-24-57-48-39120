@@ -1,6 +1,6 @@
 #!/bin/bash
 # Turn a running Armada container into our image. Runs inside the container.
-# Usage: customize.sh <repo> <dir holding the built rsinput.ko>
+# Usage: customize.sh <repo> <dir holding the built rsinput.ko> <armada source>
 #
 # Every edit to one of Armada's files checks what it replaces, so an Armada
 # release that changes it stops the build instead of shipping half a change.
@@ -8,6 +8,7 @@ set -euo pipefail
 
 repo=$1
 module=$2/rsinput.ko
+armada=$3
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -25,10 +26,6 @@ case ${shipped[0]} in
 esac
 depmod -a "$kver"
 modinfo -k "$kver" -F parm rsinput | grep -q '^curve_left:' || die "the installed driver has no curve"
-# An older copy in the initramfs would be loaded first and win.
-initramfs=/usr/lib/modules/$kver/initramfs.img
-contents=$(lsinitrd "$initramfs") || die "cannot read $initramfs"
-! grep -q 'rsinput\.ko' <<<"$contents" || die "rsinput is in the initramfs"
 
 # --- Power converters may idle ---
 "$repo/build/free-converters.py" "/usr/lib/modules/$kver/dtb/qcom/qcs8550-ayn-thor.dtb"
@@ -59,5 +56,19 @@ mkdir -p /usr/lib/systemd/system/multi-user.target.wants
 ln -sf ../thor-schedutil.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
 systemd-analyze verify /usr/lib/systemd/system/thor-schedutil.service
+
+# --- Early boot image ---
+# It carries its own copy of the stick driver, which is loaded first and would
+# win. Rebuild it with Armada's script, after every change to the modules.
+initramfs=/usr/lib/modules/$kver/initramfs.img
+early=$(lsinitrd "$initramfs" | awk '$NF ~ /\/rsinput\.ko/ {print $NF}')
+if [[ -n $early ]]; then
+    bash "$armada/build_files/55-generate-initramfs.sh"
+    check=$(mktemp -d)
+    lsinitrd -f "$early" "$initramfs" >"$check/${early##*/}"
+    parms=$(modinfo -F parm "$check/${early##*/}")
+    grep -q '^curve_left:' <<<"$parms" || die "the early boot image still has the old stick driver"
+    rm -rf "$check"
+fi
 
 bootc container lint

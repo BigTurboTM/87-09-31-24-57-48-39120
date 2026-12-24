@@ -38,7 +38,7 @@ Changes apply immediately and are kept. Calibrating the sticks in Armada Control
 
 - `driver/`: the curve, the driver patch, and the check that the driver fits Armada's kernel
 - `rootfs/`: files added to the system
-- `build/`: how the changes are applied and packed
+- `build/`: how the changes (and the early boot image, which has its own copy of the stick driver) are applied and packed
 - `tests/`: `cc -o /tmp/t tests/test_curve.c && /tmp/t` and `python3 -m unittest discover tests`
 
 The driver patch is GPL-2.0-only, like the driver it changes. Images are not signed yet.
