@@ -93,9 +93,11 @@ build_pond() {
     patch -sp1 <"$repo/desktop/patches/pond.patch"
     cp -r "$repo/desktop/deck" shell/deck
 
-    cmake -S . -B "$work/system" -DCMAKE_BUILD_TYPE=Release >/dev/null
+    # Each plugin finds its library beside it, wherever the two are copied.
+    local options=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN')
+    cmake -S . -B "$work/system" "${options[@]}" >/dev/null
     cmake --build "$work/system" -j"$(nproc)" >/dev/null
-    cmake -S screenshot/native -B "$work/native" -DCMAKE_BUILD_TYPE=Release >/dev/null
+    cmake -S screenshot/native -B "$work/native" "${options[@]}" >/dev/null
     cmake --build "$work/native" -j"$(nproc)" >/dev/null
 
     # The Thor's screens are 1080 lines high, and every update downloads these.
