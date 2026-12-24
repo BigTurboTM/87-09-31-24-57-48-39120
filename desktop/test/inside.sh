@@ -39,7 +39,12 @@ systemctl start user@1000.service
 run() { runuser -u armada -- env HOME=/var/home/armada XDG_RUNTIME_DIR=/run/user/1000 \
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "$@"; }
 
+# steamos-manager keeps the choice of desktop. On the Thor, udev lets it open this.
+chmod a+rw /dev/uinput
+systemctl start steamos-manager.service
+
 status=0
+run /test/default.sh || status=$?
 run /test/desktop.py || status=$?
 run journalctl --user -b --no-pager >/results/journal.log 2>&1 || true
 journalctl -b --no-pager >>/results/journal.log 2>&1 || true

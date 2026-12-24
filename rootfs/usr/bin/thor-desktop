@@ -8,8 +8,8 @@ usage() {
     cat >&2 <<END
 usage: thor-desktop [pond|plasma|mobile]
 
-  pond     Pond's desktop, made for touch and both screens
-  plasma   Plasma Desktop (Armada's default)
+  pond     Pond's desktop, made for touch and both screens (default)
+  plasma   Plasma Desktop
   mobile   Plasma Mobile
 
 Without a choice, shows the current one.
@@ -19,14 +19,15 @@ END
 
 case "${1:-}" in
     "")
-        case "$("$steamosctl" get-default-desktop-session | tail -1)" in
-            armada-pond.desktop) echo pond ;;
+        current=$("$steamosctl" get-default-desktop-session | tail -1)
+        case "$current" in
+            armada-plasma.desktop) echo plasma ;;
             armada-plasma-mobile.desktop) echo mobile ;;
-            *) echo plasma ;;
+            *) echo pond ;;
         esac
         exit
         ;;
-    pond) session=armada-pond.desktop ;;
+    pond) session=thor-pond.desktop ;;
     plasma) session=armada-plasma.desktop ;;
     mobile) session=armada-plasma-mobile.desktop ;;
     *) usage ;;

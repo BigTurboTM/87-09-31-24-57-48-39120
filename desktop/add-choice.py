@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Teach Armada's own switches about the Pond desktop.
+"""Teach Armada's own switches about the Pond desktop, and make it the default.
 
 Armada knows two desktops by name. Each edit has to find exactly the text it
 expects, so a release that changes one of these files stops the build.
@@ -15,8 +15,26 @@ EDITS = {
         '''    "mobile": "armada-plasma-mobile.desktop",
 }''',
         '''    "mobile": "armada-plasma-mobile.desktop",
-    "pond": "armada-pond.desktop",
+    "pond": "thor-pond.desktop",
 }''',
+    ), (
+        '''    except OSError:
+        return "desktop"
+
+    match = re.search(r'(?m)^desktop_session''',
+        '''    except OSError:
+        return "pond"
+
+    match = re.search(r'(?m)^desktop_session''',
+    ), (
+        '''        if session == mode_session:
+            return mode
+    return "desktop"
+''',
+        '''        if session == mode_session:
+            return mode
+    return "pond"
+''',
     )],
     # Its page in Game Mode, which lists them.
     "usr/share/decky-plugins/armada-control/py_modules/armada_control/system.py": [(
@@ -28,18 +46,50 @@ EDITS = {
     ), (
         '''    modes = ["desktop", "mobile"]
 ''',
-        '''    modes = ["desktop", "mobile", "pond"]
+        '''    modes = ["pond", "desktop", "mobile"]
 ''',
     )],
     # The boot shortcut and the fallback for when steamos-manager is down.
     "usr/libexec/armada/session-control": [(
+        '''desktop_session=armada-plasma.desktop
+if [[''',
+        '''desktop_session=thor-pond.desktop
+if [[''',
+    ), (
         '''    desktop_session=armada-plasma-mobile.desktop
 fi
 ''',
         '''    desktop_session=armada-plasma-mobile.desktop
-elif grep -Eqs '^desktop_session[[:space:]]*=[[:space:]]*"armada-pond\\.desktop"' "${STEAMOS_MANAGER_STATE}"; then
-    desktop_session=armada-pond.desktop
+elif grep -Eqs '^desktop_session[[:space:]]*=[[:space:]]*"armada-plasma\\.desktop"' "${STEAMOS_MANAGER_STATE}"; then
+    desktop_session=armada-plasma.desktop
 fi
+''',
+    )],
+    # Runs at the start of every session and fills in the choice when there is none.
+    # Armada filled in Plasma, which looks the same as choosing it, so that is
+    # changed to Pond once. Choosing Plasma after that is kept.
+    # On a system without Pond, Armada's own version of this script puts Plasma back,
+    # but only when the name doesn't start with "armada-". So ours doesn't.
+    "usr/libexec/armada/steam-default-session": [(
+        "default_session=${ARMADA_DEFAULT_DESKTOP_SESSION:-armada-plasma.desktop}",
+        '''default_session=${ARMADA_DEFAULT_DESKTOP_SESSION:-thor-pond.desktop}
+pond_offered=${XDG_STATE_HOME:-$HOME/.local/state}/thor/pond-offered''',
+    ), (
+        '''case "${current}" in
+    armada-*.desktop) exit 0 ;;
+esac
+
+"${steamosctl}" set-default-desktop-session "${default_session}"
+''',
+        '''case "${current}" in
+    armada-plasma.desktop)
+        [[ -e "${pond_offered}" ]] || "${steamosctl}" set-default-desktop-session thor-pond.desktop
+        ;;
+    thor-pond.desktop|armada-plasma-mobile.desktop) ;;
+    *) "${steamosctl}" set-default-desktop-session "${default_session}" ;;
+esac
+mkdir -p "${pond_offered%/*}"
+: >"${pond_offered}"
 ''',
     )],
 }

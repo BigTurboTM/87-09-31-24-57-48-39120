@@ -102,7 +102,7 @@ class ChooseTest(Case):
                               env={**os.environ, "ARMADA_STEAMOSCTL": str(fake)})
 
     def test_sets(self):
-        for name, session in (("pond", "armada-pond"), ("plasma", "armada-plasma"),
+        for name, session in (("pond", "thor-pond"), ("plasma", "armada-plasma"),
                               ("mobile", "armada-plasma-mobile")):
             self.assertEqual(self.choose(name).returncode, 0)
             self.assertEqual((self.root / "log").read_text().splitlines()[-1],
@@ -110,7 +110,14 @@ class ChooseTest(Case):
 
     def test_shows(self):
         self.assertEqual(self.choose().stdout, "plasma\n")
-        self.assertEqual(self.choose(current="armada-pond.desktop").stdout, "pond\n")
+        self.assertEqual(self.choose(current="thor-pond.desktop").stdout, "pond\n")
+        self.assertEqual(self.choose(current="").stdout, "pond\n")
+
+    def test_shows_nothing_when_it_cannot_tell(self):
+        fake = self.script("steamosctl", "exit 1")
+        result = subprocess.run([CHOOSE], capture_output=True, text=True, env={**os.environ, "ARMADA_STEAMOSCTL": str(fake)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
 
     def test_refuses_unknown(self):
         self.assertNotEqual(self.choose("gnome").returncode, 0)
