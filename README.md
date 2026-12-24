@@ -7,6 +7,7 @@
 - **Sticks:** a response curve in the controller driver. Small movements are finer, a full push is still full speed. The controller also reports smaller movements, more often.
 - **CPU:** the Eco and Balanced profiles use the `schedutil` governor, which lets the kernel place work on the most efficient cores.
 - **Desktop:** a third choice for Desktop Mode, made for touch and both screens. Armada's two Plasma desktops stay, and Plasma stays the default.
+- **Background programs:** desktop and office leftovers no longer start (see below), and battery readings for Steam no longer start five new processes every two seconds.
 - **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes.
 
 ## Install
@@ -44,6 +45,15 @@ Apps open on the top screen, side by side in a row. The bottom screen has your a
 - **Game Mode** on the bottom screen leaves the desktop. It closes your apps, so it asks for a second tap.
 
 Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a change there stops the desktop from starting, the next start sets the settings aside as `~/.config/niri.broken-<date>` and begins with fresh ones.
+## Background programs
+
+```
+thor-background                      list them, with what each one does
+sudo thor-background on phone-link   let one run again (then restart)
+sudo thor-background off phone-link
+```
+
+Off by default: Fedora's crash reporter, network name announcements, company logins, hard disk monitoring, KDE push messages, KDE Connect and the file search index. `tuned` is off for good, because it changes the CPU governor behind Armada's power profiles; Armada has since removed it too. Desktop Mode's power slider now sets Armada's own Eco, Balanced and Performance profiles.
 
 ## How it is built
 
@@ -52,6 +62,7 @@ Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a c
 - `driver/`: the curve, the driver patch, and the check that the driver fits Armada's kernel
 - `desktop/`: how Pond's desktop is built, our changes to it and to [niri](https://github.com/niri-wm/niri), the window manager under it, and the bottom screen's controls (`deck/`). `desktop/test/` runs the result on two virtual screens with virtual touchscreens and keeps pictures of it.
 - `rootfs/`: files added to the system
+- `backports/`: things a later Armada release already has, used until it arrives
 - `build/`: how the changes (and the early boot image, which has its own copy of the stick driver) are applied and packed
 - `tests/`: `cc -o /tmp/t tests/test_curve.c && /tmp/t` and `python3 -m unittest discover tests`
 

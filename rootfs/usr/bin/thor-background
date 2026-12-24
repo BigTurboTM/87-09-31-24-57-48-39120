@@ -1,0 +1,52 @@
+#!/usr/bin/python3 -I
+"""Choose which of Armada's optional background programs run."""
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(os.environ.get("THOR_ROOT", "/"))
+LIST = ROOT / "usr/share/thor/background.conf"
+# Every listed unit has a condition on its program's file in here.
+ENABLED = ROOT / "etc/thor/background"
+
+
+def load():
+    programs = {}
+    for line in LIST.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            name, _, about = (part.strip() for part in line.split("|"))
+            programs[name] = about
+    return programs
+
+
+def main():
+    programs = load()
+    parser = argparse.ArgumentParser(prog="thor-background", description=__doc__)
+    parser.add_argument("action", nargs="?", choices=("on", "off"))
+    parser.add_argument("name", nargs="?", choices=tuple(programs))
+    args = parser.parse_args()
+    if args.action and not args.name:
+        parser.error("say which program, for example: thor-background on phone-link")
+    if not args.action:
+        for name, about in programs.items():
+            state = "on" if (ENABLED / name).exists() else "off"
+            print(f"{name:14} {state:4} {about}")
+        return 0
+    try:
+        if args.action == "on":
+            ENABLED.mkdir(parents=True, exist_ok=True)
+            (ENABLED / args.name).touch()
+        else:
+            (ENABLED / args.name).unlink(missing_ok=True)
+    except PermissionError:
+        print(f"thor-background: run it as: sudo thor-background {args.action} {args.name}",
+              file=sys.stderr)
+        return 1
+    print(f"{args.name} is {args.action}. Restart the Thor to apply it.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

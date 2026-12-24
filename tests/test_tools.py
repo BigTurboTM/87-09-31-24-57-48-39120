@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import subprocess
 import tarfile
 import tempfile
@@ -14,6 +15,10 @@ HOOK = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-bluetooth"
 INTERCEPT = REPO / "rootfs/usr/libexec/armada/inputplumber-intercept"
 SCHEDUTIL = REPO / "rootfs/usr/libexec/thor/use-schedutil"
 LAYER = REPO / "build/make-layer.py"
+BACKGROUND = REPO / "rootfs/usr/bin/thor-background"
+PROGRAMS = REPO / "rootfs/usr/share/thor/background.conf"
+CONDITIONS = REPO / "build/background-conditions.sh"
+ESTIMATES = REPO / "rootfs/usr/libexec/armada/armada-steam-charging-eta"
 AXES = ("leftx", "lefty", "rightx", "righty")
 
 
@@ -161,6 +166,63 @@ class SchedutilTest(Case):
     def test_no_saved_profiles(self):
         self.assertEqual(self.run_tool(SCHEDUTIL).returncode, 0)
         self.assertFalse((self.root / "etc/armada/power-profiles.conf").exists())
+
+
+class BackgroundTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.put("usr/share/thor/background.conf", PROGRAMS.read_text())
+
+    def test_everything_is_off_until_turned_on(self):
+        self.assertNotIn(" on ", self.run_tool(BACKGROUND).stdout)
+        self.assertEqual(self.run_tool(BACKGROUND, "on", "phone-link").returncode, 0)
+        self.assertTrue((self.root / "etc/thor/background/phone-link").exists())
+        self.assertRegex(self.run_tool(BACKGROUND).stdout, r"(?m)^phone-link +on ")
+        for _ in range(2):
+            self.assertEqual(self.run_tool(BACKGROUND, "off", "phone-link").returncode, 0)
+        self.assertNotIn(" on ", self.run_tool(BACKGROUND).stdout)
+
+    def test_refuses_unknown_and_missing_names(self):
+        self.assertNotEqual(self.run_tool(BACKGROUND, "on", "../sticks").returncode, 0)
+        self.assertNotEqual(self.run_tool(BACKGROUND, "on").returncode, 0)
+
+    def test_conditions(self):
+        units = self.root / "systemd"
+        self.put("list", "# c\na | one.service user:two.service | x\n"
+                         "b | gone.service user:app-b@autostart.service | y\n")
+        self.put("systemd/system/one.service", "")
+        self.put("systemd/user/two.service", "")
+        self.put("autostart/b.desktop", "")
+        result = self.run_tool(CONDITIONS, self.root / "list", units,
+                               XDG_AUTOSTART=str(self.root / "autostart"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("gone.service", result.stdout)
+        found = {str(p.parent.relative_to(units)): p.read_text().split("/")[-1].strip()
+                 for p in units.rglob("60-thor-background.conf")}
+        self.assertEqual(found, {"system/one.service.d": "a", "user/two.service.d": "a",
+                                 "user/app-b@autostart.service.d": "b"})
+
+
+class EstimatesTest(unittest.TestCase):
+    def values(self, on_battery, **battery):
+        module = runpy.run_path(str(ESTIMATES))
+        return module["values"](battery.__getitem__, on_battery)
+
+    def test_discharging(self):
+        self.assertEqual(
+            self.values(True, State=2, Percentage=57.123, TimeToFull=0, TimeToEmpty=7200),
+            {"ac_status": "Disconnected", "battery_percent": "57.12",
+             "battery_status": "Discharging", "secs_until_battery_full": -1,
+             "secs_until_shutdown_request": 7200})
+
+    def test_charging_ignores_the_other_estimate(self):
+        result = self.values(False, State=1, Percentage=80, TimeToFull=600, TimeToEmpty=50)
+        self.assertEqual((result["battery_status"], result["secs_until_battery_full"],
+                          result["secs_until_shutdown_request"]), ("Charging", 600, -1))
+
+    def test_full(self):
+        result = self.values(False, State=4, Percentage=100, TimeToFull=0, TimeToEmpty=0)
+        self.assertEqual((result["ac_status"], result["battery_status"]), ("Connected", "Full"))
 
 
 class LayerTest(Case):
