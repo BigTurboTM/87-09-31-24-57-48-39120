@@ -27,6 +27,9 @@ print("ASKED " + JSON.stringify({
     windows: workspace.windowList().filter(w => w.normalWindow).map(w => [w.caption, w.output.name]),
 }));
 """
+USE_BOTTOM = f"""
+workspace.sendClientToScreen(workspace.activeWindow, workspace.screens.find(s => s.name === "{BOTTOM}"));
+"""
 failures = []
 
 
@@ -62,15 +65,18 @@ class KWin:
         return subprocess.run(["busctl", "--user", "call", "org.kde.KWin", *args],
                               check=True, capture_output=True, text=True, timeout=10).stdout
 
-    def ask(self):
+    def run(self, script):
         self.asked += 1
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
-            f.write(ASK)
+            f.write(script)
         os.chmod(f.name, 0o644)
         number = self.scripting("/Scripting", "org.kde.kwin.Scripting", "loadScript", "ss",
-                                f.name, f"ask{self.asked}").split()[1]
+                                f.name, f"test{self.asked}").split()[1]
         self.scripting(f"/Scripting/Script{number}", "org.kde.kwin.Script", "run")
         time.sleep(1)
+
+    def ask(self):
+        self.run(ASK)
         answers = [line.split("ASKED ", 1)[1] for line in self.log.read_text().splitlines() if "ASKED " in line]
         return json.loads(answers[-1])
 
@@ -107,17 +113,26 @@ def main():
     check("the bottom screen comes first in KWin's own layout", order == [BOTTOM, TOP], order)
     kwin.stop()
 
-    # A new start for each, as an open window makes its own screen the one in use.
+    kwin = KWin("fixed")
+    order = kwin.ask()["order"]
+    check("the top screen is Plasma's main screen", order == [TOP, BOTTOM], order)
+    screens = kwin.x11_screens()
+    check("X11 games see the top screen as the main one", screens[0].startswith(f"{TOP} primary"), screens)
+
+    kwin.open("first", "wayland")
     for backend in ("wayland", "x11"):
-        kwin = KWin(backend)
-        state = kwin.ask()
-        check("the top screen is Plasma's main screen", state["order"] == [TOP, BOTTOM], state["order"])
-        check("the bottom screen is the one in use", state["active"] == BOTTOM, state["active"])
-        screens = kwin.x11_screens()
-        check("X11 games see the top screen as the main one", screens[0].startswith(f"{TOP} primary"), screens)
+        # As after a tap on the keyboard there.
+        kwin.run(USE_BOTTOM)
+        active = kwin.ask()["active"]
+        check("the bottom screen is in use", active == BOTTOM, active)
         where = kwin.open(f"{backend} window", backend)
         check(f"a new {backend} window opens on the top screen", where == TOP, where)
-        kwin.stop()
+
+    kwin.scripting("/Scripting", "org.kde.kwin.Scripting", "unloadScript", "s", "thor-top-screen")
+    kwin.run(USE_BOTTOM)
+    where = kwin.open("without our script", "wayland")
+    check("without our script it would open on the bottom one", where == BOTTOM, where)
+    kwin.stop()
 
 
 try:
