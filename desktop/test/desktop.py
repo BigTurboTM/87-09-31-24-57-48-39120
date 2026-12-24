@@ -233,6 +233,14 @@ def main():
     wait("a window moved to the bottom screen goes back", lambda: not on_bottom(), 5)
     wait("and keeps the focus", lambda: niri("focused-window")["id"] == focused["id"], 5)
 
+    # Xwayland lists a screen that comes back later last.
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "sh", "-c",
+                    f"/test/monitors.py >{HOME}/monitors.new 2>&1; mv {HOME}/monitors.new {HOME}/monitors"], check=False)
+    monitors = HOME / "monitors"
+    wait("X11 programs can ask for the screens", monitors.exists)
+    print(f"      X11 screens: {monitors.read_text() if monitors.exists() else None}", flush=True)
+    wait("X11 games see the top screen first", lambda: monitors.read_text().startswith(TOP), 1)
+
     # Closing and opening the lid, or a top screen that is late.
     subprocess.run(["niri", "msg", "output", TOP, "off"], check=False)
     wait("with the top screen off, windows are on the bottom one", lambda: len(on_bottom()) == len(windows()))
@@ -272,13 +280,6 @@ def main():
                    env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
     picture("8-system")
     wait("the shell is still running", lambda: "pond-sidebar" in layers(TOP), 1)
-
-    subprocess.run(["niri", "msg", "action", "spawn", "--", "sh", "-c",
-                    f"/test/monitors.py >{HOME}/monitors.new 2>&1; mv {HOME}/monitors.new {HOME}/monitors"], check=False)
-    monitors = HOME / "monitors"
-    wait("X11 programs can ask for the screens", monitors.exists)
-    print(f"      X11 screens: {monitors.read_text() if monitors.exists() else None}", flush=True)
-    wait("X11 games see the top screen first", lambda: monitors.read_text().startswith(TOP), 1)
 
     update_window()
 
