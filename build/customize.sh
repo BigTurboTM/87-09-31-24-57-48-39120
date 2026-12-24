@@ -55,6 +55,8 @@ sha256sum -c --quiet <<<"1ae1368aa4d4be418a44cefe6ee1f6275bbb61471331c5d88941971
 # --- Our files ---
 [[ -f /usr/lib/systemd/system/inputplumber.service ]] || die "inputplumber.service is gone"
 [[ -d /usr/lib/systemd/system-sleep ]] || die "system-sleep hooks are gone"
+grep -qx 'ExecStart=/usr/libexec/armada/suspend-dispatch' /usr/lib/systemd/system/systemd-suspend.service.d/10-armada-suspend.conf ||
+    die "Armada changed how it suspends"
 while IFS= read -r file; do
     mode=0644
     [[ -x $repo/rootfs/$file ]] && mode=0755

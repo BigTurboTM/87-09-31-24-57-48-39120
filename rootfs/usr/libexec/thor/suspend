@@ -1,0 +1,49 @@
+#!/bin/bash
+# Run Armada's suspend, but stay awake when the lid opens again on the way.
+#
+# The lid wakes the Thor by the moment it opens. When that comes before the
+# kernel is asleep, nothing is left to wake it. The kernel can stop halfway for
+# such a moment, but only if it is asked to through wakeup_count.
+set -uo pipefail
+
+dispatch=${THOR_DISPATCH:-/usr/libexec/armada/suspend-dispatch}
+wakeup_count=${THOR_WAKEUP_COUNT:-/sys/power/wakeup_count}
+
+eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}" 2>/dev/null)" || true
+if [[ "${ARMADA_SUSPEND_MODE:-fake}" != s2idle ]] ||
+    ! source "${ARMADA_INPUT_LIB:-/usr/lib/armada/input-lib}" 2>/dev/null; then
+    exec "$dispatch"
+fi
+
+# Closed and opened again before we even started. Asleep with the lid open is
+# fine otherwise: that is the power button.
+reopened() {
+    local moves
+    moves=$(journalctl -t systemd-logind --since=-10s -o cat 2>/dev/null | grep '^Lid ' | tail -n 2)
+    [[ "$moves" == $'Lid closed.\nLid opened.' ]]
+}
+
+if ! armada_lid_closed; then
+    if reopened; then
+        echo "The lid is open again, staying awake"
+        exit 0
+    fi
+    exec "$dispatch"
+fi
+
+# Reading waits for wake events in progress to end, so it gets a time limit.
+if count=$(timeout 2 cat "$wakeup_count" 2>/dev/null); then
+    echo "$count" 2>/dev/null >"$wakeup_count" || true
+fi
+"$dispatch"
+result=$?
+[[ $result -ne 0 ]] || exit 0
+
+if ! armada_lid_closed; then
+    echo "The lid opened on the way to sleep, staying awake"
+    exit 0
+fi
+# Something else stopped it. Never stay awake in a closed Thor: sleep the way
+# Armada does, which such events don't stop.
+echo "Sleep was interrupted with the lid closed, trying again"
+exec "$dispatch"
