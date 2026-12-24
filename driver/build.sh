@@ -33,7 +33,7 @@ if [[ $version != *-rc* && ! -f $tarball ]]; then
     for url in "https://cdn.kernel.org/pub/linux/kernel/v${version%%.*}.x/linux-$version.tar.xz" \
                "https://github.com/gregkh/linux/archive/refs/tags/v$version.tar.gz"; do
         echo "==> Downloading $url"
-        curl -fsSL --retry 2 --connect-timeout 20 --speed-limit 100000 --speed-time 20 \
+        curl -fsSL --retry 2 --connect-timeout 20 --speed-limit 1000000 --speed-time 20 \
             -o "$tarball.part" "$url" && mv "$tarball.part" "$tarball" && break
     done
 fi
