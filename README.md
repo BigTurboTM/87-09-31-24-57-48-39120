@@ -38,7 +38,7 @@ Changes apply immediately and are kept. Calibrating the sticks in Armada Control
 
 The desktop is [Pond](https://github.com/bflycomputer/pond-interface), adapted for the Thor. To use it, pick Pond Desktop in Armada Control, or run `thor-desktop pond` in a terminal, and then switch to Desktop Mode. `thor-desktop plasma` goes back.
 
-Apps open on the top screen, side by side in a row. The bottom screen has your apps, volume, brightness, window buttons and the on-screen keyboard.
+Apps open on the top screen and sit side by side in a row. Each fills the screen, and Resize lets two share it. The bottom screen has your apps, volume, brightness and window buttons. The on-screen keyboard opens there by itself when you tap into text.
 
 - **Swipe along the bottom edge** of a screen to move between its windows.
 - **Swipe up from the bottom edge** to see all windows.
