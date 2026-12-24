@@ -38,7 +38,6 @@ public:
     Q_INVOKABLE void move(qreal dx, qreal dy);
     Q_INVOKABLE void button(int code, bool pressed);
     Q_INVOKABLE void scroll(qreal dx, qreal dy);
-    Q_INVOKABLE void endScroll();
 
 signals:
     void screenChanged();

@@ -57,6 +57,7 @@ Apps open on the top screen and sit side by side in a row. Each fills the screen
 
 - **Apps** shows your apps, volume and brightness in place of the letters, and goes back to them.
 - **Close** closes the app on the top screen.
+- **Suggestions** for a word with a mistake appear on the trackpad after the space. Tap one to use it, or swipe it away. They are for English, and never appear for passwords.
 - **Trackpad:** one finger moves the mouse on the top screen, and a tap clicks. Two fingers scroll, and tap for a right click. Tap and then hold to drag.
 - **Shift, Ctrl and Alt** stay down for the next key when tapped, or work like real ones when held. The keys are a US layout.
 - **Swipe along the bottom edge** of the top screen to move between its windows.
@@ -112,4 +113,4 @@ The list is `build/hidden-apps.txt`.
 - `build/`: how the changes (and the early boot image, which has its own copy of the stick driver) are applied and packed
 - `tests/`: `cc -o /tmp/t tests/test_curve.c && /tmp/t` and `python3 -m unittest discover tests`
 
-The driver patch is GPL-2.0-only, like the driver it changes. The niri patch is GPL-3.0-or-later, like niri. Pond is BSD-3-Clause, Quickshell is LGPL-3.0-only and its fonts are OFL-1.1. Images are not signed yet.
+The driver patch is GPL-2.0-only, like the driver it changes. The niri patch is GPL-3.0-or-later, like niri. Pond is BSD-3-Clause, Quickshell is LGPL-3.0-only and its fonts are OFL-1.1. The keyboard and trackpad in `desktop/input/pad` are GPL-3.0-only; its list of words has its own [license](desktop/input/pad/words-en.LICENSE.txt). Images are not signed yet.

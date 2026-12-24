@@ -30,10 +30,10 @@ PanelWindow {
 
   // In place of the letters.
   Item {
-    x: pad.rows.x
-    y: pad.rows.y
-    width: pad.rows.width
-    height: pad.rows.height
+    x: pad.letters.x
+    y: pad.letters.y
+    width: pad.letters.width
+    height: pad.letters.height
     visible: Deck.State.appsOpen
 
     Deck.Apps {

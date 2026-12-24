@@ -1,142 +1,182 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
+import Quickshell.Wayland
 import Thor.Input
 import "." as Deck
 import ".." as Shell
-import "keys.js" as Keys
 
-// A keyboard and a trackpad for the top screen. The apps can take the place of
-// the letters.
+// A keyboard and a trackpad for the top screen. The keys are glass on wet
+// ground, which reflects what the top screen shows. The apps can take the place
+// of the letters.
 Item {
   id: root
-  property string page: "letters"
-  readonly property var layout: Keys.arrange(width, height, Deck.State.appsOpen ? "apps" : page)
-  readonly property var rows: layout.rows
-  readonly property real unit: Math.min(width, height) / 100
-  // The key under each finger, by the finger's number. Null on the trackpad.
-  property var fingers: ({})
-  property var touched: []
-  property var active: []
-  property bool shifted: false
+  readonly property alias letters: area.letters
+  readonly property color ink: "white"
+  readonly property color inkContrast: "#1D1D1F"
+  readonly property var topScreen: Quickshell.screens.find(screen => screen.name === Deck.State.targetName) ?? null
 
-  readonly property var keyboard: new Keys.Keyboard((code, pressed) => VirtualInput.key(code, pressed))
-
-  function refresh() {
-    touched = Object.values(fingers).filter(key => key).map(key => key.label);
-    active = [Keys.SHIFT, Keys.CTRL, Keys.ALT].filter(code => keyboard.isActive(code));
-    shifted = active.includes(Keys.SHIFT);
-  }
-
-  function press(id, x, y) {
-    if (Keys.contains(layout.trackpad, x, y)) {
-      fingers[id] = null;
-      trackpad.down(id, x, y);
-      return;
+  // Under the ground, which covers it.
+  Item {
+    id: top
+    width: 480
+    height: 270
+    layer.enabled: true
+    layer.mipmap: true
+    layer.smooth: true
+    ScreencopyView {
+      id: view
+      anchors.fill: parent
+      captureSource: Deck.State.hasOwnScreen && root.visible ? root.topScreen : null
     }
-    if (Deck.State.appsOpen && y >= rows.y) return;
-    const index = Keys.indexAt(layout.keys, x, y);
-    if (index < 0) return;
-    const key = layout.keys[index].key;
-    fingers[id] = key;
-    // Type as the finger lands, so that fast typing with two thumbs keeps its order.
-    if (key.kind === "key" || key.kind === "modifier") keyboard.press(key);
-    else if (key.kind === "page") page = page === "letters" ? "symbols" : "letters";
+  }
+  ScreenLight {
+    id: light
+    source: view.hasContent ? top : null
+    units: Qt.size(area.width / area.unit, area.height / area.unit)
+    // Comes once something has changed there.
+    onLooked: if (view.hasContent) view.captureFrame()
   }
 
-  function release(id) {
-    const key = fingers[id];
-    if (key === undefined) return;
-    delete fingers[id];
-    if (key === null) trackpad.up(id);
-    else if (key.kind === "key" || key.kind === "modifier") keyboard.release(key);
-    else if (key.label === "Apps") Deck.State.toggle();
-    else if (key.label === "Overview") Quickshell.execDetached(["niri", "msg", "action", "toggle-overview"]);
-    else if (key.label === "Resize") Deck.State.act("switch-preset-window-width");
-    else if (key.label === "Close") Deck.State.act("close-window");
+  ImageTexture { id: streaksTexture; image: light.streaks }
+  ImageTexture { id: glowTexture; image: light.glow }
+  ImageTexture { id: shapeTexture; image: area.shape }
+  ShaderEffect {
+    anchors.fill: parent
+    readonly property size size: Qt.size(Math.max(1, width), Math.max(1, height))
+    readonly property real unit: Math.max(0.01, area.unit)
+    readonly property real glassKeys: 1
+    readonly property real shade: 1
+    readonly property vector4d pane: Qt.vector4d(area.trackpad.x, area.trackpad.y, area.trackpad.width, area.trackpad.height)
+    readonly property real paneRadius: 3.2 * unit
+    readonly property var streaks: streaksTexture
+    readonly property var glow: glowTexture
+    readonly property var shape: shapeTexture
+    blending: false
+    fragmentShader: "qrc:/thor/input/glass.frag.qsb"
   }
-
-  function releaseAll() {
-    keyboard.releaseAll();
-    trackpad.cancel();
-    fingers = {};
-    refresh();
-  }
-  onVisibleChanged: if (!visible) releaseAll()
-  Component.onDestruction: { keyboard.releaseAll(); trackpad.cancel(); }
 
   Binding {
     target: VirtualInput
     property: "screen"
     value: Deck.State.targetName
   }
-
-  Deck.Trackpad {
-    id: trackpad
-    scale: Screen.devicePixelRatio
-    pointerScale: Quickshell.screens.find(screen => screen.name === Deck.State.targetName)?.devicePixelRatio ?? 1
+  Connections {
+    target: Deck.State
+    // Another window has another text.
+    function onTargetWindowChanged() { area.forgetText(); }
   }
 
-  Rectangle {
-    x: root.layout.trackpad.x
-    y: root.layout.trackpad.y
-    width: root.layout.trackpad.width
-    height: root.layout.trackpad.height
-    radius: 3.2 * root.unit
-    color: Shell.Theme.sidebarCardFill
-    border.width: 1
-    border.color: Shell.Theme.colors.sidebarInnerOutline
-  }
+  PadArea {
+    id: area
+    anchors.fill: parent
+    output: VirtualInput
+    pixelScale: Screen.devicePixelRatio
+    topScale: root.topScreen?.devicePixelRatio ?? 1
+    words: Quickshell.shellPath("deck/words-en.txt")
+    readsText: Deck.State.hasOwnScreen
+    lettersHidden: Deck.State.appsOpen
+    suggestionFont: Qt.font({family: Shell.Theme.fontFamily, weight: Font.Medium})
+    onAction: name => {
+      if (name === "Apps") Deck.State.toggle();
+      else if (name === "Overview") Quickshell.execDetached(["niri", "msg", "action", "toggle-overview"]);
+      else if (name === "Resize") Deck.State.act("switch-preset-window-width");
+      else if (name === "Close") Deck.State.act("close-window");
+    }
 
-  Repeater {
-    model: root.layout.keys
     Rectangle {
-      id: slot
-      required property var modelData
-      readonly property var key: modelData.key
-      readonly property bool lit: root.touched.includes(key.label) || root.active.includes(key.code)
-          || key.label === "Apps" && Deck.State.appsOpen
-      x: modelData.x
-      y: modelData.y
-      width: modelData.width
-      height: modelData.height
-      radius: 2.1 * root.unit
-      color: lit ? Shell.Theme.colors.text : key.named ? Shell.PanelStyle.controlFill : Shell.PanelStyle.controlHover
-      Accessible.role: Accessible.Button
-      Accessible.name: key.label || "Space"
+      x: area.trackpad.x
+      y: area.trackpad.y
+      width: area.trackpad.width
+      height: area.trackpad.height
+      radius: 3.2 * area.unit
+      color: "transparent"
+      border.width: Math.max(1, 0.22 * area.unit)
+      border.color: Qt.rgba(1, 1, 1, 0.14)
+    }
 
-      Text {
-        anchors.fill: parent
-        anchors.margins: 2
-        text: root.shifted && slot.key.shiftedLabel ? slot.key.shiftedLabel : slot.key.label
-        textFormat: Text.PlainText
-        color: slot.lit ? "#202020" : Shell.Theme.colors.text
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-        font.family: Shell.Theme.fontFamily
-        font.weight: Font.Medium
-        font.pixelSize: Math.round((slot.key.named ? 3.2 : 5.2) * root.unit)
-        fontSizeMode: Text.HorizontalFit
-        minimumPixelSize: 8
+    Repeater {
+      model: area.keys
+      Rectangle {
+        id: slot
+        required property var modelData
+        required property int index
+        readonly property bool lit: area.isActive(index, area.revision)
+            || modelData.label === "Apps" && Deck.State.appsOpen
+        x: modelData.x
+        y: modelData.y
+        width: modelData.width
+        height: modelData.height
+        radius: 2.1 * area.unit
+        color: lit ? Qt.rgba(1, 1, 1, 0.86) : "transparent"
+        Accessible.role: Accessible.Button
+        Accessible.name: modelData.label || "Space"
+
+        Text {
+          anchors.fill: parent
+          anchors.margins: parent.width * 0.04
+          text: area.shift ? slot.modelData.shifted : slot.modelData.label
+          textFormat: Text.PlainText
+          color: slot.lit ? root.inkContrast : root.ink
+          horizontalAlignment: Text.AlignHCenter
+          verticalAlignment: Text.AlignVCenter
+          font.family: Shell.Theme.fontFamily
+          font.weight: Font.Medium
+          font.pixelSize: Math.max(1, Math.round((slot.modelData.named ? 3 : 5.2) * area.unit))
+          fontSizeMode: Text.HorizontalFit
+          minimumPixelSize: 8
+        }
       }
     }
-  }
 
-  MultiPointTouchArea {
-    anchors.fill: parent
-    maximumTouchPoints: 10
-    onPressed: points => {
-      for (const point of points) root.press(point.pointId, point.x, point.y);
-      root.refresh();
+    Repeater {
+      model: area.suggestions
+      Rectangle {
+        id: suggestion
+        required property var modelData
+        x: modelData.x
+        y: modelData.y
+        width: modelData.width
+        height: modelData.height
+        radius: height / 2
+        color: modelData.active ? root.ink : Qt.rgba(0, 0, 0, 0.7)
+        border.width: Math.max(1, 0.25 * area.unit)
+        border.color: Qt.rgba(1, 1, 1, 0.25)
+        Accessible.role: Accessible.Button
+        Accessible.name: modelData.label
+
+        Text {
+          anchors.fill: parent
+          anchors.leftMargin: 2 * area.unit
+          anchors.rightMargin: 2 * area.unit
+          text: suggestion.modelData.label
+          textFormat: Text.PlainText
+          color: suggestion.modelData.active ? root.inkContrast : root.ink
+          horizontalAlignment: Text.AlignHCenter
+          verticalAlignment: Text.AlignVCenter
+          font.family: Shell.Theme.fontFamily
+          font.weight: Font.Medium
+          font.pixelSize: Math.max(1, Math.round(4.4 * area.unit))
+          fontSizeMode: Text.HorizontalFit
+          minimumPixelSize: 8
+        }
+      }
     }
-    onUpdated: points => {
-      for (const point of points)
-        if (root.fingers[point.pointId] === null) trackpad.move(point.pointId, point.x, point.y);
+
+    Text {
+      visible: area.refused
+      x: area.trackpad.x
+      y: area.trackpad.y + area.trackpad.height - height
+      width: area.trackpad.width
+      height: Math.min(11 * area.unit, area.trackpad.height)
+      text: "Not corrected. There is other text now."
+      color: Qt.rgba(1, 1, 1, 0.8)
+      horizontalAlignment: Text.AlignHCenter
+      verticalAlignment: Text.AlignVCenter
+      font.family: Shell.Theme.fontFamily
+      font.pixelSize: Math.max(1, Math.round(4 * area.unit))
+      fontSizeMode: Text.HorizontalFit
+      minimumPixelSize: 8
     }
-    onReleased: points => {
-      for (const point of points) root.release(point.pointId);
-      root.refresh();
-    }
-    onCanceled: root.releaseAll()
   }
 }

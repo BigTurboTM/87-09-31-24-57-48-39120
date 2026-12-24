@@ -243,10 +243,32 @@ index e3f2c9d..2cdd3ae 100644
  
    function collapseWidth(progress) { return ramp(progress, 0, 0.56); }
 diff --git a/shell/minimap/Map.qml b/shell/minimap/Map.qml
-index 6992a90..d7d0042 100644
+index 6992a90..9f74b75 100644
 --- a/shell/minimap/Map.qml
 +++ b/shell/minimap/Map.qml
-@@ -243,7 +243,7 @@ Shell.Card {
+@@ -6,6 +6,7 @@ import QtQuick.Shapes
+ import Quickshell
+ import "." as Minimap
+ import ".." as Shell
++import "../deck" as Deck
+ 
+ Shell.Card {
+   id: root
+@@ -26,9 +27,11 @@ Shell.Card {
+       collapseProgress >= 0.56 ? 1 : 0
+   readonly property string outputName: screen?.name ?? ""
+   readonly property var displayNames: [outputName].concat(
+-      Shell.Displays.order.filter(name => name !== outputName))
++      Shell.Displays.order.filter(name => name !== outputName && !root.keyboardOn(name)))
++  // No windows go there.
++  function keyboardOn(name) { return Deck.State.hasOwnScreen && name === Deck.State.outputName; }
+   readonly property var pinnedDisplays: Shell.Displays.sidebars[0] === outputName
+-      ? Shell.Displays.order.filter(name => !Shell.Displays.hasSidebar(name)) : []
++      ? Shell.Displays.order.filter(name => !Shell.Displays.hasSidebar(name) && !root.keyboardOn(name)) : []
+   property var openDisplays: ({})
+   property var dragOpenDisplays: ({})
+   readonly property real expandedNaturalHeight: sections.height
+@@ -243,7 +246,7 @@ Shell.Card {
                id: displayName
                x: 12
                y: 15 + displayMetrics.capitalHeight - baselineOffset

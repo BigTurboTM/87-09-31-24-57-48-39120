@@ -1,0 +1,147 @@
+#pragma once
+
+#include "TextField.h"
+#include "VirtualInput.h"
+#include "pad/corrections.h"
+#include "pad/padkeyboard.h"
+#include "pad/trackpad.h"
+
+#include <QImage>
+#include <QPointer>
+#include <QQuickItem>
+#include <QSet>
+#include <QTimer>
+#include <map>
+#include <memory>
+
+// Lays out the keyboard and trackpad, and turns the fingers on them into input
+// for the top screen. Pad.qml draws them.
+class PadArea : public QQuickItem, private PadOutput {
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(VirtualInput *output MEMBER m_output REQUIRED)
+    // Physical pixels in one of ours, here and on the top screen.
+    Q_PROPERTY(qreal pixelScale READ pixelScale WRITE setPixelScale NOTIFY arranged)
+    Q_PROPERTY(qreal topScale MEMBER m_topScale)
+    // Where to find the words that suggestions come from.
+    Q_PROPERTY(QString words MEMBER m_words)
+    // False leaves the text field to another on-screen keyboard.
+    Q_PROPERTY(bool readsText MEMBER m_readsText WRITE setReadsText)
+    // Something else is shown in place of the letters.
+    Q_PROPERTY(bool lettersHidden MEMBER m_lettersHidden WRITE setLettersHidden NOTIFY arranged)
+    Q_PROPERTY(QFont suggestionFont MEMBER m_suggestionFont)
+
+    // One map per key: x, y, width, height, label, shifted and named.
+    Q_PROPERTY(QVariantList keys READ keys NOTIFY arranged)
+    Q_PROPERTY(QRectF trackpad READ trackpad NOTIFY arranged)
+    Q_PROPERTY(QRectF letters READ letters NOTIFY arranged)
+    // A hundredth of the narrow side.
+    Q_PROPERTY(qreal unit READ unit NOTIFY arranged)
+    // See GlassShape.
+    Q_PROPERTY(QImage shape READ shape NOTIFY arranged)
+    // Counts up when other keys are down.
+    Q_PROPERTY(int revision READ revision NOTIFY pressedChanged)
+    Q_PROPERTY(bool shift READ shift NOTIFY pressedChanged)
+    // One map per suggestion: x, y, width, height, label and active.
+    Q_PROPERTY(QVariantList suggestions READ suggestions NOTIFY suggestionsChanged)
+    // The last suggestion couldn't be used, because there is other text now.
+    Q_PROPERTY(bool refused READ refused NOTIFY suggestionsChanged)
+
+public:
+    explicit PadArea(QQuickItem *parent = nullptr);
+    ~PadArea() override;
+
+    qreal pixelScale() const { return m_scale; }
+    void setPixelScale(qreal scale);
+    void setReadsText(bool reads);
+    void setLettersHidden(bool hidden);
+    QVariantList keys() const { return m_keyMaps; }
+    QRectF trackpad() const { return m_trackpadBounds; }
+    QRectF letters() const { return m_lettersBounds; }
+    qreal unit() const { return qMin(width(), height()) / 100; }
+    QImage shape() const { return m_shape; }
+    int revision() const { return m_revision; }
+    bool shift() const { return m_keyboard.isShiftActive(); }
+    QVariantList suggestions() const { return m_suggestions; }
+    bool refused() const { return m_suggestions.isEmpty() && m_corrections && m_corrections->wasRefused(); }
+
+    // The revision is only there so that QML asks again.
+    Q_INVOKABLE bool isActive(int index, int revision) const;
+    // The text may be another one now.
+    Q_INVOKABLE void forgetText();
+
+signals:
+    void arranged();
+    void pressedChanged();
+    void suggestionsChanged();
+    // One of the keys that do something here instead of typing.
+    void action(const QString &name);
+
+protected:
+    void componentComplete() override;
+    void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
+    void itemChange(ItemChange change, const ItemChangeData &value) override;
+    void touchEvent(QTouchEvent *event) override;
+    void touchUngrabEvent() override;
+    // A mouse is one finger.
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void mouseUngrabEvent() override;
+
+private:
+    struct Slot {
+        const PadKey *key;
+        QRectF bounds;
+    };
+    struct Finger {
+        const PadKey *key;
+        // Runs out when the key counts as held.
+        std::unique_ptr<QTimer> held;
+    };
+
+    void key(int vk, bool down) override;
+    void moveMouse(int deltaX, int deltaY) override;
+    void mouseButton(Button button, bool down) override;
+    void scroll(int amount) override;
+    void scrollSideways(int amount) override;
+
+    void arrange();
+    void arrangeRow(const QList<PadLayout::Cell> &row, QRectF area, qreal gap);
+    // Returns how much of the area the columns take.
+    qreal arrangeColumns(const QList<QList<const PadKey *>> &columns, QRectF area, qreal gap);
+    void arrangeSuggestions();
+    int suggestionAt(QPointF at) const;
+    const PadKey *keyAt(QPointF at) const;
+    QPoint toTrackpad(QPointF at) const;
+    void fingerDown(int id, QPointF at, qint64 time);
+    void fingerMoved(int id, QPointF at, qint64 time);
+    void fingerUp(int id, QPointF at, qint64 time);
+    void releaseAll();
+    void showPressed();
+
+    QPointer<VirtualInput> m_output;
+    qreal m_scale = 1, m_topScale = 1;
+    QString m_words;
+    QFont m_suggestionFont;
+    bool m_readsText = false, m_lettersHidden = false, m_symbols = false;
+
+    QList<Slot> m_slots;
+    QVariantList m_keyMaps, m_suggestions;
+    QRectF m_trackpadBounds, m_lettersBounds;
+    QImage m_shape;
+    int m_revision = 0;
+
+    PadKeyboard m_keyboard;
+    Trackpad m_trackpad;
+    TextField m_field;
+    std::unique_ptr<Corrections> m_corrections;
+    // All fingers, and those of them on keys.
+    QSet<int> m_down;
+    std::map<int, Finger> m_fingers;
+
+    // The suggestion that a finger is on, or empty.
+    QString m_touchedSuggestion;
+    int m_suggestionFinger = 0;
+    QPointF m_suggestionStart;
+};

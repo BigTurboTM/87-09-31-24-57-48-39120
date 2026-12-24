@@ -138,12 +138,13 @@ build_pond() {
     done
 }
 
-# --- The keyboard and trackpad's way to the compositor ---
+# --- The keyboard and trackpad ---
 build_input() {
     local qml=$out/usr/lib64/qt6/qml/Thor
 
     cmake -S "$repo/desktop/input" -B "$work/input" -DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON >/dev/null
     cmake --build "$work/input" -j"$(nproc)" >/dev/null
+    QT_QPA_PLATFORM=offscreen "$work/input/pad_test" >"$work/pad.log" 2>&1 || { cat "$work/pad.log"; die "the keyboard's tests failed"; }
     mkdir -p "$qml"
     cp -r "$work/input/Thor/Input" "$qml/Input"
     find "$work/input" -maxdepth 1 -name 'libthor_input.so*' -exec cp -a -t "$qml/Input" {} +

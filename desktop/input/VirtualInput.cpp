@@ -1,5 +1,7 @@
 #include "VirtualInput.h"
 
+#include "Globals.h"
+
 #include <QGuiApplication>
 #include <QScreen>
 #include <cstdlib>
@@ -17,52 +19,16 @@ QNativeInterface::QWaylandApplication *wayland() {
     return qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
 }
 
-struct Managers {
-    zwp_virtual_keyboard_manager_v1 *keyboard = nullptr;
-    zwlr_virtual_pointer_manager_v1 *pointer = nullptr;
-};
-
-const wl_registry_listener registryListener = {
-    .global = [](void *data, wl_registry *registry, uint32_t name, const char *interface, uint32_t version) {
-        auto *managers = static_cast<Managers *>(data);
-        if (!strcmp(interface, zwp_virtual_keyboard_manager_v1_interface.name))
-            managers->keyboard = static_cast<zwp_virtual_keyboard_manager_v1 *>(
-                wl_registry_bind(registry, name, &zwp_virtual_keyboard_manager_v1_interface, 1));
-        else if (!strcmp(interface, zwlr_virtual_pointer_manager_v1_interface.name) && version >= 2)
-            managers->pointer = static_cast<zwlr_virtual_pointer_manager_v1 *>(
-                wl_registry_bind(registry, name, &zwlr_virtual_pointer_manager_v1_interface, 2));
-    },
-    .global_remove = [](void *, wl_registry *, uint32_t) {},
-};
-
 } // namespace
 
 VirtualInput::VirtualInput(QObject *parent) : QObject(parent) {
     m_clock.start();
-    auto *app = wayland();
-    if (!app)
+    if (!wayland())
         return;
-
-    // Qt reads the connection too, so ask for the globals on a queue of our own.
-    wl_display *display = app->display();
-    wl_event_queue *queue = wl_display_create_queue(display);
-    auto *wrapped = static_cast<wl_display *>(wl_proxy_create_wrapper(display));
-    wl_proxy_set_queue(reinterpret_cast<wl_proxy *>(wrapped), queue);
-    wl_registry *registry = wl_display_get_registry(wrapped);
-    wl_proxy_wrapper_destroy(wrapped);
-    Managers managers;
-    wl_registry_add_listener(registry, &registryListener, &managers);
-    wl_display_roundtrip_queue(display, queue);
-    wl_registry_destroy(registry);
-
-    // Neither sends events, so they don't need the queue any more.
-    m_keyboardManager = managers.keyboard;
-    m_pointerManager = managers.pointer;
-    for (void *proxy : {static_cast<void *>(m_keyboardManager), static_cast<void *>(m_pointerManager)})
-        if (proxy)
-            wl_proxy_set_queue(static_cast<wl_proxy *>(proxy), nullptr);
-    wl_event_queue_destroy(queue);
-
+    m_keyboardManager = static_cast<zwp_virtual_keyboard_manager_v1 *>(
+        Globals::bind(&zwp_virtual_keyboard_manager_v1_interface, 1));
+    m_pointerManager = static_cast<zwlr_virtual_pointer_manager_v1 *>(
+        Globals::bind(&zwlr_virtual_pointer_manager_v1_interface, 2));
     if (!m_keyboardManager || !createKeyboard())
         qWarning("The compositor doesn't take keys from us");
     if (!m_pointerManager)
@@ -166,6 +132,9 @@ void VirtualInput::button(int code, bool pressed) {
     createPointer();
     if (!m_pointer)
         return;
+    // A mouse can have left the cursor on the other screen, and moving brings it back.
+    if (pressed)
+        move(0, 0);
     zwlr_virtual_pointer_v1_button(m_pointer, time(), code, pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
     zwlr_virtual_pointer_v1_frame(m_pointer);
     flush();
@@ -179,18 +148,9 @@ void VirtualInput::scroll(qreal dx, qreal dy) {
         zwlr_virtual_pointer_v1_axis(m_pointer, time(), WL_POINTER_AXIS_HORIZONTAL_SCROLL, wl_fixed_from_double(dx));
     if (dy)
         zwlr_virtual_pointer_v1_axis(m_pointer, time(), WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_double(dy));
-    // niri drops a source that comes before the movement.
-    zwlr_virtual_pointer_v1_axis_source(m_pointer, WL_POINTER_AXIS_SOURCE_FINGER);
-    zwlr_virtual_pointer_v1_frame(m_pointer);
-    flush();
-}
-
-void VirtualInput::endScroll() {
-    if (!m_pointer)
-        return;
-    zwlr_virtual_pointer_v1_axis_stop(m_pointer, time(), WL_POINTER_AXIS_HORIZONTAL_SCROLL);
-    zwlr_virtual_pointer_v1_axis_stop(m_pointer, time(), WL_POINTER_AXIS_VERTICAL_SCROLL);
-    zwlr_virtual_pointer_v1_axis_source(m_pointer, WL_POINTER_AXIS_SOURCE_FINGER);
+    // niri drops a source that comes before the movement. The trackpad glides by
+    // itself, which programs would add to if this were called a finger.
+    zwlr_virtual_pointer_v1_axis_source(m_pointer, WL_POINTER_AXIS_SOURCE_CONTINUOUS);
     zwlr_virtual_pointer_v1_frame(m_pointer);
     flush();
 }

@@ -206,7 +206,8 @@ def main():
         before = len(log.read_bytes())
         for step in steps:
             step()
-        wait(what, lambda: check(log.read_bytes()[before:].decode()), 5)
+        if not wait(what, lambda: check(log.read_bytes()[before:].decode()), 5):
+            print(f"      it got {log.read_bytes()[before:].decode()!r}", flush=True)
 
     def tap(x, y, fingers=1):
         return lambda: touch("bottom", x, y, fingers=fingers)
@@ -220,11 +221,16 @@ def main():
     reported("Shift applies to one letter", lambda got: got == "Aa", tap(*shift), tap(*a), tap(*a))
     reported("Ctrl makes a shortcut", lambda got: got == "\x05e", tap(*ctrl), tap(*e), tap(*e))
     reported("the second page has symbols", lambda got: got == "!a", tap(*page), tap(0.06, 0.466), tap(*page), tap(*a))
+    # "teh" as a new word, with the suggestion at the lower left of the trackpad. It goes back over "eh ".
+    h, space = (0.597, 0.616), (0.59, 0.912)
+    reported("a word with a mistake can be fixed", lambda got: got == " teh \x7f\x7f\x7fhe ",
+             tap(*space), tap(*t), tap(*e), tap(*h), tap(*space), lambda: picture("3-suggestion"), tap(0.24, 0.17))
     picture("3-keyboard")
 
     # xterm's mouse reports: ESC [ < what ; column ; row, then M for pressed and m for let go.
     move, left, right, drag = "\x1b[<35;", "\x1b[<0;", "\x1b[<2;", "\x1b[<32;"
-    reported("the trackpad moves the mouse on the top screen", lambda got: move in got, swipe(0.3, 0.1, 0.4, 0.12))
+    # To the right of the suggestion to undo that, which a swipe would take away.
+    reported("the trackpad moves the mouse on the top screen", lambda got: move in got, swipe(0.5, 0.1, 0.6, 0.12))
     reported("a tap clicks", lambda got: got.count(left) == 2 and got.endswith("m"), tap(0.5, 0.1))
     reported("two fingers right-click", lambda got: right in got and left not in got, tap(0.4, 0.1, 2))
     reported("two fingers scroll", lambda got: "\x1b[<64;" in got or "\x1b[<65;" in got, swipe(0.4, 0.04, 0.4, 0.2, 0.2, 2))
