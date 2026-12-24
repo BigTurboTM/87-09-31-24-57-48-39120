@@ -73,6 +73,10 @@ class SessionTest(Case):
         self.assertEqual((self.root / "inhibit.log").read_text(), "bottom_touchscreen 0\n")
         self.assertIn(f"XDG_CONFIG_DIRS={self.root}/pond/xdg:", (self.root / "env").read_text())
 
+    def test_the_system_handles_the_power_button(self):
+        self.start()
+        self.assertRegex((self.niri / "shell/device.kdl").read_text(), r"input \{\n    disable-power-key-handling\n")
+
     def test_keeps_the_users_settings(self):
         self.start()
         for name in ("display", "misc"):
