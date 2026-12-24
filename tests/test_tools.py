@@ -419,8 +419,33 @@ exit "$(sed -n "${n}p" "$ROOT/results")"
 
     def test_skips_sleep_when_the_lid_was_reopened_before_it_began(self):
         self.put("state", "open")
-        self.put("journal", "Lid closed.\nLid opened.\n")
+        self.put("journal", "Lid closed.\n")
         self.assertEqual(self.sleep(0), (0, []))
+
+    def test_notices_the_lid_opening_while_it_arms(self):
+        # The count then already includes that moment, so the kernel would not stop for it.
+        self.put("journal", "Lid closed.\n")
+        self.put("bin/cat", """#!/bin/bash
+[[ "$1" != */wakeup_count ]] || echo open >"$ROOT/state"
+exec /bin/cat "$@"
+""", 0o755)
+        self.assertEqual(self.sleep(0), (0, []))
+
+    def test_tries_again_when_the_count_moved(self):
+        # The kernel refuses an outdated count. Here, a full disk does.
+        count = self.root / "wakeup_count"
+        count.unlink()
+        count.symlink_to("/dev/full")
+        self.put("bin/cat", """#!/bin/bash
+if [[ -L "$1" ]]; then
+    echo 7
+    [[ -e "$ROOT/refused" ]] && rm "$1"
+    : >"$ROOT/refused"
+else
+    exec /bin/cat "$@"
+fi
+""", 0o755)
+        self.assertEqual(self.sleep(0), (0, ["7"]))
 
     def test_the_power_button_still_sleeps_with_the_lid_open(self):
         self.put("state", "open")

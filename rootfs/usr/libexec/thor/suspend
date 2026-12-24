@@ -15,26 +15,26 @@ if [[ "${ARMADA_SUSPEND_MODE:-fake}" != s2idle ]] ||
     exec "$dispatch"
 fi
 
-# Closed and opened again before we even started. Asleep with the lid open is
-# fine otherwise: that is the power button.
+# Closed moments ago and open now. Asleep with the lid open is fine otherwise:
+# that is the power button.
 reopened() {
-    local moves
-    moves=$(journalctl -t systemd-logind --since=-10s -o cat 2>/dev/null | grep '^Lid ' | tail -n 2)
-    [[ "$moves" == $'Lid closed.\nLid opened.' ]]
+    journalctl -t systemd-logind --since=-6s -o cat 2>/dev/null | grep -qx 'Lid closed\.'
 }
 
-if ! armada_lid_closed; then
-    if reopened; then
-        echo "The lid is open again, staying awake"
-        exit 0
+for _ in 1 2 3; do
+    # Read the count before looking at the lid, so that it can't open unseen in
+    # between. Reading waits for wake events in progress, hence the time limit.
+    count=$(timeout 2 cat "$wakeup_count" 2>/dev/null) || count=
+    if ! armada_lid_closed; then
+        if reopened; then
+            echo "The lid is open again, staying awake"
+            exit 0
+        fi
+        exec "$dispatch"
     fi
-    exec "$dispatch"
-fi
-
-# Reading waits for wake events in progress to end, so it gets a time limit.
-if count=$(timeout 2 cat "$wakeup_count" 2>/dev/null); then
-    echo "$count" 2>/dev/null >"$wakeup_count" || true
-fi
+    # The kernel refuses a count that has moved on since.
+    { echo "$count" >"$wakeup_count"; } 2>/dev/null && break
+done
 "$dispatch"
 result=$?
 [[ $result -ne 0 ]] || exit 0
