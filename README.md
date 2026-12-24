@@ -8,7 +8,7 @@
 - **CPU:** the Eco and Balanced profiles use the `schedutil` governor, which lets the kernel place work on the most efficient cores.
 - **Desktop:** a third choice for Desktop Mode, made for touch and both screens. Armada's two Plasma desktops stay, and Plasma stays the default.
 - **Background programs:** desktop and office leftovers no longer start (see below), and battery readings for Steam no longer start five new processes every two seconds.
-- **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes.
+- **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes. Ten power converters are no longer held in high-power mode, asleep or awake, which is how Android runs them.
 
 ## Install
 

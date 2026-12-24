@@ -28,6 +28,9 @@ esac
 depmod -a "$kver"
 modinfo -k "$kver" -F parm rsinput | grep -q '^curve_left:' || die "the installed driver has no curve"
 
+# --- Power converters may idle ---
+"$repo/build/free-converters.py" "/usr/lib/modules/$kver/dtb/qcom/qcs8550-ayn-thor.dtb"
+
 # --- Calibration sees the unshaped sticks ---
 intercept=/usr/libexec/armada/inputplumber-intercept
 grep -q 'InterceptMode' "$intercept" || die "$intercept changed"
