@@ -6,6 +6,7 @@
 
 - **Sticks:** a response curve in the controller driver. Small movements are finer, a full push is still full speed. The controller also reports smaller movements, more often.
 - **CPU:** the Eco and Balanced profiles use the `schedutil` governor, which lets the kernel place work on the most efficient cores.
+- **Background programs:** desktop and office leftovers no longer start (see below), and battery readings for Steam no longer start five new processes every two seconds.
 - **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes.
 
 ## Install
@@ -31,6 +32,16 @@ thor-sticks 40 right        one stick only
 ```
 
 Changes apply immediately and are kept. Calibrating the sticks in Armada Control still works and is worth doing once.
+
+## Background programs
+
+```
+thor-background                      list them, with what each one does
+sudo thor-background on phone-link   let one run again (then restart)
+sudo thor-background off phone-link
+```
+
+Off by default: Fedora's crash reporter, network name announcements, company logins, hard disk monitoring, KDE push messages, KDE Connect and the file search index. `tuned` is off for good, because it changes the CPU governor behind Armada's power profiles; Armada has since removed it too.
 
 ## How it is built
 

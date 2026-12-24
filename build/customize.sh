@@ -44,6 +44,12 @@ for profile in eco balanced; do
     sed -i "${range}s/^cpu_governor=conservative\$/cpu_governor=schedutil/" "$profiles"
 done
 
+# --- Battery estimates for Steam ---
+# Ours is a rewrite, so a new version of Armada's has to be looked at first.
+estimates=/usr/libexec/armada/armada-steam-charging-eta
+sha256sum -c --quiet <<<"1ae1368aa4d4be418a44cefe6ee1f6275bbb61471331c5d8894197150f0f6f7b  $estimates" ||
+    die "$estimates changed: compare it with ours, then update this checksum"
+
 # --- Our files ---
 [[ -f /usr/lib/systemd/system/inputplumber.service ]] || die "inputplumber.service is gone"
 [[ -d /usr/lib/systemd/system-sleep ]] || die "system-sleep hooks are gone"
@@ -56,5 +62,14 @@ mkdir -p /usr/lib/systemd/system/multi-user.target.wants
 ln -sf ../thor-schedutil.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
 systemd-analyze verify /usr/lib/systemd/system/thor-schedutil.service
+
+# --- Background programs ---
+# tuned sets its own CPU governor over the chosen power profile. Armada dropped
+# it after 20261109, so it may be missing.
+for unit in tuned.service tuned-ppd.service; do
+    [[ ! -f /usr/lib/systemd/system/$unit ]] || ln -sf /dev/null "/usr/lib/systemd/system/$unit"
+done
+# The rest stay off unless thor-background turns them on.
+"$repo/build/background-conditions.sh" "$repo/rootfs/usr/share/thor/background.conf" /usr/lib/systemd
 
 bootc container lint
