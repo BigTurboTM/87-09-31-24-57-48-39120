@@ -30,6 +30,9 @@ initramfs=/usr/lib/modules/$kver/initramfs.img
 contents=$(lsinitrd "$initramfs") || die "cannot read $initramfs"
 ! grep -q 'rsinput\.ko' <<<"$contents" || die "rsinput is in the initramfs"
 
+# --- Power converters may idle ---
+"$repo/build/free-converters.py" "/usr/lib/modules/$kver/dtb/qcom/qcs8550-ayn-thor.dtb"
+
 # --- Calibration sees the unshaped sticks ---
 intercept=/usr/libexec/armada/inputplumber-intercept
 grep -q 'InterceptMode' "$intercept" || die "$intercept changed"

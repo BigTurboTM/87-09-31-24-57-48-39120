@@ -2,6 +2,7 @@
 
 import json
 import os
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -14,6 +15,7 @@ HOOK = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-bluetooth"
 INTERCEPT = REPO / "rootfs/usr/libexec/armada/inputplumber-intercept"
 SCHEDUTIL = REPO / "rootfs/usr/libexec/thor/use-schedutil"
 LAYER = REPO / "build/make-layer.py"
+CONVERTERS = REPO / "build/free-converters.py"
 AXES = ("leftx", "lefty", "rightx", "righty")
 
 
@@ -184,6 +186,70 @@ class LayerTest(Case):
         self.put("c/etc/passwd", "x")
         self.assertNotEqual(self.pack(added=[], changed=[], deleted=["/usr/bin/bash"]).returncode, 0)
         self.assertNotEqual(self.pack(added=[], changed=["/etc/passwd"], deleted=[]).returncode, 0)
+
+
+class ConvertersTest(Case):
+    """A small device tree with the parts of the Thor's that the script reads."""
+
+    FORCED = {"b": ("bob1", "bob2"), "e": ("smps4", "smps5"), "f": ("smps4",),
+              "g": ("smps1", "smps2", "smps3", "smps4", "smps5", "smps6")}
+
+    def tree(self, forced=FORCED, mode=3):
+        strings = b"qcom,pmic-id\0regulator-name\0regulator-initial-mode\0"
+
+        def name(text):
+            return text.encode() + b"\0" + b"\0" * (-(len(text) + 1) % 4)
+
+        def prop(key, value):
+            return struct.pack(">3I", 3, len(value), strings.index(key.encode() + b"\0")) + \
+                value + b"\0" * (-len(value) % 4)
+
+        begin, end = struct.pack(">I", 1), struct.pack(">I", 2)
+        body = begin + name("")
+        for number, (pmic, rails) in enumerate(forced.items()):
+            body += begin + name(f"regulators-{number}") + prop("qcom,pmic-id", pmic.encode() + b"\0")
+            for rail in rails:
+                body += begin + name(rail) + prop("regulator-name", b"rail\0") + \
+                    prop("regulator-initial-mode", struct.pack(">I", mode)) + end
+            # A linear regulator, which has a mode of its own to keep.
+            body += begin + name("ldo1") + prop("regulator-initial-mode", struct.pack(">I", 3)) + end + end
+        body += end + struct.pack(">I", 9)
+        header = struct.pack(">10I", 0xD00DFEED, 56 + len(body) + len(strings), 56, 56 + len(body),
+                             40, 17, 16, 0, len(strings), len(body))
+        path = self.root / "thor.dtb"
+        path.write_bytes(header + b"\0" * 16 + body + strings)
+        return path
+
+    def count(self, path):
+        return path.read_bytes().count(struct.pack(">3I", 3, 4, 28))
+
+    def test_frees_the_converters_android_leaves_alone(self):
+        path = self.tree()
+        size = path.stat().st_size
+        self.assertEqual(self.count(path), 15)
+        result = self.run_tool(CONVERTERS, path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split(), ["b/bob2", "e/smps4", "e/smps5", "f/smps4", "g/smps1",
+                                                 "g/smps2", "g/smps3", "g/smps4", "g/smps5", "g/smps6"])
+        # bob1 and the four linear regulators keep theirs.
+        self.assertEqual(self.count(path), 5)
+        self.assertEqual(path.stat().st_size, size)
+
+    def refuses(self, path, message):
+        before = path.read_bytes()
+        result = self.run_tool(CONVERTERS, path)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(message, result.stderr)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_refuses_a_tree_where_a_converter_is_missing(self):
+        self.refuses(self.tree({**self.FORCED, "f": ()}), "f/smps4")
+
+    def test_refuses_a_tree_with_another_mode(self):
+        self.refuses(self.tree(mode=2), "b/bob2")
+
+    def test_refuses_something_that_is_not_a_device_tree(self):
+        self.refuses(self.put("thor.dtb", "x" * 100), "not a device tree")
 
 
 if __name__ == "__main__":
