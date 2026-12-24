@@ -122,14 +122,16 @@ build_pond() {
 fetch_font() {
     local base=https://raw.githubusercontent.com/google/fonts/$FONTS_COMMIT/ofl/onest
 
-    mkdir -p "$out/usr/share/fonts/onest"
+    mkdir -p "$out"/usr/share/{fonts,licenses}/onest
     curl -fsSL --retry 3 -o "$out/usr/share/fonts/onest/Onest.ttf" "$base/Onest%5Bwght%5D.ttf"
     echo "$ONEST_SHA256  $out/usr/share/fonts/onest/Onest.ttf" | sha256sum -c -
-    curl -fsSL --retry 3 --create-dirs -o "$out/usr/share/licenses/onest/OFL.txt" "$base/OFL.txt"
+    curl -fsSL --retry 3 -o "$out/usr/share/licenses/onest/OFL.txt" "$base/OFL.txt"
 }
 
 fetch_font
 build_wheekboard
 build_pond
 build_niri
+# Everything here is for everyone to read, whatever made it.
+chmod -R a+rX "$out"
 du -sh "$out"

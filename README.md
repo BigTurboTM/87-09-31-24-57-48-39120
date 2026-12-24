@@ -45,6 +45,7 @@ Apps open on the top screen, side by side in a row. The bottom screen has your a
 - **Game Mode** on the bottom screen leaves the desktop. It closes your apps, so it asks for a second tap.
 
 Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a change there stops the desktop from starting, the next start sets the settings aside as `~/.config/niri.broken-<date>` and begins with fresh ones.
+
 ## Background programs
 
 ```
