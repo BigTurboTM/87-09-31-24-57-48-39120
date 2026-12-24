@@ -34,7 +34,7 @@ pipes=$(mktemp -d)
 chmod 0755 "$pipes"
 "$here/touch.py" "$pipes/touch" >"$results/touch.log" 2>&1 &
 touch=$!
-trap 'kill "$touch"; podman rm -f thor-test >/dev/null 2>&1 || true' EXIT
+trap 'kill "$touch"; chmod -R a+rX "$results"; podman rm -f thor-test >/dev/null 2>&1 || true' EXIT
 for _ in {1..50}; do [[ -p $pipes/touch ]] && break; sleep 0.1; done
 udevadm settle
 
