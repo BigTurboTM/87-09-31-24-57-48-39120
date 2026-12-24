@@ -41,6 +41,5 @@ run() { runuser -u armada -- env HOME=/var/home/armada XDG_RUNTIME_DIR=/run/user
 
 status=0
 run /test/desktop.py || status=$?
-run journalctl --user -b --no-pager >/results/journal.log 2>&1 || true
-journalctl -b --no-pager >>/results/journal.log 2>&1 || true
+run journalctl --user -b --no-pager -t pond-shell 2>/dev/null | grep -E 'wl_touch|wl_pointer|wl_seat|INFO|WARN|ERROR' | cut -c1-260 | head -3000 >/results/journal.log || true
 exit "$status"

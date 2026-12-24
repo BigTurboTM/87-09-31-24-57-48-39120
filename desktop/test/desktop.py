@@ -78,7 +78,7 @@ def prepare():
 
 def start():
     env = os.environ | {
-        "ARMADA_DEVICE_ENV": "/test/device-env", "SHELL": "/bin/bash",
+        "ARMADA_DEVICE_ENV": "/test/device-env", "SHELL": "/bin/bash", "WAYLAND_DEBUG": "client",
         "LIBSEAT_BACKEND": "seatd", "NIRI_ALLOW_SOFTWARE_EGL": "1", "LIBGL_ALWAYS_SOFTWARE": "1",
     }
     log = open(RESULTS / "session.log", "w", encoding="utf-8")
@@ -103,6 +103,22 @@ def main():
     time.sleep(4)
     picture("1-start")
 
+    # DEBUG: which first tap is lost?
+    print("cursor", niri("focused-output")["name"], time.strftime("%T"), flush=True)
+    touch("bottom", 0.11, 0.87)
+    print("after 1st", niri("overview-state"), time.strftime("%T"), flush=True)
+    time.sleep(2)
+    print("after 1st+2s", niri("overview-state"), time.strftime("%T"), flush=True)
+    touch("bottom", 0.11, 0.87)
+    print("after 2nd", niri("overview-state"), time.strftime("%T"), flush=True)
+    time.sleep(2)
+    subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
+    time.sleep(1)
+    touch("bottom", 0.11, 0.87)
+    time.sleep(2)
+    print("after 3rd", niri("overview-state"), time.strftime("%T"), flush=True)
+    subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
+    time.sleep(2)
     # The deck's first button.
     touch("bottom", 0.11, 0.87)
     wait("the Overview button opens the overview", lambda: niri("overview-state")["is_open"], 5)
