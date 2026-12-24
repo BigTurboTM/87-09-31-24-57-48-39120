@@ -1,0 +1,142 @@
+#!/usr/bin/python3 -I
+"""Set the response curve of the Thor's sticks."""
+
+import argparse
+import os
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(os.environ.get("THOR_ROOT", "/"))
+CONFIG = ROOT / "etc/thor/sticks.conf"
+PARAMS = ROOT / "sys/module/rsinput/parameters"
+COMPATIBLE = ROOT / "proc/device-tree/compatible"
+PRESETS = {"linear": 0, "precise": 60}
+DEFAULT = PRESETS["precise"]
+STICKS = ("left", "right")
+AXES = ("leftx", "lefty", "rightx", "righty")
+# Armada assumes the sticks reach 1408 until they are calibrated. The Thor's
+# reach about 1100, so a full push would read as only 78 percent.
+ARMADA_RANGE = 1408
+THOR_RANGE = 1100
+
+
+def strength(text):
+    value = PRESETS.get(text.lower())
+    if value is None:
+        try:
+            value = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(
+                "use linear, precise, or a strength from 0 to 100") from None
+    if not 0 <= value <= 100:
+        raise argparse.ArgumentTypeError("strength must be from 0 to 100")
+    return value
+
+
+def describe(value):
+    for name, preset in PRESETS.items():
+        if preset == value:
+            return f"{name} ({value})"
+    return f"custom ({value})"
+
+
+def load():
+    """Saved strengths. A damaged file or line falls back to the default."""
+    values = dict.fromkeys(STICKS, DEFAULT)
+    try:
+        lines = CONFIG.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return values
+    for line in lines:
+        stick, _, text = line.partition("=")
+        if stick.strip() in values:
+            try:
+                values[stick.strip()] = strength(text.strip())
+            except argparse.ArgumentTypeError as exc:
+                print(f"thor-sticks: ignoring '{line}': {exc}", file=sys.stderr)
+    return values
+
+
+def save(values):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    temporary = CONFIG.with_suffix(".tmp")
+    temporary.write_text("".join(f"{s}={values[s]}\n" for s in STICKS), encoding="utf-8")
+    temporary.replace(CONFIG)
+
+
+def write(name, value):
+    (PARAMS / name).write_text(str(value), encoding="utf-8")
+
+
+def read(name):
+    return int((PARAMS / name).read_text(encoding="utf-8"))
+
+
+def fix_range():
+    """Use the Thor's real stick travel unless the sticks were calibrated."""
+    try:
+        if b"ayn,thor" not in COMPATIBLE.read_bytes().split(b"\0"):
+            return
+    except OSError:
+        return
+    for axis in AXES:
+        if (read(f"axis_{axis}_min"), read(f"axis_{axis}_max")) != (-ARMADA_RANGE, ARMADA_RANGE):
+            return
+    for axis in AXES:
+        write(f"axis_{axis}_min", -THOR_RANGE)
+        write(f"axis_{axis}_max", THOR_RANGE)
+    write("update_params", 1)
+    # The driver takes the range over with its next report. InputPlumber reads
+    # it only once, right after this, so give that report a moment to arrive.
+    for _ in range(25):
+        if read("update_params") == 0:
+            break
+        time.sleep(0.02)
+
+
+def apply(values, boot=False):
+    if not (PARAMS / "curve_left").exists():
+        print("thor-sticks: the stick driver with curve support is not loaded", file=sys.stderr)
+        return 1
+    for stick in STICKS:
+        write(f"curve_{stick}", values[stick])
+    if boot:
+        write("curve_bypass", 0)
+        fix_range()
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="thor-sticks", description="Set how the sticks respond.",
+        epilog="linear: output follows the stick. precise: finer control near the "
+               "centre, full speed at the edge. Changes apply at once and are kept.")
+    parser.add_argument("curve", nargs="?", help="linear, precise, or a strength from 0 to 100")
+    parser.add_argument("stick", nargs="?", choices=(*STICKS, "both"), default="both")
+    args = parser.parse_args()
+
+    values = load()
+    if args.curve == "boot":
+        return apply(values, boot=True)
+    if args.curve is None:
+        for stick in STICKS:
+            print(f"{stick}: {describe(values[stick])}")
+        return 0
+    try:
+        value = strength(args.curve)
+    except argparse.ArgumentTypeError as exc:
+        parser.error(str(exc))
+    if os.geteuid() != 0 and "THOR_ROOT" not in os.environ:
+        os.execv("/usr/bin/sudo", ["/usr/bin/sudo", "/usr/bin/thor-sticks", *sys.argv[1:]])
+    for stick in STICKS:
+        if args.stick in (stick, "both"):
+            values[stick] = value
+    save(values)
+    for stick in STICKS:
+        print(f"{stick}: {describe(values[stick])}")
+    return apply(values)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,33 @@
+#!/bin/bash
+# Turn Bluetooth off while asleep, and back on only if this script turned it off.
+set -uo pipefail
+
+run_dir=${THOR_RUN_DIR:-/run/thor}
+marker=$run_dir/bluetooth-blocked-for-sleep
+
+bluetooth_on() {
+    local radio type soft
+    for radio in "${THOR_RFKILL_DIR:-/sys/class/rfkill}"/rfkill*; do
+        { read -r type <"$radio/type" && read -r soft <"$radio/soft"; } || continue
+        [[ "$type" == bluetooth && "$soft" == 0 ]] && return 0
+    done 2>/dev/null
+    return 1
+}
+
+[[ "${2:-}" == suspend ]] || exit 0
+command -v rfkill >/dev/null 2>&1 || exit 0
+
+case "${1:-}" in
+    pre)
+        rm -f -- "$marker"
+        # Leave it alone when there is no adapter or it is already off.
+        bluetooth_on || exit 0
+        mkdir -p "$run_dir" && : >"$marker" || exit 0
+        timeout 5 rfkill block bluetooth || rm -f -- "$marker"
+        ;;
+    post)
+        [[ -e "$marker" ]] || exit 0
+        timeout 5 rfkill unblock bluetooth && rm -f -- "$marker"
+        ;;
+esac
+exit 0

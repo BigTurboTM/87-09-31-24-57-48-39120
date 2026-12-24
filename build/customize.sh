@@ -1,0 +1,60 @@
+#!/bin/bash
+# Turn a running Armada container into our image. Runs inside the container.
+# Usage: customize.sh <repo> <dir holding the built rsinput.ko>
+#
+# Every edit to one of Armada's files checks what it replaces, so an Armada
+# release that changes it stops the build instead of shipping half a change.
+set -euo pipefail
+
+repo=$1
+module=$2/rsinput.ko
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+# --- Stick driver ---
+kernels=(/usr/lib/modules/*/)
+[[ ${#kernels[@]} -eq 1 ]] || die "expected one kernel, found: ${kernels[*]}"
+kver=$(basename "${kernels[0]}")
+mapfile -t shipped < <(find "/usr/lib/modules/$kver" -name 'rsinput.ko*')
+[[ ${#shipped[@]} -eq 1 ]] || die "expected one rsinput module, found: ${shipped[*]:-none}"
+case ${shipped[0]} in
+    *.ko) install -m 0644 "$module" "${shipped[0]}" ;;
+    *.ko.zst) zstd -qf19 "$module" -o "${shipped[0]}" ;;
+    *.ko.xz) xz --check=crc32 --lzma2=dict=2MiB -c "$module" >"${shipped[0]}" ;;
+    *) die "unknown module compression: ${shipped[0]}" ;;
+esac
+depmod -a "$kver"
+modinfo -k "$kver" -F parm rsinput | grep -q '^curve_left:' || die "the installed driver has no curve"
+# An older copy in the initramfs would be loaded first and win.
+initramfs=/usr/lib/modules/$kver/initramfs.img
+contents=$(lsinitrd "$initramfs") || die "cannot read $initramfs"
+! grep -q 'rsinput\.ko' <<<"$contents" || die "rsinput is in the initramfs"
+
+# --- Calibration sees the unshaped sticks ---
+intercept=/usr/libexec/armada/inputplumber-intercept
+grep -q 'InterceptMode' "$intercept" || die "$intercept changed"
+mv "$intercept" "$intercept.armada"
+
+# --- Eco and Balanced use schedutil ---
+profiles=/usr/share/armada/power-profiles.conf
+for profile in eco balanced; do
+    range="/^\[profile\.$profile\]\$/,/^\$/"
+    [[ $(sed -n "${range}p" "$profiles" | grep -c '^cpu_governor=conservative$') -eq 1 ]] ||
+        die "profile.$profile no longer uses the conservative governor"
+    sed -i "${range}s/^cpu_governor=conservative\$/cpu_governor=schedutil/" "$profiles"
+done
+
+# --- Our files ---
+[[ -f /usr/lib/systemd/system/inputplumber.service ]] || die "inputplumber.service is gone"
+[[ -d /usr/lib/systemd/system-sleep ]] || die "system-sleep hooks are gone"
+while IFS= read -r file; do
+    mode=0644
+    [[ -x $repo/rootfs/$file ]] && mode=0755
+    install -D -m "$mode" "$repo/rootfs/$file" "/$file"
+done < <(cd "$repo/rootfs" && find . -type f -printf '%P\n')
+mkdir -p /usr/lib/systemd/system/multi-user.target.wants
+ln -sf ../thor-schedutil.service /usr/lib/systemd/system/multi-user.target.wants/
+[[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
+systemd-analyze verify /usr/lib/systemd/system/thor-schedutil.service
+
+bootc container lint

@@ -1,0 +1,174 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+  # Pick up new Armada releases.
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+
+env:
+  ARMADA: ghcr.io/armada-os/armada
+  CHANNEL: stable
+  CRANE_VERSION: 
+  CRANE_SHA256: 898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test
+        run: |
+          set -euo pipefail
+          cc -Wall -Wextra -Werror -Wno-format-extra-args -fsanitize=undefined -o "$RUNNER_TEMP/test_curve" tests/test_curve.c
+          "$RUNNER_TEMP/test_curve"
+          python3 -m unittest discover tests
+
+      - name: Install tools
+        run: |
+          set -euo pipefail
+          need=()
+          for t in podman jq; do command -v "$t" >/dev/null || need+=("$t"); done
+          if ((${#need[@]})); then sudo apt-get update -q && sudo apt-get install -yq "${need[@]}"; fi
+          curl -fsSL -o "$RUNNER_TEMP/crane.tgz" "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_arm64.tar.gz"
+          echo "${CRANE_SHA256}  $RUNNER_TEMP/crane.tgz" | sha256sum -c
+          sudo tar -xzf "$RUNNER_TEMP/crane.tgz" -C /usr/local/bin crane
+
+      - name: Look for a new Armada release
+        id: base
+        run: |
+          set -euo pipefail
+          digest=$(crane digest --platform linux/arm64 "$ARMADA:$CHANNEL")
+          built=$(sed -n 's/^digest=//p' armada.lock 2>/dev/null || true)
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$digest" == "$built" ]]; then
+              echo "Armada $CHANNEL is unchanged."
+              echo "build=false" >>"$GITHUB_OUTPUT"
+              exit 0
+          fi
+          crane config "$ARMADA@$digest" >"$RUNNER_TEMP/base-config.json"
+          label() { jq -er --arg l "org.opencontainers.image.$1" '.config.Labels[$l]' "$RUNNER_TEMP/base-config.json"; }
+          revision=$(label revision)
+          version=$(label version)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ && "$version" =~ ^[A-Za-z0-9._-]+$ ]]
+          {
+              echo "build=true"
+              echo "digest=$digest"
+              echo "revision=$revision"
+              echo "armada_version=$version"
+              echo "version=$version-thor.$GITHUB_RUN_NUMBER"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Fetch Armada's source for that release
+        if: steps.base.outputs.build == 'true'
+        env:
+          REVISION: ${{ steps.base.outputs.revision }}
+        run: |
+          set -euo pipefail
+          git init -q "$RUNNER_TEMP/armada"
+          git -C "$RUNNER_TEMP/armada" fetch -q --depth 1 https://github.com/armada-os/armada "$REVISION"
+          git -C "$RUNNER_TEMP/armada" checkout -q FETCH_HEAD
+
+      - name: Build the stick driver and fetch Armada's image
+        if: steps.base.outputs.build == 'true'
+        env:
+          DIGEST: ${{ steps.base.outputs.digest }}
+        run: |
+          set -euo pipefail
+          df -h / | tail -1
+          sudo podman pull -q "$ARMADA@$DIGEST" >"$RUNNER_TEMP/pull.log" 2>&1 &
+          pull=$!
+          # The compiler has to be the one Armada built its kernel with.
+          builder=$(. "$RUNNER_TEMP/armada/packages/toolchain.env"; echo "$BUILDER_IMAGE")
+          mkdir -p "$RUNNER_TEMP/module"
+          sudo podman run --rm \
+              -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/armada:/armada" -v "$RUNNER_TEMP/module:/out" \
+              "$builder" bash -c '
+                  set -euo pipefail
+                  dnf -yq install gcc binutils make bc bison flex openssl-devel \
+                      elfutils-libelf-devel dwarves zstd xz cpio patch curl perl-interpreter \
+                      python3 findutils diffutils gawk grep sed coreutils hostname gzip tar kmod >/dev/null
+                  /repo/driver/build.sh /armada /out'
+          wait "$pull" || { cat "$RUNNER_TEMP/pull.log"; exit 1; }
+          df -h / | tail -1
+
+      - name: Apply our changes to Armada
+        if: steps.base.outputs.build == 'true'
+        env:
+          DIGEST: ${{ steps.base.outputs.digest }}
+        run: |
+          set -euo pipefail
+          sudo podman run -d --name thor --entrypoint sleep \
+              -v "$PWD:/run/repo:ro" -v "$RUNNER_TEMP/module:/run/module:ro" \
+              "$ARMADA@$DIGEST" infinity
+          # Compare with Armada's own module before it is replaced.
+          shipped=$(sudo podman exec thor bash -c 'find /usr/lib/modules -name "rsinput.ko*"')
+          sudo podman cp "thor:$shipped" "$RUNNER_TEMP/shipped-${shipped##*/}"
+          case $shipped in
+              *.zst) sudo zstd -dq "$RUNNER_TEMP/shipped-rsinput.ko.zst" -o "$RUNNER_TEMP/shipped-rsinput.ko" ;;
+              *.xz) sudo xz -d "$RUNNER_TEMP/shipped-rsinput.ko.xz" ;;
+          esac
+          driver/verify-module.sh "$RUNNER_TEMP/shipped-rsinput.ko" "$RUNNER_TEMP/module/rsinput.ko"
+          sudo podman exec thor /run/repo/build/customize.sh /run/repo /run/module
+          sudo podman exec thor thor-sticks
+          root=$(sudo podman mount thor)
+          sudo podman diff --format json thor >"$RUNNER_TEMP/diff.json"
+          sudo build/make-layer.py "$root" "$RUNNER_TEMP/diff.json" "$RUNNER_TEMP/layer.tar.gz"
+          ls -l "$RUNNER_TEMP/layer.tar.gz"
+
+      - name: Publish
+        id: publish
+        if: steps.base.outputs.build == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.base.outputs.digest }}
+          VERSION: ${{ steps.base.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # armada-rebase only looks for images called "armada".
+          image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/armada
+          crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          crane append --platform linux/arm64 -b "$ARMADA@$DIGEST" -f "$RUNNER_TEMP/layer.tar.gz" -t "$image:$VERSION"
+          crane mutate "$image:$VERSION" -t "$image:$VERSION" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.vendor=$GITHUB_REPOSITORY_OWNER"
+          # Armada's layers must come first and be unchanged, plus one of ours.
+          crane manifest "$ARMADA@$DIGEST" | jq -r '.layers[].digest' >"$RUNNER_TEMP/base-layers"
+          crane manifest "$image:$VERSION" | jq -r '.layers[].digest' >"$RUNNER_TEMP/our-layers"
+          diff <(cat "$RUNNER_TEMP/base-layers") <(head -n -1 "$RUNNER_TEMP/our-layers")
+          crane tag "$image:$VERSION" "$CHANNEL"
+          crane digest "$image:$CHANNEL"
+
+      - name: Record the Armada release we built on
+        if: steps.publish.outcome == 'success'
+        env:
+          DIGEST: ${{ steps.base.outputs.digest }}
+          REVISION: ${{ steps.base.outputs.revision }}
+          ARMADA_VERSION: ${{ steps.base.outputs.armada_version }}
+        run: |
+          set -euo pipefail
+          printf 'version=%s\ndigest=%s\nrevision=%s\n' "$ARMADA_VERSION" "$DIGEST" "$REVISION" >armada.lock
+          git add armada.lock
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Build on Armada $ARMADA_VERSION"
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main

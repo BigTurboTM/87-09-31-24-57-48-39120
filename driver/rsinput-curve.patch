@@ -1,0 +1,70 @@
+From: thor-os
+Subject: [PATCH] input: rsinput: radial stick curve and faster MCU reports
+
+Shape both sticks with rsinput-curve.h, let userspace pick the strength, and
+ask the MCU for finer (4 counts) and more frequent (no pause) reports. Those
+two values are the ones AYNThorOS measured on the Thor at about 220 Hz.
+
+One line of context on purpose, so it survives nearby changes in Armada.
+---
+diff --git a/drivers/input/joystick/rsinput.c b/drivers/input/joystick/rsinput.c
+--- a/drivers/input/joystick/rsinput.c
++++ b/drivers/input/joystick/rsinput.c
+@@ -23,2 +23,4 @@
+ 
++#include "rsinput-curve.h"
++
+ static int update_params=0;
+@@ -28,2 +30,22 @@ module_param(rumble_enable, bool, 0660);
+ 
++/* Response curve strength per stick, 0 (linear) to 100. Read on every report. */
++static int curve_left = 60;
++static int curve_right = 60;
++/* Calibration needs the unshaped position. */
++static bool curve_bypass;
++
++module_param(curve_left, int, 0660);
++module_param(curve_right, int, 0660);
++module_param(curve_bypass, bool, 0660);
++
++/*
++ * Counts an axis must move before the MCU reports it (0 would freeze it) and
++ * the pause in ms after each report. Applied whenever the MCU powers on.
++ */
++static int mcu_debounce = 4;
++static int mcu_frame_delay;
++
++module_param(mcu_debounce, int, 0660);
++module_param(mcu_frame_delay, int, 0660);
++
+ /* MCU release reference; independent of the calibrated evdev maximum. */
+@@ -238,4 +260,4 @@ static int rsinput_init_commands(struct rsinput_driver *drv) {
+         0x01,
+-        0x00, 0x00, 0x00, 0x06,
+-        0x00, 0x00, 0x00, 0x02
++        0x00, 0x00, 0x00, clamp(mcu_debounce, 1, 100),
++        0x00, 0x00, 0x00, clamp(mcu_frame_delay, 0, 100)
+     };
+@@ -333,2 +355,22 @@ static void handle_cmd_status(struct rsinput_driver *drv, const uint8_t *data, s
+     ry = ( abs(ry) < axis_righty_deadzone ) ? 0 : INT_SIGN(ry) * ( abs(ry) - axis_righty_antideadzone );
++    if (!curve_bypass) {
++        int cx = x, cy = y, crx = rx, cry = ry;
++
++        rsinput_curve_apply(&cx, &cy,
++            axis_leftx_min + axis_leftx_antideadzone,
++            axis_leftx_max - axis_leftx_antideadzone,
++            axis_lefty_min + axis_lefty_antideadzone,
++            axis_lefty_max - axis_lefty_antideadzone,
++            curve_left);
++        rsinput_curve_apply(&crx, &cry,
++            axis_rightx_min + axis_rightx_antideadzone,
++            axis_rightx_max - axis_rightx_antideadzone,
++            axis_righty_min + axis_righty_antideadzone,
++            axis_righty_max - axis_righty_antideadzone,
++            curve_right);
++        x = cx;
++        y = cy;
++        rx = crx;
++        ry = cry;
++    }
+ 

@@ -1,0 +1,190 @@
+"""Tests for the scripts that run on the Thor: python3 -m unittest discover tests"""
+
+import json
+import os
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+STICKS = REPO / "rootfs/usr/bin/thor-sticks"
+HOOK = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-bluetooth"
+INTERCEPT = REPO / "rootfs/usr/libexec/armada/inputplumber-intercept"
+SCHEDUTIL = REPO / "rootfs/usr/libexec/thor/use-schedutil"
+LAYER = REPO / "build/make-layer.py"
+AXES = ("leftx", "lefty", "rightx", "righty")
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def put(self, path, text, mode=0o644):
+        path = self.root / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        path.chmod(mode)
+        return path
+
+    def run_tool(self, *command, **env):
+        return subprocess.run([str(c) for c in command], capture_output=True, text=True,
+                              env={**os.environ, "THOR_ROOT": str(self.root), **env})
+
+
+class SticksTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.params = self.root / "sys/module/rsinput/parameters"
+        for name, value in {"curve_left": 60, "curve_right": 60, "curve_bypass": 1,
+                            "update_params": 0}.items():
+            self.put(f"sys/module/rsinput/parameters/{name}", str(value))
+        self.set_range(1408)
+        self.put("proc/device-tree/compatible", "ayn,thor\0qcom,qcs8550\0")
+
+    def set_range(self, value):
+        for axis in AXES:
+            self.put(f"sys/module/rsinput/parameters/axis_{axis}_min", str(-value))
+            self.put(f"sys/module/rsinput/parameters/axis_{axis}_max", str(value))
+
+    def param(self, name):
+        return int((self.params / name).read_text())
+
+    def test_sets_and_remembers_a_preset(self):
+        result = self.run_tool(STICKS, "linear")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.param("curve_left"), self.param("curve_right")), (0, 0))
+        self.assertIn("left: linear (0)", self.run_tool(STICKS).stdout)
+
+    def test_sets_one_stick(self):
+        self.run_tool(STICKS, "35", "right")
+        self.assertEqual((self.param("curve_left"), self.param("curve_right")), (60, 35))
+
+    def test_rejects_bad_strengths(self):
+        for bad in ("101", "-1", "fast", "5.5"):
+            self.assertNotEqual(self.run_tool(STICKS, "--", bad).returncode, 0, bad)
+        self.assertEqual(self.param("curve_left"), 60)
+
+    def test_boot_applies_saved_curve_and_real_range(self):
+        self.run_tool(STICKS, "20", "left")
+        self.put("sys/module/rsinput/parameters/curve_left", "60")
+        result = self.run_tool(STICKS, "boot")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.param("curve_left"), 20)
+        self.assertEqual(self.param("curve_bypass"), 0)
+        self.assertEqual((self.param("axis_leftx_min"), self.param("axis_righty_max")), (-1100, 1100))
+        self.assertEqual(self.param("update_params"), 1)
+
+    def test_boot_keeps_a_calibration(self):
+        self.put("sys/module/rsinput/parameters/axis_leftx_max", "1050")
+        self.run_tool(STICKS, "boot")
+        self.assertEqual((self.param("axis_leftx_max"), self.param("axis_lefty_max")), (1050, 1408))
+
+    def test_boot_leaves_other_devices_alone(self):
+        self.put("proc/device-tree/compatible", "ayn,odin2\0qcom,qcs8550\0")
+        self.run_tool(STICKS, "boot")
+        self.assertEqual(self.param("axis_leftx_max"), 1408)
+
+    def test_damaged_config_falls_back(self):
+        self.put("etc/thor/sticks.conf", "left=banana\nnonsense\nright=10\n")
+        self.assertEqual(self.run_tool(STICKS, "boot").returncode, 0)
+        self.assertEqual((self.param("curve_left"), self.param("curve_right")), (60, 10))
+        (self.root / "etc/thor/sticks.conf").write_bytes(b"\xff\xfe\x00")
+        self.assertEqual(self.run_tool(STICKS, "boot").returncode, 0)
+        self.assertEqual(self.param("curve_right"), 60)
+
+
+class InterceptTest(Case):
+    def test_pauses_the_curve_only_while_calibrating(self):
+        script = self.put("inputplumber-intercept", INTERCEPT.read_text(), 0o755)
+        self.put("inputplumber-intercept.armada", '#!/bin/sh\necho "armada $*"; exit 3\n', 0o755)
+        bypass = self.put("bypass", "0")
+        for mode, expected in (("overlay", "1"), ("status", "1"), ("reset", "0")):
+            result = self.run_tool(script, mode, THOR_CURVE_BYPASS=str(bypass))
+            self.assertEqual((result.stdout.strip(), result.returncode), (f"armada {mode}", 3))
+            self.assertEqual(bypass.read_text().strip(), expected)
+
+
+class BluetoothTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.log = self.root / "log"
+        self.put("bin/rfkill", f'#!/bin/sh\necho "$*" >>"{self.log}"\nexit "${{RFKILL_EXIT:-0}}"\n', 0o755)
+        self.radio("wlan", "0", "rfkill0")
+
+    def radio(self, kind, soft, name="rfkill1"):
+        self.put(f"rfkill/{name}/type", kind + "\n")
+        self.put(f"rfkill/{name}/soft", soft + "\n")
+
+    def hook(self, *args, **env):
+        result = self.run_tool(HOOK, *args, THOR_RUN_DIR=str(self.root / "run"),
+                               THOR_RFKILL_DIR=str(self.root / "rfkill"),
+                               PATH=f"{self.root / 'bin'}:{os.environ['PATH']}", **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.log.read_text().splitlines() if self.log.exists() else []
+        self.log.unlink(missing_ok=True)
+        return calls
+
+    def test_turns_off_and_back_on(self):
+        self.radio("bluetooth", "0")
+        self.assertEqual(self.hook("pre", "suspend"), ["block bluetooth"])
+        self.assertEqual(self.hook("post", "suspend"), ["unblock bluetooth"])
+        self.assertEqual(self.hook("post", "suspend"), [])
+
+    def test_stays_off_when_the_user_turned_it_off(self):
+        self.radio("bluetooth", "1")
+        self.assertEqual(self.hook("pre", "suspend") + self.hook("post", "suspend"), [])
+
+    def test_no_adapter_or_other_sleep(self):
+        self.assertEqual(self.hook("pre", "suspend"), [])
+        self.radio("bluetooth", "0")
+        self.assertEqual(self.hook("pre", "hibernate"), [])
+
+    def test_failed_block_is_not_undone(self):
+        self.radio("bluetooth", "0")
+        self.hook("pre", "suspend", RFKILL_EXIT="1")
+        self.assertEqual(self.hook("post", "suspend"), [])
+
+
+class SchedutilTest(Case):
+    def test_converts_saved_profiles_once(self):
+        saved = ("[profile.eco]\ncpu_governor = conservative\nfan_curve = relaxed\n\n"
+                 "[profile.performance]\ncpu_governor = conservative\n")
+        config = self.put("etc/armada/power-profiles.conf", saved)
+        self.assertEqual(self.run_tool(SCHEDUTIL).returncode, 0)
+        self.assertEqual(config.read_text(), saved.replace("conservative", "schedutil", 1))
+        self.assertTrue((self.root / "var/lib/thor/schedutil-applied").exists())
+
+    def test_no_saved_profiles(self):
+        self.assertEqual(self.run_tool(SCHEDUTIL).returncode, 0)
+        self.assertFalse((self.root / "etc/armada/power-profiles.conf").exists())
+
+
+class LayerTest(Case):
+    def pack(self, **diff):
+        self.put("diff.json", json.dumps(diff))
+        return self.run_tool(LAYER, self.root / "c", self.root / "diff.json", self.root / "l.tar.gz")
+
+    def test_packs_only_our_changes(self):
+        self.put("c/usr/bin/tool", "x", 0o755)
+        self.put("c/usr/lib/new/file", "y")
+        self.put("c/run/junk", "z")
+        result = self.pack(added=["/usr/bin/tool", "/usr/lib/new", "/usr/lib/new/file", "/run/junk"],
+                           changed=["/usr", "/usr/bin", "/usr/lib", "/run"], deleted=["/tmp/x"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(self.root / "l.tar.gz") as tar:
+            self.assertEqual(tar.getnames(), ["usr/bin/tool", "usr/lib/new", "usr/lib/new/file"])
+            tool = tar.getmember("usr/bin/tool")
+        self.assertEqual((tool.mode, tool.uid, tool.mtime), (0o755, 0, 0))
+
+    def test_refuses_deletions_and_stray_changes(self):
+        self.put("c/etc/passwd", "x")
+        self.assertNotEqual(self.pack(added=[], changed=[], deleted=["/usr/bin/bash"]).returncode, 0)
+        self.assertNotEqual(self.pack(added=[], changed=["/etc/passwd"], deleted=[]).returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

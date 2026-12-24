@@ -1,0 +1,44 @@
+# Our OS for the AYN Thor
+
+[Armada](https://github.com/armada-os/armada) with a small layer of our own on top. Working name only.
+
+## What it changes
+
+- **Sticks:** a response curve in the controller driver. Small movements are finer, a full push is still full speed. The controller also reports smaller movements, more often.
+- **CPU:** the Eco and Balanced profiles use the `schedutil` governor, which lets the kernel place work on the most efficient cores.
+- **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes.
+
+## Install
+
+You need Armada 20261109 or newer on the Thor. In a terminal:
+
+```
+armada-rebase bigturbotm:stable
+```
+
+Then restart. Games, saves and settings stay. Updates then come from this repository through Armada's normal update screen.
+
+To go back: hold volume down while starting and pick the entry marked Rollback, or run `armada-rebase armada-os:stable` and restart.
+
+## Sticks
+
+```
+thor-sticks                 show the current curve
+thor-sticks precise         finer near the centre (default)
+thor-sticks linear          Armada's normal response
+thor-sticks 80              your own strength, 0 to 100
+thor-sticks 40 right        one stick only
+```
+
+Changes apply immediately and are kept. Calibrating the sticks in Armada Control still works and is worth doing once.
+
+## How it is built
+
+`.github/workflows/build.yml` runs on every change here and checks for a new stable Armada release once a day. It takes Armada's published image, rebuilds only the stick driver from the exact source of that release, and adds one layer with our files. If Armada changes something we depend on, the build stops and the last good version stays published.
+
+- `driver/`: the curve, the driver patch, and the check that the driver fits Armada's kernel
+- `rootfs/`: files added to the system
+- `build/`: how the changes are applied and packed
+- `tests/`: `cc -o /tmp/t tests/test_curve.c && /tmp/t` and `python3 -m unittest discover tests`
+
+The driver patch is GPL-2.0-only, like the driver it changes. Images are not signed yet.

@@ -1,0 +1,48 @@
+#!/usr/bin/python3 -I
+"""Move saved Eco and Balanced profiles to the schedutil governor, once.
+
+Armada Control stores the governor with any other change to a profile, so a
+Thor with an edited profile would otherwise keep Armada's old choice. Running
+only once means a governor picked later is respected.
+"""
+
+import os
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(os.environ.get("THOR_ROOT", "/"))
+CONFIG = ROOT / "etc/armada/power-profiles.conf"
+DONE = ROOT / "var/lib/thor/schedutil-applied"
+
+
+def convert(text):
+    section = ""
+    lines = []
+    for line in text.splitlines(keepends=True):
+        header = re.match(r"\s*\[(.+?)\]", line)
+        if header:
+            section = header.group(1).strip()
+        elif section in ("profile.eco", "profile.balanced"):
+            line = re.sub(r"^(\s*cpu_governor\s*[=:]\s*)conservative(\s*)$", r"\1schedutil\2", line)
+        lines.append(line)
+    return "".join(lines)
+
+
+def main():
+    if CONFIG.exists():
+        old = CONFIG.read_text(encoding="utf-8")
+        new = convert(old)
+        if new != old:
+            stat = CONFIG.stat()
+            temporary = CONFIG.with_suffix(".thor-tmp")
+            temporary.write_text(new, encoding="utf-8")
+            temporary.chmod(stat.st_mode & 0o7777)
+            os.chown(temporary, stat.st_uid, stat.st_gid)
+            temporary.replace(CONFIG)
+    DONE.parent.mkdir(parents=True, exist_ok=True)
+    DONE.touch()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

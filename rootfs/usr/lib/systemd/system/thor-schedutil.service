@@ -1,0 +1,11 @@
+[Unit]
+Description=Move saved power profiles to the schedutil governor
+ConditionPathExists=!/var/lib/thor/schedutil-applied
+Before=armada-powerd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/thor/use-schedutil
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+#!/usr/bin/env sh
+# Armada's calibration screen turns interception on while it is open. It has to
+# see where the sticks really are, so the curve pauses until it closes.
+# The original script is next to this one with an .armada suffix.
+bypass=${THOR_CURVE_BYPASS:-/sys/module/rsinput/parameters/curve_bypass}
+case "${1:-}" in
+  overlay|gamepad) value=1 ;;
+  reset) value=0 ;;
+  *) value= ;;
+esac
+if [ -n "$value" ] && [ -w "$bypass" ]; then
+  echo "$value" >"$bypass" || true
+fi
+exec "$0.armada" "$@"
