@@ -103,7 +103,14 @@ def main():
     time.sleep(4)
     picture("1-start")
 
-    touch("bottom", 0.12, 0.12)
+    # The deck's first button.
+    touch("bottom", 0.11, 0.87)
+    wait("the Overview button opens the overview", lambda: niri("overview-state")["is_open"], 5)
+    touch("bottom", 0.11, 0.87)
+    wait("and closes it", lambda: not niri("overview-state")["is_open"], 5)
+
+    # Dolphin, at the end of the first row.
+    touch("bottom", 0.87, 0.12)
     wait("tapping an app opens it", lambda: len(windows()) == 1, 40)
     wait("it opens on the top screen", lambda: niri("focused-output")["name"] == TOP and windows()[0]["is_focused"])
     picture("2-app")
