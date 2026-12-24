@@ -7,6 +7,7 @@ import pathlib
 import subprocess
 import sys
 import time
+import zipfile
 
 RESULTS = pathlib.Path("/results")
 HOME = pathlib.Path(os.environ["HOME"])
@@ -130,6 +131,18 @@ def privileged_command(action):
     picture("9-update")
 
 
+def open_files():
+    """Apps without an icon still open their files."""
+    (HOME / "note.txt").write_text("hello\n")
+    with zipfile.ZipFile(HOME / "files.zip", "w") as archive:
+        archive.writestr("note.txt", "hello\n")
+    subprocess.run(["grim", "-o", TOP, HOME / "picture.png"], check=True)
+    for name, app in (("files.zip", "org.kde.ark"), ("picture.png", "org.kde.gwenview"), ("note.txt", "org.kde.kwrite")):
+        subprocess.run(["niri", "msg", "action", "spawn", "--", "kde-open", str(HOME / name)],
+                       check=False, stdout=subprocess.DEVNULL)
+        wait(f"{name} opens in {app}", lambda a=app: a in [w["app_id"] for w in windows()], 40)
+
+
 def main():
     prepare()
     session = start()
@@ -168,10 +181,10 @@ def main():
     subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
     time.sleep(1)
 
-    # Dolphin, at the end of the first row.
+    # Dolphin, in the middle of the first row.
     touch("bottom", *apps)
     picture("2-apps")
-    touch("bottom", 0.87, 0.35)
+    touch("bottom", 0.5, 0.35)
     wait("tapping an app opens it", lambda: len(windows()) == 1, 40)
     wait("it opens on the top screen", lambda: niri("focused-output")["name"] == TOP and windows()[0]["is_focused"])
     picture("2-opened")
@@ -217,8 +230,24 @@ def main():
     reported("two fingers scroll", lambda got: "\x1b[<64;" in got or "\x1b[<65;" in got, swipe(0.4, 0.04, 0.4, 0.2, 0.2, 2))
     reported("a tap and a hold drag", lambda got: drag in got and got.endswith("m"),
              lambda: touch("bottom", 0.3, 0.1, pause=0.05), swipe(0.3, 0.1, 0.5, 0.12, 0.4))
-    reported("the mouse stays on the top screen", lambda got: left in got,
-             *[swipe(0.5, 0.03, 0.5, 0.2, 0.08)] * 8, swipe(0.5, 0.15, 0.5, 0.05, 0.1), tap(0.5, 0.1))
+    # Far past the bottom edge. How far a swipe goes depends on how fast the runner
+    # is, so come back up in small steps until the click lands in the terminal.
+    for _ in range(8):
+        touch("bottom", 0.5, 0.03, 0.5, 0.2, 0.08)
+    before, steps = len(log.read_bytes()), 0
+
+    def clicked():
+        nonlocal steps
+        touch("bottom", 0.5, 0.1, pause=1.5)
+        if left in log.read_bytes()[before:].decode():
+            return True
+        if steps < 4:
+            steps += 1
+            touch("bottom", 0.5, 0.15, 0.5, 0.05, 0.1)
+        return False
+
+    wait("the mouse stays on the top screen", clicked)
+    print(f"      steps up from the edge: {steps}", flush=True)
     picture("4-trackpad")
     wait("the window keeps the focus",
          lambda: niri("focused-window")["id"] == focused["id"] and niri("focused-output")["name"] == TOP)
@@ -281,6 +310,7 @@ def main():
     picture("8-system")
     wait("the shell is still running", lambda: "pond-sidebar" in layers(TOP), 1)
 
+    open_files()
     update_window()
 
     # steamos-manager leaves a desktop by stopping this target.

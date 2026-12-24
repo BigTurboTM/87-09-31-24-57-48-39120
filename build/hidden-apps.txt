@@ -1,0 +1,40 @@
+# Armada's apps that get no icon in our app grid and menus, by the name of their
+# file in /usr/share/applications. build/hide-apps.py reads this list.
+# They still open the files they are for, and still work from a terminal.
+
+# Needed once, or a second copy of something that stays
+armada-installer.desktop
+kdesystemsettings.desktop
+org.kde.mobile.plasmasettings.desktop
+org.kde.qmlkonsole.desktop
+
+# Small utilities
+btop.desktop
+htop.desktop
+org.kde.filelight.desktop
+org.kde.kfind.desktop
+org.kde.khelpcenter.desktop
+org.kde.kinfocenter.desktop
+org.kde.kmenuedit.desktop
+org.kde.krfb.desktop
+org.kde.kwalletmanager.desktop
+org.kde.plasma.emojier.desktop
+org.kde.spectacle.desktop
+
+# KDE Connect, which thor-background keeps off
+org.kde.kdeconnect.app.desktop
+org.kde.kdeconnect.nonplasma.desktop
+org.kde.kdeconnect.sms.desktop
+
+# Developers' tools
+org.freedesktop.GnomeAbrt.desktop
+org.kde.kdebugsettings.desktop
+org.kde.kjournaldbrowser.desktop
+
+# Open by themselves: archives, pictures and text files
+org.kde.ark.desktop
+org.kde.gwenview.desktop
+org.kde.kwrite.desktop
+
+# Ours, not Armada's: the on-screen keyboard, which the desktop starts itself
+wheekboard-uinput.desktop
