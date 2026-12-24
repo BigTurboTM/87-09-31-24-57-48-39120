@@ -26,6 +26,10 @@ write_device_config() {
         echo "// Written on every start by ${0##*/}. Changes are lost."
         echo
         echo "input {"
+        # niri would sleep once for every press that queued up while the Thor
+        # slept, and again and again while the button is held. The system's own
+        # login service doesn't.
+        echo "    disable-power-key-handling"
         echo "    touch {"
         echo "        edge-swipe 16"
         if [[ -n "${ARMADA_PRIMARY_TOUCHSCREEN:-}" ]]; then

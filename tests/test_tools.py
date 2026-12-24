@@ -13,6 +13,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 STICKS = REPO / "rootfs/usr/bin/thor-sticks"
 HOOK = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-bluetooth"
+POWER_KEY = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-power-key"
+SUSPEND = REPO / "rootfs/usr/libexec/thor/suspend"
 INTERCEPT = REPO / "rootfs/usr/libexec/armada/inputplumber-intercept"
 SCHEDUTIL = REPO / "rootfs/usr/libexec/thor/use-schedutil"
 LAYER = REPO / "build/make-layer.py"
@@ -350,6 +352,116 @@ class LayerTest(Case):
         self.put("c/etc/passwd", "x")
         self.assertNotEqual(self.pack(added=[], changed=[], deleted=["/usr/bin/bash"]).returncode, 0)
         self.assertNotEqual(self.pack(added=[], changed=["/etc/passwd"], deleted=[]).returncode, 0)
+
+
+class PowerKeyTest(Case):
+    def setUp(self):
+        super().setUp()
+        for number, name in enumerate(("gpio-keys-lid", "pm8941_pwrkey", "pm8941_resin")):
+            self.put(f"input/input{number}/name", name + "\n")
+            self.put(f"input/input{number}/inhibited", "0\n")
+
+    def hook(self, *args):
+        result = self.run_tool(POWER_KEY, *args, THOR_INPUT_DIR=str(self.root / "input"))
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        return [(self.root / f"input/input{n}/inhibited").read_text().strip() for n in range(3)]
+
+    def test_only_the_power_key_is_muted_while_asleep(self):
+        self.assertEqual(self.hook("pre", "suspend"), ["0", "1", "0"])
+        self.assertEqual(self.hook("post", "suspend"), ["0", "0", "0"])
+
+
+class SuspendTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.put("wakeup_count", "7\n")
+        self.put("state", "closed")
+        self.put("journal", "")
+        # Each run of Armada's program records the armed count and takes its result from a list.
+        self.put("bin/dispatch", """#!/bin/bash
+cat "$ROOT/wakeup_count" >>"$ROOT/runs"
+echo unarmed >"$ROOT/wakeup_count"
+n=$(wc -l <"$ROOT/runs")
+[[ ! -e "$ROOT/open-after" ]] || echo open >"$ROOT/state"
+exit "$(sed -n "${n}p" "$ROOT/results")"
+""", 0o755)
+        self.put("bin/evtest", """#!/bin/bash
+[[ $(cat "$ROOT/state") != closed ]] || exit 10
+""", 0o755)
+        self.put("bin/journalctl", '#!/bin/bash\ncat "$ROOT/journal"\n', 0o755)
+        self.put("bin/device-env", '#!/bin/bash\necho "ARMADA_SUSPEND_MODE=${MODE:-s2idle}"\n', 0o755)
+        self.put("input-lib", 'armada_lid_closed() { evtest; [[ $? -eq 10 ]]; }\n')
+
+    def sleep(self, *results, **env):
+        """Return the exit code and what the wake count held at each attempt."""
+        self.put("results", "".join(f"{r}\n" for r in results))
+        result = self.run_tool(SUSPEND, ROOT=str(self.root),
+                               ARMADA_DEVICE_ENV=str(self.root / "bin/device-env"),
+                               ARMADA_INPUT_LIB=str(self.root / "input-lib"),
+                               THOR_DISPATCH=str(self.root / "bin/dispatch"),
+                               THOR_WAKEUP_COUNT=str(self.root / "wakeup_count"),
+                               PATH=f"{self.root / 'bin'}:{os.environ['PATH']}", **env)
+        runs = self.root / "runs"
+        return result.returncode, runs.read_text().split() if runs.exists() else []
+
+    def test_a_closed_lid_arms_the_kernel_to_stop_when_it_opens(self):
+        self.assertEqual(self.sleep(0), (0, ["7"]))
+
+    def test_stays_awake_when_the_lid_opened_on_the_way_to_sleep(self):
+        self.put("open-after", "")
+        self.assertEqual(self.sleep(1), (0, ["7"]))
+
+    def test_sleeps_without_arming_when_something_else_stopped_it(self):
+        self.assertEqual(self.sleep(1, 0), (0, ["7", "unarmed"]))
+
+    def test_a_failure_that_remains_is_reported(self):
+        self.assertEqual(self.sleep(1, 4), (4, ["7", "unarmed"]))
+
+    def test_skips_sleep_when_the_lid_was_reopened_before_it_began(self):
+        self.put("state", "open")
+        self.put("journal", "Lid closed.\n")
+        self.assertEqual(self.sleep(0), (0, []))
+
+    def test_notices_the_lid_opening_while_it_arms(self):
+        # The count then already includes that moment, so the kernel would not stop for it.
+        self.put("journal", "Lid closed.\n")
+        self.put("bin/cat", """#!/bin/bash
+[[ "$1" != */wakeup_count ]] || echo open >"$ROOT/state"
+exec /bin/cat "$@"
+""", 0o755)
+        self.assertEqual(self.sleep(0), (0, []))
+
+    def test_tries_again_when_the_count_moved(self):
+        # The kernel refuses an outdated count. Here, a full disk does.
+        count = self.root / "wakeup_count"
+        count.unlink()
+        count.symlink_to("/dev/full")
+        self.put("bin/cat", """#!/bin/bash
+if [[ -L "$1" ]]; then
+    echo 7
+    [[ -e "$ROOT/refused" ]] && rm "$1"
+    : >"$ROOT/refused"
+else
+    exec /bin/cat "$@"
+fi
+""", 0o755)
+        self.assertEqual(self.sleep(0), (0, ["7"]))
+
+    def test_the_power_button_still_sleeps_with_the_lid_open(self):
+        self.put("state", "open")
+        self.put("wakeup_count", "untouched\n")
+        self.put("journal", "Lid opened.\n")
+        self.assertEqual(self.sleep(0), (0, ["untouched"]))
+
+    def test_leaves_fake_sleep_alone(self):
+        self.put("state", "open")
+        self.put("wakeup_count", "untouched\n")
+        self.put("journal", "Lid closed.\nLid opened.\n")
+        self.assertEqual(self.sleep(0, MODE="fake"), (0, ["untouched"]))
+
+    def test_sleeps_when_the_wake_count_cannot_be_read(self):
+        (self.root / "wakeup_count").unlink()
+        self.assertEqual(self.sleep(0)[0], 0)
 
 
 class ConvertersTest(Case):
