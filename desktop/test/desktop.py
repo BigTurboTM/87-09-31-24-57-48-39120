@@ -114,16 +114,12 @@ def main():
                             capture_output=True, text=True, check=False).stdout
     wait("the system settings can be read", lambda: "timezones" in json.loads(helper), 1)
 
-    subprocess.run(["niri", "msg", "action", "spawn", "--", "sh", "-c",
-                    f"/test/monitors.py >{HOME}/monitors.new 2>&1; mv {HOME}/monitors.new {HOME}/monitors"], check=False)
-    monitors = HOME / "monitors"
-    wait("X11 programs can ask for the screens", monitors.exists)
-    print(f"      X11 screens: {monitors.read_text() if monitors.exists() else None}", flush=True)
-    wait("X11 games see the top screen first", lambda: monitors.read_text().startswith(TOP), 1)
-
     # The deck's first button.
     touch("bottom", 0.11, 0.87)
     wait("the Overview button opens the overview", lambda: niri("overview-state")["is_open"], 5)
+    # The deck moves above the overview, and a tap during that is lost.
+    wait("the buttons stay usable during it", lambda: layers(BOTTOM).get("pond-deck") == "Top", 5)
+    time.sleep(0.5)
     touch("bottom", 0.11, 0.87)
     wait("and closes it", lambda: not niri("overview-state")["is_open"], 5)
 
@@ -224,6 +220,13 @@ def main():
                    env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
     picture("8-system")
     wait("the shell is still running", lambda: "pond-sidebar" in layers(TOP), 1)
+
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "sh", "-c",
+                    f"/test/monitors.py >{HOME}/monitors.new 2>&1; mv {HOME}/monitors.new {HOME}/monitors"], check=False)
+    monitors = HOME / "monitors"
+    wait("X11 programs can ask for the screens", monitors.exists)
+    print(f"      X11 screens: {monitors.read_text() if monitors.exists() else None}", flush=True)
+    wait("X11 games see the top screen first", lambda: monitors.read_text().startswith(TOP), 1)
 
     # steamos-manager leaves a desktop by stopping this target.
     subprocess.run(["systemctl", "--user", "stop", "graphical-session.target"], check=False)
