@@ -41,7 +41,7 @@ sudo thor-background on phone-link   let one run again (then restart)
 sudo thor-background off phone-link
 ```
 
-Off by default: Fedora's crash reporter, network name announcements, company logins, hard disk monitoring, KDE push messages, KDE Connect and the file search index. `tuned` is off for good, because it changes the CPU governor behind Armada's power profiles; Armada has since removed it too.
+Off by default: Fedora's crash reporter, network name announcements, company logins, hard disk monitoring, KDE push messages, KDE Connect and the file search index. `tuned` is off for good, because it changes the CPU governor behind Armada's power profiles; Armada has since removed it too. Desktop Mode's power slider now sets Armada's own Eco, Balanced and Performance profiles.
 
 ## How it is built
 
@@ -49,6 +49,7 @@ Off by default: Fedora's crash reporter, network name announcements, company log
 
 - `driver/`: the curve, the driver patch, and the check that the driver fits Armada's kernel
 - `rootfs/`: files added to the system
+- `backports/`: things a later Armada release already has, used until it arrives
 - `build/`: how the changes (and the early boot image, which has its own copy of the stick driver) are applied and packed
 - `tests/`: `cc -o /tmp/t tests/test_curve.c && /tmp/t` and `python3 -m unittest discover tests`
 

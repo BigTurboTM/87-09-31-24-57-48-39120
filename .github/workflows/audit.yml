@@ -1,0 +1,39 @@
+name: Audit
+on:
+  push:
+    branches: [claude/project-thread-2z1yhx]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          sudo podman pull -q ghcr.io/armada-os/armada:stable >/dev/null 2>&1
+          cat >"$RUNNER_TEMP/a.sh" <<'X'
+          for x in tuned.service tuned-ppd.service; do ln -sf /dev/null /usr/lib/systemd/system/$x; done
+          cp -r --no-preserve=ownership /repo/backports/power-slider/usr/. /usr/
+          systemd-analyze verify /usr/lib/systemd/system/thor-power-slider.service; echo "verify $?"
+          X
+          cat >"$RUNNER_TEMP/b.sh" <<'X'
+          for i in $(seq 60); do systemctl is-active -q armada-powerd && break; sleep 1; done; sleep 10
+          P="org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles"
+          A="org.armada.Power /org/armada/Power org.armada.Power1 Profile"
+          as() { setpriv --reuid armada --regid armada --init-groups "$@"; }
+          systemctl is-active tuned tuned-ppd thor-power-slider
+          as busctl introspect $(echo $P | cut -d' ' -f1,2)
+          (timeout 8 busctl monitor --match "type='signal',path='/org/freedesktop/UPower/PowerProfiles'" >/tmp/mon 2>&1 &) ; sleep 1
+          for p in power-saver performance balanced; do as busctl set-property $P ActiveProfile s $p; echo "set $? slider=$(as busctl get-property $P ActiveProfile) armada=$(busctl get-property $A)"; done
+          as busctl set-property $P ActiveProfile s bogus; echo "bogus $?"
+          L=$(busctl get-property org.armada.Power /org/armada/Power org.armada.Power1 AvailableProfiles); echo "$L"
+          busctl set-property $A s "$(echo "$L" | cut -d'"' -f2)"; sleep 1; as busctl get-property $P ActiveProfile
+          sleep 7; grep -c PropertiesChanged /tmp/mon; grep STRING /tmp/mon
+          ls -l /usr/lib64/qt6/plugins/powerdevil 2>/dev/null; strings -a /usr/lib64/qt6/plugins/powerdevil/action/*powerprofile*.so /usr/libexec/org_kde_powerdevil 2>/dev/null | grep -i powerprofiles | sort -u
+          systemctl status thor-power-slider armada-powerd --no-pager | tail -25
+          X
+          sudo podman run -d --name boot --systemd=always --privileged -v "$PWD:/repo:ro" -v "$RUNNER_TEMP:/check:ro" --entrypoint /sbin/init ghcr.io/armada-os/armada:stable
+          sleep 4; sudo podman exec boot bash /check/a.sh || true
+          sudo podman restart -t 20 boot; sleep 5
+          sudo podman exec boot bash /check/b.sh || true

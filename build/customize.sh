@@ -66,6 +66,14 @@ systemd-analyze verify /usr/lib/systemd/system/thor-schedutil.service
 for unit in tuned.service tuned-ppd.service; do
     [[ ! -f /usr/lib/systemd/system/$unit ]] || ln -sf /dev/null "/usr/lib/systemd/system/$unit"
 done
+# tuned-ppd also connected Desktop Mode's power slider. Later Armada releases do
+# that in armada-powerd; until then ours does.
+if ! grep -q 'org.freedesktop.UPower.PowerProfiles' /usr/libexec/armada/armada-powerd; then
+    cp -r --no-preserve=ownership "$repo/backports/power-slider/usr/." /usr/
+    systemd-analyze verify /usr/lib/systemd/system/thor-power-slider.service
+else
+    echo "::warning::Armada connects the power slider itself now: remove backports/power-slider"
+fi
 # The rest stay off unless thor-background turns them on.
 "$repo/build/background-conditions.sh" "$repo/rootfs/usr/share/thor/background.conf" /usr/lib/systemd
 
