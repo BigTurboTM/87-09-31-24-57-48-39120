@@ -27,6 +27,15 @@ if [[ ! -d $card ]]; then
     echo 1 >"$card/enabled"
 fi
 udevadm settle
+# On the Thor's chip any plane can serve either screen.
+if [[ ! -d /sys/module/share_planes ]]; then
+    module=$(mktemp -d)
+    cp "$here"/share-planes/* "$module"
+    make -sC "/lib/modules/$(uname -r)/build" M="$module" modules
+    # Ours is the one with two screens.
+    ours=$(basename -a /sys/class/drm/card*-Virtual-* | cut -d- -f1 | uniq -d)
+    insmod "$module/share_planes.ko" card="/dev/dri/$ours"
+fi
 for status in /sys/class/drm/card*-*/status; do echo "$status $(<"$status")"; done
 
 # The touchscreens have to exist before the container copies /dev.

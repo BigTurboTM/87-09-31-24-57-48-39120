@@ -10,6 +10,7 @@ const codes = {
   Left: 105, Up: 103, Down: 108, Right: 106, Home: 102, End: 107, PgUp: 104, PgDn: 109,
   F1: 59, F2: 60, F3: 61, F4: 62, F5: 63, F6: 64, F7: 65, F8: 66, F9: 67, F10: 68, F11: 87, F12: 88
 };
+const actions = ["Apps", "Overview", "Resize", "Close"];
 const modifiers = {Shift: SHIFT, Ctrl: CTRL, Alt: ALT};
 const labels = {Left: "\u2190", Up: "\u2191", Down: "\u2193", Right: "\u2192", Space: ""};
 // The keys that type two characters each, with the code of the first in a run.
@@ -21,7 +22,7 @@ const pairs = [
 function key(name) {
   if (modifiers[name]) return {kind: "modifier", label: name, code: modifiers[name], named: true};
   if (name === "123" || name === "abc") return {kind: "page", label: name, named: true};
-  if (name === "Apps" || name === "Overview") return {kind: "action", label: name, named: true};
+  if (actions.includes(name)) return {kind: "action", label: name, named: true};
   if (codes[name]) return {kind: "key", label: labels[name] ?? name, code: codes[name], named: true};
   for (const [first, plain, shifted] of pairs) {
     const at = plain.indexOf(name), shiftedAt = shifted.indexOf(name);
@@ -47,7 +48,8 @@ const symbols = [
   "Shift:1.5 Home End PgUp PgDn : \" Del Bksp:1.5",
   "abc:1.4 Ctrl:1.2 Alt:1.1 Left Up Down Right Space:1.6 Enter:1.7"
 ];
-const stripLeft = ["Esc", "Tab"], stripRight = ["Apps", "Overview"];
+// The columns beside the trackpad, from the left. Close is in the top right corner.
+const stripLeft = [["Esc", "Tab"]], stripRight = [["Apps", "Overview"], ["Close", "Resize"]];
 const stripShare = 0.22;
 
 function rowCells(row) {
@@ -59,7 +61,8 @@ function rowCells(row) {
   });
 }
 
-// Where everything goes: {keys: [{key, x, y, width, height}], trackpad: {x, y, width, height}}.
+// Where everything goes: {keys: [{key, x, y, width, height}], trackpad: {x, y, width, height}, rows: {...}}.
+// The "apps" page has no keys below the trackpad.
 function arrange(width, height, page) {
   const unit = Math.min(width, height) / 100, margin = 1.8 * unit, gap = unit;
   const right = width - margin, bottom = height - margin;
@@ -68,11 +71,14 @@ function arrange(width, height, page) {
 
   const stripHeight = (bottom - margin) * stripShare, side = 13 * unit;
   const sideHeight = (stripHeight - gap) / 2;
-  stripLeft.forEach((name, i) => add(name, margin, margin + i * (sideHeight + gap), side, sideHeight));
-  stripRight.forEach((name, i) => add(name, right - side, margin + i * (sideHeight + gap), side, sideHeight));
+  const addColumn = (names, x) => names.forEach((name, i) => add(name, x, margin + i * (sideHeight + gap), side, sideHeight));
+  stripLeft.forEach((names, i) => addColumn(names, margin + i * (side + gap)));
+  stripRight.forEach((names, i) => addColumn(names, right - (stripRight.length - i) * (side + gap) + gap));
+  const padLeft = margin + stripLeft.length * (side + gap), padRight = right - stripRight.length * (side + gap);
 
-  const rows = page === "symbols" ? symbols : letters;
-  let y = margin + stripHeight + 2 * gap;
+  const rowsTop = margin + stripHeight + 2 * gap;
+  const rows = page === "apps" ? [] : page === "symbols" ? symbols : letters;
+  let y = rowsTop;
   const rowHeight = (bottom - y - gap * (rows.length - 1)) / rows.length;
   for (const row of rows) {
     const cells = rowCells(row);
@@ -87,7 +93,8 @@ function arrange(width, height, page) {
   }
   return {
     keys: keys,
-    trackpad: {x: margin + side + gap, y: margin, width: right - margin - 2 * (side + gap), height: stripHeight}
+    trackpad: {x: padLeft, y: margin, width: padRight - padLeft, height: stripHeight},
+    rows: {x: margin, y: rowsTop, width: right - margin, height: bottom - rowsTop}
   };
 }
 

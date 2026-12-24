@@ -6,11 +6,13 @@ import "." as Deck
 import ".." as Shell
 import "keys.js" as Keys
 
-// A keyboard and a trackpad for the top screen. They stay open.
+// A keyboard and a trackpad for the top screen. The apps can take the place of
+// the letters.
 Item {
   id: root
   property string page: "letters"
-  readonly property var layout: Keys.arrange(width, height, page)
+  readonly property var layout: Keys.arrange(width, height, Deck.State.appsOpen ? "apps" : page)
+  readonly property var rows: layout.rows
   readonly property real unit: Math.min(width, height) / 100
   // The key under each finger, by the finger's number. Null on the trackpad.
   property var fingers: ({})
@@ -32,6 +34,7 @@ Item {
       trackpad.down(id, x, y);
       return;
     }
+    if (Deck.State.appsOpen && y >= rows.y) return;
     const index = Keys.indexAt(layout.keys, x, y);
     if (index < 0) return;
     const key = layout.keys[index].key;
@@ -47,8 +50,10 @@ Item {
     delete fingers[id];
     if (key === null) trackpad.up(id);
     else if (key.kind === "key" || key.kind === "modifier") keyboard.release(key);
-    else if (key.label === "Apps") Deck.State.showApps();
+    else if (key.label === "Apps") Deck.State.toggle();
     else if (key.label === "Overview") Quickshell.execDetached(["niri", "msg", "action", "toggle-overview"]);
+    else if (key.label === "Resize") Deck.State.act("switch-preset-window-width");
+    else if (key.label === "Close") Deck.State.act("close-window");
   }
 
   function releaseAll() {
@@ -63,13 +68,13 @@ Item {
   Binding {
     target: VirtualInput
     property: "screen"
-    value: Deck.State.primary
+    value: Deck.State.targetName
   }
 
   Deck.Trackpad {
     id: trackpad
     scale: Screen.devicePixelRatio
-    pointerScale: Quickshell.screens.find(screen => screen.name === Deck.State.primary)?.devicePixelRatio ?? 1
+    pointerScale: Quickshell.screens.find(screen => screen.name === Deck.State.targetName)?.devicePixelRatio ?? 1
   }
 
   Rectangle {
@@ -90,6 +95,7 @@ Item {
       required property var modelData
       readonly property var key: modelData.key
       readonly property bool lit: root.touched.includes(key.label) || root.active.includes(key.code)
+          || key.label === "Apps" && Deck.State.appsOpen
       x: modelData.x
       y: modelData.y
       width: modelData.width

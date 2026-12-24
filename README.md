@@ -10,7 +10,7 @@
 - **Main screen:** the top screen is the main one in every desktop (see below).
 - **Background programs:** desktop and office leftovers no longer start (see below), and battery readings for Steam no longer start five new processes every two seconds.
 - **Apps:** Armada's small utilities have no icons (see below).
-- **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes. Ten power converters are no longer held in high-power mode, asleep or awake, which is how Android runs them.
+- **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes. Ten power converters are no longer held in high-power mode, asleep or awake, which is how Android runs them. The press that wakes it no longer sends it back to sleep, and opening the lid while it is still going to sleep keeps it awake.
 
 ## Install
 
@@ -53,13 +53,15 @@ The desktop is [Pond](https://github.com/bflycomputer/pond-interface), adapted f
 
 On a Thor that had Plasma before, the first start after the update changes the choice to Pond, once. What you pick after that is kept.
 
-Apps open on the top screen and sit side by side in a row. Each fills the screen, and Resize lets two share it. The bottom screen has your apps, volume, brightness and window buttons. Once a window is open, it becomes a keyboard and trackpad that stay there; Apps and Keyboard switch between the two.
+Apps open on the top screen and sit side by side in a row. Each fills the screen, and Resize lets two share it. The bottom screen is a keyboard and trackpad that stay there. A window that ends up on that screen moves to the top one.
 
+- **Apps** shows your apps, volume and brightness in place of the letters, and goes back to them.
+- **Close** closes the app on the top screen.
 - **Trackpad:** one finger moves the mouse on the top screen, and a tap clicks. Two fingers scroll, and tap for a right click. Tap and then hold to drag.
 - **Shift, Ctrl and Alt** stay down for the next key when tapped, or work like real ones when held. The keys are a US layout.
-- **Swipe along the bottom edge** of a screen to move between its windows.
+- **Swipe along the bottom edge** of the top screen to move between its windows.
 - **Swipe up from the bottom edge** to see all windows.
-- **Game Mode** on the bottom screen leaves the desktop. It closes your apps, so it asks for a second tap.
+- **Game Mode** is in Settings, with the power buttons, and in the apps as "Return to Game Mode". Leaving the desktop closes your apps.
 
 The screens turn off after 5 idle minutes, and on battery the Thor sleeps after 15. Settings, System, Sleep changes both.
 
