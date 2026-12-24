@@ -33,6 +33,9 @@ cp "$here/rsinput-curve.h" "$joystick/"
 
 args=(-j"$(nproc)")
 [[ $(uname -m) == aarch64 ]] || args+=(ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-)
+# This helper only adds BTF debug data, which needs a full kernel build anyway,
+# and it stops compiling when Fedora's headers are newer than the kernel.
+printf 'all clean:\n\t@:\n.PHONY: all clean\n' >"$src/tools/bpf/resolve_btfids/Makefile"
 make -C "$src" "${args[@]}" modules_prepare
 # Symbols cannot be resolved without a full kernel build; verify-module.sh
 # checks them against the module Armada ships instead.
