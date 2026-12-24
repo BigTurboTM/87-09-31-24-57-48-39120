@@ -24,7 +24,7 @@ fetch() { # <url> <commit> <directory>
 # Installing them would pull newer versions of Armada's own packages into the
 # layer. Anything that is already in the image must therefore not appear here.
 unpack_packages() {
-    local packages=(niri quickshell xwayland-satellite fastfetch)
+    local packages=(niri jemalloc xwayland-satellite fastfetch)
 
     # Only needed by the on-screen keyboard, which newer Armada releases have.
     [[ -x /usr/bin/wheekboard ]] || packages+=(gnome-desktop3)
@@ -52,9 +52,12 @@ install_tools() {
     timeout 240 dnf5 -yq install --setopt=install_weak_deps=False --setopt=minrate=200k --setopt=timeout=15 "$@" \
         >"$work/dnf.log" 2>&1
 }
+qt=$(rpm -q --qf '%{version} ' qt6-qtbase qt6-qtdeclarative)
 tools=(
     cargo clang cmake gcc-c++ meson ninja-build git-core patch pkgconf-pkg-config binutils ImageMagick
-    qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel kf6-networkmanager-qt-devel
+    qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtdeclarative-private-devel
+    qt6-qtshadertools-devel qt6-qtsvg-devel qt6-qtwayland-devel spirv-tools kf6-networkmanager-qt-devel
+    cli11-devel jemalloc-devel libdrm-devel libxcb-devel pam-devel vulkan-headers
     wayland-devel wayland-protocols-devel
     libinput-devel libseat-devel mesa-libgbm-devel pango-devel pipewire-devel libdisplay-info-devel
     systemd-devel libxkbcommon-devel
@@ -62,6 +65,20 @@ tools=(
 )
 install_tools "${tools[@]}" || install_tools "${tools[@]}" || install_tools "${tools[@]}" ||
     { tail -50 "$work/dnf.log"; die "could not install the build tools"; }
+# Quickshell uses parts of Qt that may change with every release.
+[[ $(rpm -q --qf '%{version} ' qt6-qtbase qt6-qtdeclarative) == "$qt" ]] ||
+    die "Fedora's Qt is newer than Armada's ($qt), so Quickshell would not fit"
+
+# --- Quickshell, which runs Pond's shell ---
+build_quickshell() {
+    fetch https://github.com/quickshell-mirror/quickshell "$QUICKSHELL_COMMIT" "$work/quickshell"
+    cmake -G Ninja -S "$work/quickshell" -B "$work/qs" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+        -DDISTRIBUTOR="Thor" -DGIT_REVISION="$QUICKSHELL_COMMIT" -DINSTALL_QML_PREFIX=lib64/qt6/qml \
+        -DCRASH_HANDLER=OFF -DSERVICE_POLKIT=OFF -DHYPRLAND=OFF -DI3=OFF >"$work/qs.log" 2>&1 &&
+        ninja -C "$work/qs" >>"$work/qs.log" 2>&1 || { tail -50 "$work/qs.log"; die "Quickshell did not build"; }
+    DESTDIR=$out cmake --install "$work/qs" --strip >/dev/null
+    install -D -m 0644 "$work/quickshell/LICENSE" "$out/usr/share/licenses/quickshell/LICENSE"
+}
 
 # --- niri ---
 build_niri() {
@@ -139,6 +156,7 @@ fetch_fonts() {
 fetch_fonts
 build_wheekboard
 build_pond
+build_quickshell
 build_niri
 # Everything here is for everyone to read, whatever made it.
 chmod -R a+rX "$out"
