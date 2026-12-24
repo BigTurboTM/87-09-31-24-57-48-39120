@@ -92,6 +92,37 @@ def start():
     return subprocess.Popen(["/usr/libexec/thor/pond-session"], env=env, stdout=log, stderr=log)
 
 
+def update_window():
+    """The System Update window, with a stand-in for Armada's updater."""
+    root = HOME / "update-test"
+    real = pathlib.Path("/usr/lib/armada/armada_tools.py").read_text()
+    image = pathlib.Path("/usr/share/thor/image").read_text().strip()
+    state = {"booted": {"version": "20261109.old-thor.1", "image": f"{image}:stable"}, "staged": None}
+    after = state | {"staged": {"version": "20261109.new-thor.2", "image": f"{image}:stable"}}
+    files = {
+        "usr/share/thor/image": image,
+        "state.json": json.dumps(state),
+        "after.json": json.dumps(after),
+        "bin/skopeo": "#!/bin/sh\necho 20261109.new-thor.2\n",
+        "usr/lib/armada/armada_tools.py": real + f"""
+def privileged_request(action):
+    return json.loads(Path("{root}/state.json").read_text())
+def privileged_command(action):
+    return ["sh", "-c", "for n in 10 60 100; do echo $n%; sleep 1; done; cp {root}/after.json {root}/state.json"]
+""",
+    }
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    (root / "bin/skopeo").chmod(0o755)
+    with open(RESULTS / "update.log", "w", encoding="utf-8") as log:
+        subprocess.Popen(["thor-update", "window"], stdout=log, stderr=log,
+                         env=os.environ | {"THOR_ROOT": str(root), "PATH": f"{root}/bin:{os.environ['PATH']}"})
+    wait("the update window opens", lambda: niri("focused-window")["app_id"] == "org.thor.Update")
+    picture("9-update")
+
+
 def main():
     prepare()
     session = start()
@@ -217,6 +248,8 @@ def main():
                    env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
     picture("8-system")
     wait("the shell is still running", lambda: "pond-sidebar" in layers(TOP), 1)
+
+    update_window()
 
     # steamos-manager leaves a desktop by stopping this target.
     subprocess.run(["systemctl", "--user", "stop", "graphical-session.target"], check=False)

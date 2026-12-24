@@ -150,6 +150,7 @@ jobs:
         if: steps.base.outputs.build == 'true'
         env:
           DIGEST: ${{ steps.base.outputs.digest }}
+          VERSION: ${{ steps.base.outputs.version }}
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/desktop"
@@ -168,12 +169,19 @@ jobs:
               *.xz) sudo xz -d "$RUNNER_TEMP/shipped-rsinput.ko.xz" ;;
           esac
           driver/verify-module.sh "$RUNNER_TEMP/shipped-rsinput.ko" "$RUNNER_TEMP/module/rsinput.ko"
-          sudo podman exec thor /run/repo/build/customize.sh /run/repo /run/module /run/armada-source /run/desktop
+          sudo podman exec -e THOR_IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/armada" -e THOR_VERSION="$VERSION" \
+              thor /run/repo/build/customize.sh /run/repo /run/module /run/armada-source /run/desktop
           sudo podman exec thor thor-sticks
+          sudo podman exec thor thor-update --help
+          sudo podman exec thor cat /usr/lib/os-release
           root=$(sudo podman mount thor)
           sudo podman diff --format json thor >"$RUNNER_TEMP/diff.json"
           sudo build/make-layer.py "$root" "$RUNNER_TEMP/diff.json" "$RUNNER_TEMP/layer.tar.gz"
           ls -l "$RUNNER_TEMP/layer.tar.gz"
+
+      - name: Try Steam's updater
+        if: steps.base.outputs.build == 'true'
+        run: sudo podman exec thor /run/repo/tests/updater-in-image.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/armada"
 
       - name: Try the desktop on two virtual screens
         if: steps.base.outputs.build == 'true'
