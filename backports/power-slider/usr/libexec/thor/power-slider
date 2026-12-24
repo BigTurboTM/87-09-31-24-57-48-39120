@@ -1,0 +1,97 @@
+#!/usr/bin/python3 -I
+"""Connect Desktop Mode's power slider to Armada's power profiles.
+
+Plasma talks to org.freedesktop.UPower.PowerProfiles. tuned-ppd used to answer
+and set a CPU governor of its own. This answers instead and passes the choice
+to armada-powerd. Armada releases after 20261109 do this themselves.
+"""
+
+import sys
+
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+NAME = "org.freedesktop.UPower.PowerProfiles"
+PATH = "/org/freedesktop/UPower/PowerProfiles"
+ARMADA = ("org.armada.Power", "/org/armada/Power", "org.armada.Power1")
+# In the order of armada-powerd's profiles: eco, balanced, performance.
+PROFILES = ("power-saver", "balanced", "performance")
+XML = f"""
+<node>
+  <interface name="{NAME}">
+    <property name="ActiveProfile" type="s" access="readwrite"/>
+    <property name="PerformanceInhibited" type="s" access="read"/>
+    <property name="PerformanceDegraded" type="s" access="read"/>
+    <property name="Profiles" type="aa{{sv}}" access="read"/>
+    <property name="Actions" type="as" access="read"/>
+    <property name="ActiveProfileHolds" type="aa{{sv}}" access="read"/>
+    <property name="Version" type="s" access="read"/>
+  </interface>
+</node>
+"""
+
+
+class Slider:
+    def __init__(self, bus):
+        self.bus = bus
+        self.armada = Gio.DBusProxy.new_sync(bus, Gio.DBusProxyFlags.NONE, None, *ARMADA, None)
+        self.armada.connect("g-properties-changed", self.armada_changed)
+
+    def labels(self):
+        return self.armada.get_cached_property("AvailableProfiles").unpack()
+
+    def active(self):
+        label = self.armada.get_cached_property("Profile").unpack()
+        return PROFILES[self.labels().index(label)]
+
+    def get(self, _bus, _sender, _path, _iface, prop):
+        if prop == "ActiveProfile":
+            return GLib.Variant("s", self.active())
+        if prop == "Profiles":
+            return GLib.Variant("aa{sv}", [
+                {"Profile": GLib.Variant("s", name), "Driver": GLib.Variant("s", "armada-powerd")}
+                for name in PROFILES])
+        if prop == "ActiveProfileHolds":
+            return GLib.Variant("aa{sv}", [])
+        if prop == "Actions":
+            return GLib.Variant("as", [])
+        return GLib.Variant("s", "armada-powerd" if prop == "Version" else "")
+
+    def set(self, _bus, _sender, _path, _iface, prop, value):
+        if prop != "ActiveProfile" or value.unpack() not in PROFILES:
+            return False
+        label = self.labels()[PROFILES.index(value.unpack())]
+        try:
+            self.armada.call_sync(
+                "org.freedesktop.DBus.Properties.Set",
+                GLib.Variant("(ssv)", (ARMADA[2], "Profile", GLib.Variant("s", label))),
+                Gio.DBusCallFlags.NONE, 5000, None)
+        except GLib.Error as error:
+            print(f"power-slider: {error.message}", file=sys.stderr)
+            return False
+        return True
+
+    def armada_changed(self, _proxy, changed, _invalidated):
+        if "Profile" in changed.unpack():
+            self.bus.emit_signal(
+                None, PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                GLib.Variant("(sa{sv}as)", (
+                    NAME, {"ActiveProfile": GLib.Variant("s", self.active())}, [])))
+
+
+def main():
+    loop = GLib.MainLoop()
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    slider = Slider(bus)
+    interface = Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0]
+    bus.register_object(PATH, interface, None, slider.get, slider.set)
+    Gio.bus_own_name_on_connection(bus, NAME, Gio.BusNameOwnerFlags.NONE, None,
+                                   lambda *_: loop.quit())
+    loop.run()
+    sys.exit("power-slider: lost the bus name")
+
+
+if __name__ == "__main__":
+    main()

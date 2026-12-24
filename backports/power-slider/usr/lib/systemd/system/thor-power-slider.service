@@ -1,0 +1,10 @@
+# Started over D-Bus when Desktop Mode asks for it, so it never runs in Game Mode.
+[Unit]
+Description=Connect Desktop Mode's power slider to Armada's power profiles
+Requires=armada-powerd.service
+After=armada-powerd.service
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.UPower.PowerProfiles
+ExecStart=/usr/libexec/thor/power-slider
