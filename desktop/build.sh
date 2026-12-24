@@ -28,6 +28,7 @@ fetch() { # <url> <commit> <directory>
 unpack_packages() {
     mkdir "$work/rpms"
     dnf5 -yq download --resolve --setopt=install_weak_deps=False --destdir "$work/rpms" \
+        --arch=aarch64 --arch=noarch --disable-repo='terra*' \
         niri quickshell xwayland-satellite fastfetch
     for rpm in "$work"/rpms/*.rpm; do
         name=$(rpm -qp --qf '%{name}' "$rpm")

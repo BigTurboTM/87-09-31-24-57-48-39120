@@ -110,7 +110,7 @@ jobs:
       - name: Look for niri built earlier
         id: niri
         if: steps.base.outputs.build == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/niri.tar
           key: niri-${{ steps.base.outputs.digest }}-${{ hashFiles('desktop/build.sh', 'desktop/versions.env', 'desktop/patches/niri.patch') }}
@@ -132,8 +132,15 @@ jobs:
               part niri
               tar -cf "$RUNNER_TEMP/niri.tar" -C "$RUNNER_TEMP/niri" .
           fi
-          # Ours replaces Fedora's.
-          sudo tar -xf "$RUNNER_TEMP/niri.tar" --no-same-owner -C "$RUNNER_TEMP/shell"
+
+      # Kept even if a later step fails, as it takes the longest.
+      - name: Keep niri for the next build
+        if: steps.base.outputs.build == 'true' && steps.niri.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/niri.tar
+          key: ${{ steps.niri.outputs.cache-primary-key }}
+
 
       - name: Apply our changes to Armada
         if: steps.base.outputs.build == 'true'
@@ -141,6 +148,8 @@ jobs:
           DIGEST: ${{ steps.base.outputs.digest }}
         run: |
           set -euo pipefail
+          # Ours replaces Fedora's niri.
+          sudo tar -xf "$RUNNER_TEMP/niri.tar" --no-same-owner -C "$RUNNER_TEMP/shell"
           sudo podman run -d --name thor --entrypoint sleep \
               -v "$PWD:/run/repo:ro" -v "$RUNNER_TEMP/module:/run/module:ro" \
               -v "$RUNNER_TEMP/shell:/run/desktop:ro" \
