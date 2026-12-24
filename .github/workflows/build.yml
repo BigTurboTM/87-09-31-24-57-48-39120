@@ -127,11 +127,13 @@ jobs:
               sudo podman run --rm --entrypoint /repo/desktop/build.sh \
                   -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/$1:/out" "$ARMADA@$DIGEST" /repo /out "$1"
           }
-          part shell
+          part shell &
+          shell=$!
           if [[ "$HAVE_NIRI" != true ]]; then
               part niri
               tar -cf "$RUNNER_TEMP/niri.tar" -C "$RUNNER_TEMP/niri" .
           fi
+          wait "$shell"
 
       # Kept even if a later step fails, as it takes the longest.
       - name: Keep niri for the next build

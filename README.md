@@ -6,6 +6,7 @@
 
 - **Sticks:** a response curve in the controller driver. Small movements are finer, a full push is still full speed. The controller also reports smaller movements, more often.
 - **CPU:** the Eco and Balanced profiles use the `schedutil` governor, which lets the kernel place work on the most efficient cores.
+- **Desktop:** a third choice for Desktop Mode, made for touch and both screens. Armada's two Plasma desktops stay, and Plasma stays the default.
 - **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes.
 
 ## Install
@@ -32,13 +33,26 @@ thor-sticks 40 right        one stick only
 
 Changes apply immediately and are kept. Calibrating the sticks in Armada Control still works and is worth doing once.
 
+## Desktop
+
+The desktop is [Pond](https://github.com/bflycomputer/pond-interface), adapted for the Thor. To use it, pick Pond Desktop in Armada Control, or run `thor-desktop pond` in a terminal, and then switch to Desktop Mode. `thor-desktop plasma` goes back.
+
+Apps open on the top screen, side by side in a row. The bottom screen has your apps, volume, brightness, window buttons and the on-screen keyboard.
+
+- **Swipe along the bottom edge** of a screen to move between its windows.
+- **Swipe up from the bottom edge** to see all windows.
+- **Game Mode** on the bottom screen leaves the desktop. It closes your apps, so it asks for a second tap.
+
+Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a change there stops the desktop from starting, the next start sets the settings aside as `~/.config/niri.broken-<date>` and begins with fresh ones.
+
 ## How it is built
 
 `.github/workflows/build.yml` runs on every change here and checks for a new stable Armada release once a day. It takes Armada's published image, rebuilds only the stick driver from the exact source of that release, and adds one layer with our files. If Armada changes something we depend on, the build stops and the last good version stays published.
 
 - `driver/`: the curve, the driver patch, and the check that the driver fits Armada's kernel
+- `desktop/`: how Pond's desktop is built, our changes to it and to [niri](https://github.com/niri-wm/niri), the window manager under it, and the bottom screen's controls (`deck/`). `desktop/test/` runs the result on two virtual screens with virtual touchscreens and keeps pictures of it.
 - `rootfs/`: files added to the system
 - `build/`: how the changes are applied and packed
 - `tests/`: `cc -o /tmp/t tests/test_curve.c && /tmp/t` and `python3 -m unittest discover tests`
 
-The driver patch is GPL-2.0-only, like the driver it changes. Images are not signed yet.
+The driver patch is GPL-2.0-only, like the driver it changes. The niri patch is GPL-3.0-or-later, like niri. Pond is BSD-3-Clause and its font, Onest, is OFL-1.1. Images are not signed yet.
