@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Description": "New windows open on the main screen, also after typing or tapping on the bottom one",
+        "EnabledByDefault": true,
+        "Icon": "video-display",
+        "Id": "thor-top-screen",
+        "Name": "Open windows on the top screen"
+    },
+    "X-Plasma-API": "javascript"
+}

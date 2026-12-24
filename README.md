@@ -7,6 +7,7 @@
 - **Sticks:** a response curve in the controller driver. Small movements are finer, a full push is still full speed. The controller also reports smaller movements, more often.
 - **CPU:** the Eco and Balanced profiles use the `schedutil` governor, which lets the kernel place work on the most efficient cores.
 - **Desktop:** a third choice for Desktop Mode, made for touch and both screens. Armada's two Plasma desktops stay, and Plasma stays the default.
+- **Main screen:** the top screen is the main one in every desktop (see below).
 - **Background programs:** desktop and office leftovers no longer start (see below), and battery readings for Steam no longer start five new processes every two seconds.
 - **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes. Ten power converters are no longer held in high-power mode, asleep or awake, which is how Android runs them.
 
@@ -49,6 +50,15 @@ Apps open on the top screen and sit side by side in a row. Each fills the screen
 The screens turn off after 5 idle minutes, and on battery the Thor sleeps after 15. Settings, System, Sleep changes both.
 
 Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a change there stops the desktop from starting, the next start sets the settings aside as `~/.config/niri.broken-<date>` and begins with fresh ones.
+
+## Main screen
+
+Game Mode always uses the top screen. Armada's Plasma desktops could end up on the bottom one, so there:
+
+- The top screen is made the main one on every start of the desktop, not just the first. A monitor you connect and choose as the main screen stays that way.
+- New windows open on the main screen, even right after typing on the bottom one. You can still move them. To turn this off: Settings, Window Management, KWin Scripts, "Open windows on the top screen".
+
+In Pond, X11 programs and games now see the top screen first too.
 
 ## Background programs
 

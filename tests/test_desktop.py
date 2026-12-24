@@ -1,5 +1,6 @@
 """Tests for the desktop's own scripts. desktop/test runs the desktop itself."""
 
+import json
 import os
 import runpy
 import subprocess
@@ -10,6 +11,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SESSION = REPO / "rootfs/usr/libexec/thor/pond-session"
 CHOOSE = REPO / "rootfs/usr/bin/thor-desktop"
+SCREENS = REPO / "rootfs/usr/libexec/thor/plasma-screens"
 ADD_CHOICE = REPO / "desktop/add-choice.py"
 
 THOR = """
@@ -93,6 +95,45 @@ class SessionTest(Case):
         self.start("\nARMADA_PRIMARY_CONNECTOR=DSI-1\n")
         self.assertNotIn("device ", (self.niri / "shell/device.kdl").read_text())
         self.assertEqual((self.niri / "cfg/display.kdl").read_text().count("output "), 1)
+
+
+class PlasmaScreensTest(Case):
+    def layout(self, *setups, names=("DSI-1", "DSI-2", "DP-1")):
+        """Each setup lists the priorities of the screens in it, by name."""
+        return [
+            {"name": "outputs", "data": [{"connectorName": name, "scale": 1.5} for name in names]},
+            {"name": "setups", "data": [
+                {"lidClosed": False, "outputs": [
+                    {"enabled": True, "outputIndex": names.index(name), "priority": priority}
+                    for name, priority in setup.items()]}
+                for setup in setups]},
+        ]
+
+    def fix(self, text, device=THOR):
+        """Returns the new layout, and whether Armada's first setup still counts as done."""
+        layout = self.put("home/.config/kwinoutputconfig.json", text)
+        done = self.put("home/.config/armada/desktop-dual-screen.done", "v1")
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.root / "home"),
+               "ARMADA_DEVICE_ENV": str(self.script("device-env", f"cat <<'END'{device}END"))}
+        subprocess.run([SCREENS], env=env, check=True)
+        return layout.read_text(), done.exists()
+
+    def test_puts_the_top_screen_first(self):
+        text, done = self.fix(json.dumps(self.layout({"DSI-1": 0, "DSI-2": 1}, {"DP-1": 0, "DSI-1": 1, "DSI-2": 2})))
+        self.assertEqual(json.loads(text), self.layout({"DSI-1": 1, "DSI-2": 0}, {"DP-1": 0, "DSI-1": 2, "DSI-2": 1}))
+        self.assertTrue(done)
+
+    def test_leaves_a_good_layout_alone(self):
+        before = json.dumps(self.layout({"DSI-1": 1, "DSI-2": 0}, {"DP-1": 0}))
+        self.assertEqual(self.fix(before), (before, True))
+
+    def test_has_armada_set_up_a_lost_layout_again(self):
+        for text in ("", "{}", "[]", json.dumps(self.layout({"DP-1": 0}))):
+            with self.subTest(text):
+                self.assertEqual(self.fix(text), (text, False))
+
+    def test_one_screen(self):
+        self.assertEqual(self.fix("[]", "\nARMADA_PRIMARY_CONNECTOR=DSI-1\n"), ("[]", True))
 
 
 class ChooseTest(Case):

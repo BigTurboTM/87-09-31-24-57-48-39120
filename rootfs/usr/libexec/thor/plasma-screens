@@ -1,0 +1,66 @@
+#!/usr/bin/python3 -I
+"""Make the top screen the main one in Armada's Plasma desktops.
+
+Armada sets this once and never looks again. When KWin loses its layout, it
+starts over with the first connector, which is the bottom screen. Runs before
+every start of KWin, which only reads its layout then.
+"""
+
+import json
+import os
+import pathlib
+import shlex
+import subprocess
+
+CONFIG = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config")
+LAYOUT = CONFIG / "kwinoutputconfig.json"
+# Armada's notes that its own first setup is done.
+DONE = ("desktop-rotation.done", "desktop-scale.done", "desktop-dual-screen.done")
+
+
+def device():
+    program = os.environ.get("ARMADA_DEVICE_ENV", "/usr/libexec/armada/device-env")
+    out = subprocess.run([program], capture_output=True, text=True, check=True).stdout
+    return dict(word.split("=", 1) for word in shlex.split(out) if "=" in word)
+
+
+def put_first(layout, top, bottom):
+    """Swap the two wherever the bottom one comes first. Returns (layouts with both, layouts changed)."""
+    parts = {part.get("name"): part.get("data", []) for part in layout}
+    names = [output.get("connectorName") for output in parts.get("outputs", [])]
+    found = changed = 0
+    for setup in parts.get("setups", []):
+        screens = {names[screen["outputIndex"]]: screen for screen in setup["outputs"]}
+        if top not in screens or bottom not in screens:
+            continue
+        found += 1
+        first, second = screens[top], screens[bottom]
+        if first["priority"] > second["priority"]:
+            first["priority"], second["priority"] = second["priority"], first["priority"]
+            changed += 1
+    return found, changed
+
+
+def main():
+    env = device()
+    top, bottom = env.get("ARMADA_PRIMARY_CONNECTOR"), env.get("ARMADA_SECONDARY_CONNECTOR")
+    if not top or not bottom:
+        return
+    try:
+        layout = json.loads(LAYOUT.read_text())
+        found, changed = put_first(layout, top, bottom)
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        found = changed = 0
+    if not found:
+        # KWin will make a new layout, so have Armada set it up again.
+        for name in DONE:
+            (CONFIG / "armada" / name).unlink(missing_ok=True)
+    elif changed:
+        new = LAYOUT.with_suffix(".new")
+        new.write_text(json.dumps(layout, indent=4))
+        new.replace(LAYOUT)
+        print(f"{top} is the main screen again")
+
+
+if __name__ == "__main__":
+    main()
