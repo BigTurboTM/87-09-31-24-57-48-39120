@@ -110,6 +110,10 @@ def main():
     time.sleep(4)
     picture("1-start")
 
+    helper = subprocess.run(["python3", "/usr/share/pond-interface/shell/settings/system/control.py", "load"],
+                            capture_output=True, text=True, check=False).stdout
+    wait("the system settings can be read", lambda: "timezones" in json.loads(helper), 1)
+
     # The deck's first button.
     touch("bottom", 0.11, 0.87)
     wait("the Overview button opens the overview", lambda: niri("overview-state")["is_open"], 5)

@@ -25,6 +25,20 @@ for command in konsole dolphin zenity jq gsettings busctl wl-copy steamos-sessio
     command -v "$command" >/dev/null || die "$command is gone"
 done
 
+# Pond's helpers are Python: everything they import has to be here.
+python3 -I - /usr/share/pond-interface/shell <<'PY' || die "Pond's helpers miss Python modules"
+import ast, importlib.util, pathlib, sys
+missing = set()
+for path in pathlib.Path(sys.argv[1]).rglob("*.py"):
+    own = {p.stem for p in [*path.parent.glob("*.py"), *path.parent.parent.glob("*.py")]}
+    for node in ast.walk(ast.parse(path.read_text())):
+        names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+            [node.module] if isinstance(node, ast.ImportFrom) and node.module else []
+        missing |= {f"{path.name}: {n}" for n in names
+                    if n.split(".")[0] not in own and not importlib.util.find_spec(n.split(".")[0])}
+sys.exit("\n".join(sorted(missing)) if missing else 0)
+PY
+
 # The config the first start writes has to load.
 export THOR_NIRI_SESSION=/usr/bin/true ARMADA_SYSTEMCTL=/usr/bin/true ARMADA_MODEL="AYN Thor"
 /usr/libexec/thor/pond-session

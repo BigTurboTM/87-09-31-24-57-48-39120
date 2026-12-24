@@ -44,6 +44,8 @@ Apps open on the top screen and sit side by side in a row. Each fills the screen
 - **Swipe up from the bottom edge** to see all windows.
 - **Game Mode** on the bottom screen leaves the desktop. It closes your apps, so it asks for a second tap.
 
+The screens turn off after 5 idle minutes, and on battery the Thor sleeps after 15. Settings, System, Sleep changes both.
+
 Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a change there stops the desktop from starting, the next start sets the settings aside as `~/.config/niri.broken-<date>` and begins with fresh ones.
 
 ## Background programs

@@ -453,18 +453,36 @@ index bbb9003..ce75dfb 100644
 -    run(sys.argv[1])
 +    subprocess.run(ACTIONS[sys.argv[1]], check=True)
 diff --git a/shell/settings/system/Idle.qml b/shell/settings/system/Idle.qml
-index dc053bf..bd0c4a5 100644
+index dc053bf..03b7ec9 100644
 --- a/shell/settings/system/Idle.qml
 +++ b/shell/settings/system/Idle.qml
-@@ -7,7 +7,7 @@ import Quickshell.Services.UPower
+@@ -7,10 +7,13 @@ import Quickshell.Services.UPower
  
  Singleton {
    id: root
 -  readonly property var defaults: ({lock: 0, display: 0, sleep: 0})
-+  readonly property var defaults: ({lock: 0, display: 300, sleep: 0})
++  readonly property var defaults: ({
++    pluggedIn: {lock: 0, display: 300, sleep: 0},
++    battery: {lock: 0, display: 300, sleep: 900}
++  })
    readonly property var choices: [0, 60, 120, 180, 300, 600, 900, 1200, 1500, 1800, 2700, 3600, 7200, 10800, 14400, 18000]
    readonly property var options: choices.map(seconds => ({label: label(seconds), value: String(seconds)}))
-   property var timeouts: ({pluggedIn: defaults, battery: defaults})
+-  property var timeouts: ({pluggedIn: defaults, battery: defaults})
++  property var timeouts: defaults
+   readonly property string source: UPower.onBattery ? "battery" : "pluggedIn"
+   readonly property var current: timeouts[source]
+ 
+@@ -35,8 +38,8 @@ Singleton {
+       try {
+         const saved = JSON.parse(text());
+         root.timeouts = {
+-          pluggedIn: Object.assign({}, root.defaults, saved.pluggedIn),
+-          battery: Object.assign({}, root.defaults, saved.battery)
++          pluggedIn: Object.assign({}, root.defaults.pluggedIn, saved.pluggedIn),
++          battery: Object.assign({}, root.defaults.battery, saved.battery)
+         };
+       } catch (e) { console.warn("Idle timeouts:", e); }
+     }
 diff --git a/shell/settings/system/Lock.qml b/shell/settings/system/Lock.qml
 index 61ff026..d730711 100644
 --- a/shell/settings/system/Lock.qml
@@ -516,6 +534,92 @@ index ddd06b6..433ed9f 100644
      Text {
        width: parent.width; visible: !!System.State.error
        text: System.State.error; color: "#ffb4ab"; wrapMode: Text.Wrap
+diff --git a/shell/settings/system/control.py b/shell/settings/system/control.py
+index 1ca77ca..adba90c 100644
+--- a/shell/settings/system/control.py
++++ b/shell/settings/system/control.py
+@@ -6,14 +6,13 @@ import subprocess
+ import sys
+ import time
+ import xml.etree.ElementTree as ET
+-
+-from PyQt6.QtCore import QDateTime, QLocale, QTimeZone
++from datetime import datetime
++from zoneinfo import ZoneInfo
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ from kdl import atomic_write, get_properties, set_properties
+ 
+ INPUT = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'niri/cfg/input.kdl'
+-ENGLISH = QLocale('en_US')
+ 
+ 
+ def run(*args, timeout=15):
+@@ -45,27 +44,24 @@ def keyboard():
+     return json.loads(run('niri', 'msg', '-j', 'keyboard-layouts'))
+ 
+ 
+-def zone(identifier, now):
+-    tz = QTimeZone(identifier.encode())
+-    offset = tz.offsetFromUtc(now)
+-    label = tz.displayName(now, QTimeZone.NameType.LongName, ENGLISH)
+-    return {'id': identifier, 'label': label, 'minutes': offset // 60,
+-            'offset': f'GMT{"-" if offset < 0 else "+"}{abs(offset) // 3600:02}:{abs(offset) // 60 % 60:02}',
+-            'search': label + ' ' + tz.abbreviation(now)}
++def current_timezone():
++    path = os.path.realpath('/etc/localtime')
++    return path.partition('/zoneinfo/')[2] or 'UTC'
++
++
++def zone(identifier):
++    now = datetime.now(ZoneInfo(identifier))
++    minutes = int(now.utcoffset().total_seconds()) // 60
++    region, _, city = identifier.replace('_', ' ').rpartition('/')
++    return {'id': identifier, 'label': city, 'minutes': minutes, 'abbreviation': now.tzname(),
++            'offset': f'GMT{"-" if minutes < 0 else "+"}{abs(minutes) // 60:02}:{abs(minutes) % 60:02}',
++            'search': f'{region} {city} {now.tzname()}'}
+ 
+ 
+ def timezones(current):
+     with open('/usr/share/zoneinfo/zone.tab') as table:
+-        identifiers = sorted(line.split('\t')[2].strip() for line in table if not line.startswith('#'))
+-    now = QDateTime.currentDateTimeUtc()
+-    groups = {}
+-    for i in [current, 'UTC', *identifiers]:
+-        z = zone(i, now)
+-        groups.setdefault((z['label'], z['minutes'], QTimeZone(i.encode()).offsetFromUtc(now.addMonths(6))), z)
+-    labels = [z['label'] for z in groups.values()]
+-    for z in groups.values():
+-        if labels.count(z['label']) > 1: z['label'] += ' – ' + z['id'].rpartition('/')[2].replace('_', ' ')
+-    return sorted(groups.values(), key=lambda z: (z['minutes'], z['label']))
++        identifiers = {line.split('\t')[2].strip() for line in table if not line.startswith('#')}
++    return sorted(map(zone, identifiers | {current, 'UTC'}), key=lambda z: (z['minutes'], z['label']))
+ 
+ 
+ def pointer_settings(text, device):
+@@ -78,11 +74,11 @@ def pointer_settings(text, device):
+ def status():
+     ids = {item['label']: item['id'] for item in layouts()}
+     names = keyboard()['names']
+-    timezone = bytes(QTimeZone.systemTimeZoneId()).decode()
++    timezone = current_timezone()
+     text = INPUT.read_text()
+     devices = subprocess.run(['udevadm', 'info', '--export-db', '--subsystem-match=input'], capture_output=True, text=True).stdout
+     return {'selectedLanguages': [ids.get(name, name) for name in names], 'languageNames': names,
+-            'timezone': timezone, 'timezoneLabel': zone(timezone, QDateTime.currentDateTimeUtc())['label'],
++            'timezone': timezone, 'timezoneLabel': zone(timezone)['abbreviation'],
+             'pointers': {device: pointer_settings(text, device) for device in ('mouse', 'touchpad')},
+             'pointerDevice': 'touchpad' if 'ID_INPUT_TOUCHPAD=1' in devices else 'mouse'}
+ 
+@@ -127,7 +123,7 @@ def toggle_language(identifier):
+ 
+ 
+ def set_timezone(identifier):
+-    run('sudo', '-n', '/usr/bin/timedatectl', 'set-timezone', identifier)
++    run('timedatectl', 'set-timezone', identifier)
+     return status()
+ 
+ 
 diff --git a/shell/shell.qml b/shell/shell.qml
 index 4053b9a..6740723 100644
 --- a/shell/shell.qml
