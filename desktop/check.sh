@@ -12,8 +12,9 @@ for file in /usr/bin/{niri,quickshell,xwayland-satellite,wheekboard,fastfetch} \
     /usr/lib64/qt6/qml/Pond/System/*.so /usr/lib64/qt6/qml/Pond/Screenshot/Native/*.so; do
     # A missing library or a newer symbol version than the image has.
     problems=$(ldd -r "$file" 2>&1 | grep -E 'not found|undefined symbol' || true)
-    [[ -z "$problems" ]] || die "$file: $problems"
+    [[ -z "$problems" ]] || { echo "$file: $problems" >&2; broken=1; }
 done
+[[ -z "${broken:-}" ]] || die "libraries are missing or too old"
 niri --version
 quickshell --version
 [[ -x /usr/bin/qs ]] || die "quickshell has no qs command"

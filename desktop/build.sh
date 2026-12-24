@@ -26,10 +26,14 @@ fetch() { # <url> <commit> <directory>
 # Installing them would pull newer versions of Armada's own packages into the
 # layer. Anything that is already in the image must therefore not appear here.
 unpack_packages() {
+    local packages=(niri quickshell xwayland-satellite fastfetch)
+
+    # Only needed by the on-screen keyboard, which newer Armada releases have.
+    [[ -x /usr/bin/wheekboard ]] || packages+=(gnome-desktop3)
     mkdir "$work/rpms"
     dnf5 -yq download --resolve --setopt=install_weak_deps=False --destdir "$work/rpms" \
         --arch=aarch64 --arch=noarch --disable-repo='terra*' \
-        niri quickshell xwayland-satellite fastfetch
+        "${packages[@]}"
     for rpm in "$work"/rpms/*.rpm; do
         name=$(rpm -qp --qf '%{name}' "$rpm")
         ! rpm -q "$name" >/dev/null || die "$name would replace Armada's own"
