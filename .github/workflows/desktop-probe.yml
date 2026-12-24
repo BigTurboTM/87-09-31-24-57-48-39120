@@ -1,0 +1,30 @@
+name: Desktop probe
+
+# Temporary: answers version questions for the desktop work. Removed before merge.
+on:
+  push:
+    branches: [claude/project-thread-8igs53]
+    paths: [".github/workflows/desktop-probe.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Query packages in Armada's image
+        run: |
+          set -uo pipefail
+          sudo podman pull -q ghcr.io/armada-os/armada:stable
+          sudo podman run --rm --entrypoint bash ghcr.io/armada-os/armada:stable -c '
+            cat /etc/os-release | head -4
+            rpm -qa | grep -E "^(qt6-qt|kf6-networkmanager|libwayland|mesa-|libinput|libdisplay|pipewire-libs|python3-3|sddm|xwayland|kitty|layer-shell)" | sort
+            ls /usr/share/fonts | head -80
+            echo "--- repos"; dnf5 repolist
+            echo "--- available"
+            dnf5 -q repoquery --qf "%{name} %{evr} %{repoid} %{size}\n" niri quickshell vicinae kitty kf6-networkmanager-qt-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtmultimedia xwayland-satellite capitaine-cursors ddcutil brightnessctl playerctl cliphist wvkbd squeekboard swayidle awww swww gnome-keyring xdg-desktop-portal-gnome xdg-desktop-portal-gtk 2>&1 | sort
+            echo "--- niri quickshell deps"
+            dnf5 install --assumeno --setopt=install_weak_deps=False niri quickshell xwayland-satellite kitty 2>&1 | tail -60
+          '
