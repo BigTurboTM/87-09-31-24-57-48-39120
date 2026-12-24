@@ -96,14 +96,26 @@ jobs:
           # The compiler has to be the one Armada built its kernel with.
           builder=$(. "$RUNNER_TEMP/armada/packages/toolchain.env"; echo "$BUILDER_IMAGE")
           mkdir -p "$RUNNER_TEMP/module"
-          sudo podman run --rm \
-              -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/armada:/armada" -v "$RUNNER_TEMP/module:/out" \
-              "$builder" bash -c '
-                  set -euo pipefail
-                  dnf -yq install gcc binutils make bc bison flex openssl-devel \
-                      elfutils-libelf-devel dwarves zstd xz cpio patch curl perl-interpreter \
-                      python3 findutils diffutils gawk grep sed coreutils hostname gzip tar kmod >/dev/null
-                  /repo/driver/build.sh /armada /out'
+          # Fedora's servers sometimes stall without an error. Give each try a
+          # limit and start over, which usually lands on another mirror.
+          for try in 1 2 3; do
+              sudo podman rm -f builder >/dev/null 2>&1 || true
+              if timeout 60 sudo podman pull -q "$builder" &&
+                  sudo podman run -d --name builder --entrypoint sleep \
+                      -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/armada:/armada" -v "$RUNNER_TEMP/module:/out" \
+                      "$builder" infinity &&
+                  timeout 150 sudo podman exec builder dnf -yq install \
+                      gcc binutils make bc bison flex openssl-devel elfutils-libelf-devel dwarves \
+                      zstd xz cpio patch curl perl-interpreter python3 findutils diffutils gawk grep \
+                      sed coreutils hostname gzip tar kmod >"$RUNNER_TEMP/dnf.log" 2>&1; then
+                  break
+              fi
+              echo "::warning::Preparing the compiler failed or stalled (try $try of 3)."
+              tail -5 "$RUNNER_TEMP/dnf.log" 2>/dev/null || true
+              [[ $try != 3 ]]
+          done
+          sudo podman exec builder /repo/driver/build.sh /armada /out
+          sudo podman rm -f builder >/dev/null
           wait "$pull" || { cat "$RUNNER_TEMP/pull.log"; exit 1; }
           df -h / | tail -1
 
@@ -115,6 +127,7 @@ jobs:
           set -euo pipefail
           sudo podman run -d --name thor --entrypoint sleep \
               -v "$PWD:/run/repo:ro" -v "$RUNNER_TEMP/module:/run/module:ro" \
+              -v "$RUNNER_TEMP/armada:/run/armada-source:ro" \
               "$ARMADA@$DIGEST" infinity
           # Compare with Armada's own module before it is replaced.
           shipped=$(sudo podman exec thor bash -c 'find /usr/lib/modules -name "rsinput.ko*"')
@@ -124,7 +137,7 @@ jobs:
               *.xz) sudo xz -d "$RUNNER_TEMP/shipped-rsinput.ko.xz" ;;
           esac
           driver/verify-module.sh "$RUNNER_TEMP/shipped-rsinput.ko" "$RUNNER_TEMP/module/rsinput.ko"
-          sudo podman exec thor /run/repo/build/customize.sh /run/repo /run/module
+          sudo podman exec thor /run/repo/build/customize.sh /run/repo /run/module /run/armada-source
           sudo podman exec thor thor-sticks
           root=$(sudo podman mount thor)
           sudo podman diff --format json thor >"$RUNNER_TEMP/diff.json"
