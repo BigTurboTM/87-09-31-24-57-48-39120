@@ -114,6 +114,13 @@ def main():
                             capture_output=True, text=True, check=False).stdout
     wait("the system settings can be read", lambda: "timezones" in json.loads(helper), 1)
 
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "sh", "-c",
+                    f"/test/monitors.py >{HOME}/monitors.new 2>&1; mv {HOME}/monitors.new {HOME}/monitors"], check=False)
+    monitors = HOME / "monitors"
+    wait("X11 programs can ask for the screens", monitors.exists)
+    print(f"      X11 screens: {monitors.read_text() if monitors.exists() else None}", flush=True)
+    wait("X11 games see the top screen first", lambda: monitors.read_text().startswith(TOP), 1)
+
     # The deck's first button.
     touch("bottom", 0.11, 0.87)
     wait("the Overview button opens the overview", lambda: niri("overview-state")["is_open"], 5)

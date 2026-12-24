@@ -40,6 +40,12 @@ run() { runuser -u armada -- env HOME=/var/home/armada XDG_RUNTIME_DIR=/run/user
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "$@"; }
 
 status=0
+# Armada's Plasma desktops, on two screens of KWin's own.
+sed -e 's/=DSI-2$/=Virtual-1/' -e 's/=DSI-1$/=Virtual-0/' \
+    < <(ARMADA_MODEL="AYN Thor" /usr/libexec/armada/device-env) >/run/plasma-env
+printf '#!/bin/bash\ncat /run/plasma-env\n' >/run/plasma-device-env
+chmod 0755 /run/plasma-device-env
+run /test/plasma.py || status=$?
 run /test/desktop.py || status=$?
 run journalctl --user -b --no-pager >/results/journal.log 2>&1 || true
 journalctl -b --no-pager >>/results/journal.log 2>&1 || true
