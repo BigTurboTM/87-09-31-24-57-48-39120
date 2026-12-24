@@ -40,7 +40,7 @@ def wait(what, check, seconds=20):
 def picture(name):
     time.sleep(1.5)
     for screen, output in (("top", TOP), ("bottom", BOTTOM)):
-        subprocess.run(["grim", "-o", output, RESULTS / f"{name}-{screen}.png"], check=False)
+        subprocess.run(["grim", "-t", "jpeg", "-q", "88", "-o", output, RESULTS / f"{name}-{screen}.jpg"], check=False)
 
 
 def touch(screen, x0, y0, x1=None, y1=None, seconds=0.08):

@@ -40,5 +40,5 @@ udevadm settle
 
 podman run -d --name thor-test --privileged --systemd=always \
     -v /run/udev:/run/udev:ro -v "$here:/test:ro" -v "$results:/results" -v "$pipes:/pipes" \
-    --entrypoint /bin/bash "$image" -c "systemctl mask -q systemd-udevd.service systemd-udevd-{control,kernel}.socket systemd-udev-{trigger,settle}.service; exec /sbin/init --unit=basic.target" >/dev/null
+    --entrypoint /test/boot.sh "$image" >/dev/null
 podman exec thor-test /test/inside.sh
