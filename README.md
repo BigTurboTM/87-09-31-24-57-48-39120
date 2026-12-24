@@ -52,7 +52,7 @@ Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a c
 - `driver/`: the curve, the driver patch, and the check that the driver fits Armada's kernel
 - `desktop/`: how Pond's desktop is built, our changes to it and to [niri](https://github.com/niri-wm/niri), the window manager under it, and the bottom screen's controls (`deck/`). `desktop/test/` runs the result on two virtual screens with virtual touchscreens and keeps pictures of it.
 - `rootfs/`: files added to the system
-- `build/`: how the changes are applied and packed
+- `build/`: how the changes (and the early boot image, which has its own copy of the stick driver) are applied and packed
 - `tests/`: `cc -o /tmp/t tests/test_curve.c && /tmp/t` and `python3 -m unittest discover tests`
 
 The driver patch is GPL-2.0-only, like the driver it changes. The niri patch is GPL-3.0-or-later, like niri. Pond is BSD-3-Clause and its font, Onest, is OFL-1.1. Images are not signed yet.
