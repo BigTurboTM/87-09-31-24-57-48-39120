@@ -84,6 +84,7 @@ jobs:
           git -C "$RUNNER_TEMP/armada" checkout -q FETCH_HEAD
 
       - name: Build the stick driver and fetch Armada's image
+        timeout-minutes: 20
         if: steps.base.outputs.build == 'true'
         env:
           DIGEST: ${{ steps.base.outputs.digest }}
