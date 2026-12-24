@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.21)
+project(thor-input LANGUAGES C CXX)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Gui Qml)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
+pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
+find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+qt_standard_project_setup(REQUIRES 6.7)
+
+foreach(protocol wlr-virtual-pointer-unstable-v1 virtual-keyboard-unstable-v1)
+    set(xml "${CMAKE_CURRENT_SOURCE_DIR}/protocols/${protocol}.xml")
+    add_custom_command(OUTPUT ${protocol}.h COMMAND ${WAYLAND_SCANNER} client-header "${xml}" ${protocol}.h DEPENDS "${xml}")
+    add_custom_command(OUTPUT ${protocol}.c COMMAND ${WAYLAND_SCANNER} private-code "${xml}" ${protocol}.c DEPENDS "${xml}")
+    list(APPEND protocols ${protocol}.h ${protocol}.c)
+endforeach()
+
+qt_add_qml_module(thor_input
+    URI Thor.Input
+    VERSION 1.0
+    OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Thor/Input"
+    SOURCES VirtualInput.h VirtualInput.cpp
+)
+target_sources(thor_input PRIVATE ${protocols})
+target_include_directories(thor_input PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(thor_input PRIVATE Qt6::Gui PkgConfig::XKBCOMMON PkgConfig::WAYLAND)
+set_target_properties(thor_inputplugin PROPERTIES INSTALL_RPATH "$ORIGIN")

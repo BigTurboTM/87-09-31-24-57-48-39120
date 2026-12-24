@@ -1,6 +1,6 @@
 #!/bin/bash
 # Turn a running Armada container into our image. Runs inside the container.
-# Usage: customize.sh <repo> <dir holding the built rsinput.ko> <armada source>
+# Usage: customize.sh <repo> <dir holding the built rsinput.ko> <armada source> <dir from desktop/install-pond.sh>
 #
 # Every edit to one of Armada's files checks what it replaces, so an Armada
 # release that changes it stops the build instead of shipping half a change.
@@ -9,6 +9,7 @@ set -euo pipefail
 repo=$1
 module=$2/rsinput.ko
 armada=$3
+desktop=$4
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -62,6 +63,13 @@ mkdir -p /usr/lib/systemd/system/multi-user.target.wants
 ln -sf ../thor-schedutil.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
 systemd-analyze verify /usr/lib/systemd/system/thor-schedutil.service
+
+# --- Pond desktop ---
+cp -a --no-preserve=ownership "$desktop/usr/." /usr/
+glib-compile-schemas /usr/share/glib-2.0/schemas
+"$repo/desktop/check.sh"
+# Offer it beside the two Plasma desktops, which stay the default.
+/usr/bin/python3 -I "$repo/desktop/add-choice.py"
 
 # --- Background programs ---
 # tuned sets its own CPU governor over the chosen power profile. Armada dropped

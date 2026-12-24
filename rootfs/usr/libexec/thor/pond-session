@@ -1,0 +1,103 @@
+#!/usr/bin/bash
+# Start the Pond desktop. SDDM runs this from armada-pond.desktop.
+set -euo pipefail
+
+# The Game Mode session exports its shell functions to every child.
+for name in $(compgen -A function); do
+    unset -f "$name"
+done
+
+pond=${THOR_POND:-/usr/share/pond-interface}
+systemctl=${ARMADA_SYSTEMCTL:-/usr/bin/systemctl}
+
+set -a
+eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}")"
+set +a
+
+config=${XDG_CONFIG_HOME:-$HOME/.config}/niri
+
+# This screen's settings follow the image, so they are written on every start.
+# Everything in cfg/ belongs to the user and is only created when missing.
+write_device_config() {
+    local file=$config/shell/device.kdl
+
+    mkdir -p "$config/shell"
+    {
+        echo "// Written on every start by ${0##*/}. Changes are lost."
+        echo
+        echo "input {"
+        echo "    touch {"
+        echo "        edge-swipe 16"
+        if [[ -n "${ARMADA_PRIMARY_TOUCHSCREEN:-}" ]]; then
+            echo "        device \"$ARMADA_PRIMARY_TOUCHSCREEN\" { map-to-output \"$ARMADA_PRIMARY_CONNECTOR\"; }"
+        fi
+        if [[ -n "${ARMADA_SECONDARY_TOUCHSCREEN:-}" ]]; then
+            echo "        device \"$ARMADA_SECONDARY_TOUCHSCREEN\" { map-to-output \"$ARMADA_SECONDARY_CONNECTOR\"; }"
+        fi
+        echo "    }"
+        echo "}"
+        echo
+        echo "// Apps open on the top screen. They can be moved to the bottom one."
+        echo "window-rule {"
+        echo "    open-on-output \"$ARMADA_PRIMARY_CONNECTOR\""
+        echo "}"
+    } >"$file.new"
+    mv -f "$file.new" "$file"
+}
+
+seed_user_config() {
+    local file
+
+    mkdir -p "$config/cfg"
+    for file in "$pond"/config/niri/cfg/*.kdl; do
+        # Pond's own describes one laptop screen. Ours is written below.
+        [[ ${file##*/} == display.kdl || -e "$config/cfg/${file##*/}" ]] || install -m 0644 "$file" "$config/cfg/"
+    done
+    [[ -e "$config/config.kdl" ]] || install -m 0644 "$pond/config/niri/config.kdl" "$config/"
+
+    [[ ! -e "$config/cfg/display.kdl" ]] || return 0
+    {
+        echo "// Sizes suit fingers. Settings > Display changes them."
+        echo "output \"$ARMADA_PRIMARY_CONNECTOR\" {"
+        echo "    scale 2.25"
+        echo "    position x=0 y=0"
+        echo "    focus-at-startup"
+        echo "}"
+        if [[ -n "${ARMADA_SECONDARY_CONNECTOR:-}" ]]; then
+            echo
+            echo "output \"$ARMADA_SECONDARY_CONNECTOR\" {"
+            echo "    scale 2.5"
+            echo "    position x=178 y=480"
+            echo "}"
+        fi
+    } >"$config/cfg/display.kdl"
+}
+
+write_device_config
+seed_user_config
+
+# A config that doesn't load would leave a bare desktop. Set it aside instead.
+if ! "${THOR_NIRI:-/usr/bin/niri}" validate -c "$config/config.kdl" 2>/dev/null; then
+    broken=$config.broken-$(date +%Y%m%d-%H%M%S)
+    mv "$config" "$broken"
+    logger -t thor-pond "niri could not load $config, kept as $broken" || true
+    write_device_config
+    seed_user_config
+fi
+
+# Game Mode turns the bottom touchscreen off.
+if [[ -n "${ARMADA_SECONDARY_TOUCHSCREEN:-}" ]]; then
+    "${ARMADA_TOUCHSCREEN_INHIBIT:-/usr/libexec/armada/touchscreen-inhibit}" \
+        "$ARMADA_SECONDARY_TOUCHSCREEN" 0 2>/dev/null || true
+fi
+
+export XDG_CURRENT_DESKTOP=niri
+export XDG_SESSION_DESKTOP=niri
+export XDG_SESSION_TYPE=wayland
+export DESKTOP_SESSION=pond
+export QT_QPA_PLATFORMTHEME=kde
+# Pond finds its shell through this, as /etc is not ours to write to.
+export XDG_CONFIG_DIRS=$pond/xdg:${XDG_CONFIG_DIRS:-/etc/xdg}
+
+"$systemctl" --user stop graphical-session.target || true
+exec "${THOR_NIRI_SESSION:-/usr/bin/niri-session}"

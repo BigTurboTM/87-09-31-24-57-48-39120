@@ -6,6 +6,7 @@
 
 - **Sticks:** a response curve in the controller driver. Small movements are finer, a full push is still full speed. The controller also reports smaller movements, more often.
 - **CPU:** the Eco and Balanced profiles use the `schedutil` governor, which lets the kernel place work on the most efficient cores.
+- **Desktop:** a third choice for Desktop Mode, made for touch and both screens. Armada's two Plasma desktops stay, and Plasma stays the default.
 - **Background programs:** desktop and office leftovers no longer start (see below), and battery readings for Steam no longer start five new processes every two seconds.
 - **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes. Ten power converters are no longer held in high-power mode, asleep or awake, which is how Android runs them.
 
@@ -33,6 +34,22 @@ thor-sticks 40 right        one stick only
 
 Changes apply immediately and are kept. Calibrating the sticks in Armada Control still works and is worth doing once.
 
+## Desktop
+
+The desktop is [Pond](https://github.com/bflycomputer/pond-interface), adapted for the Thor. To use it, pick Pond Desktop in Armada Control, or run `thor-desktop pond` in a terminal, and then switch to Desktop Mode. `thor-desktop plasma` goes back.
+
+Apps open on the top screen and sit side by side in a row. Each fills the screen, and Resize lets two share it. The bottom screen has your apps, volume, brightness and window buttons. Once a window is open, it becomes a keyboard and trackpad that stay there; Apps and Keyboard switch between the two.
+
+- **Trackpad:** one finger moves the mouse on the top screen, and a tap clicks. Two fingers scroll, and tap for a right click. Tap and then hold to drag.
+- **Shift, Ctrl and Alt** stay down for the next key when tapped, or work like real ones when held. The keys are a US layout.
+- **Swipe along the bottom edge** of a screen to move between its windows.
+- **Swipe up from the bottom edge** to see all windows.
+- **Game Mode** on the bottom screen leaves the desktop. It closes your apps, so it asks for a second tap.
+
+The screens turn off after 5 idle minutes, and on battery the Thor sleeps after 15. Settings, System, Sleep changes both.
+
+Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a change there stops the desktop from starting, the next start sets the settings aside as `~/.config/niri.broken-<date>` and begins with fresh ones.
+
 ## Background programs
 
 ```
@@ -48,9 +65,10 @@ Off by default: Fedora's crash reporter, network name announcements, company log
 `.github/workflows/build.yml` runs on every change here and checks for a new stable Armada release once a day. It takes Armada's published image, rebuilds only the stick driver from the exact source of that release, and adds one layer with our files. If Armada changes something we depend on, the build stops and the last good version stays published.
 
 - `driver/`: the curve, the driver patch, and the check that the driver fits Armada's kernel
+- `desktop/`: how Pond's desktop is built, our changes to it and to [niri](https://github.com/niri-wm/niri), the window manager under it, and the bottom screen's controls (`deck/`) with their way to type and move the mouse (`input/`). `desktop/test/` runs the result on two virtual screens with virtual touchscreens and keeps pictures of it.
 - `rootfs/`: files added to the system
 - `backports/`: things a later Armada release already has, used until it arrives
 - `build/`: how the changes (and the early boot image, which has its own copy of the stick driver) are applied and packed
 - `tests/`: `cc -o /tmp/t tests/test_curve.c && /tmp/t` and `python3 -m unittest discover tests`
 
-The driver patch is GPL-2.0-only, like the driver it changes. Images are not signed yet.
+The driver patch is GPL-2.0-only, like the driver it changes. The niri patch is GPL-3.0-or-later, like niri. Pond is BSD-3-Clause, Quickshell is LGPL-3.0-only and its fonts are OFL-1.1. Images are not signed yet.

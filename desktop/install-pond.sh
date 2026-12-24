@@ -1,0 +1,29 @@
+#!/bin/bash
+# Add Pond's own files, with our changes, to what build-programs.sh made.
+# Usage: install-pond.sh <repo> <directory>
+set -euo pipefail
+
+repo=$1
+out=$2
+pond=$out/usr/share/pond-interface
+qml=$out/usr/lib64/qt6/qml/Pond
+source "$repo/desktop/versions.env"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+git init -q "$work"
+cd "$work"
+git fetch -q --depth 1 https://github.com/bflycomputer/pond-interface "$POND_COMMIT"
+git checkout -q FETCH_HEAD
+git apply "$repo/desktop/patches/pond.patch"
+
+find . -name __pycache__ -prune -exec rm -r {} +
+rm wallpaper/included/*.jpg
+cp -r shell screenshot wallpaper config "$pond/"
+cp -r "$repo/desktop/deck" "$pond/shell/deck"
+mkdir -p "$pond/xdg/quickshell"
+ln -s ../../shell "$pond/xdg/quickshell/pond-shell"
+cp -r wallpaper/desktop "$qml/Wallpaper"
+cp -r wallpaper/daylight "$qml/Daylight"
+cp -r screenshot/{qmldir,*.qml,assets,clipboard.py} "$qml/Screenshot/"
+install -D -m 0644 LICENSE "$out/usr/share/licenses/pond-interface/LICENSE"

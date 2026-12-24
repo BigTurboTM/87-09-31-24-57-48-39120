@@ -1,0 +1,6 @@
+#!/bin/bash
+# The Thor's own settings, with the virtual screens' names.
+source /run/test.env
+export ARMADA_MODEL
+/usr/libexec/armada/device-env |
+    sed -e "s/=DSI-2$/=$TEST_TOP/" -e "s/=DSI-1$/=$TEST_BOTTOM/"
