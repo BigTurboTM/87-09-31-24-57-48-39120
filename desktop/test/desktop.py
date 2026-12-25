@@ -181,6 +181,10 @@ def game_keyboard():
         return
     wait("the system sees a keyboard and a mouse", lambda: {"device keyboard KEYBOARD", "device trackpad MOUSE"}
          <= set(seen.read_text().splitlines()), 10)
+    # Like in gamescope. An X11 window can't ask niri for it before it is shown.
+    keyboard = next(w["id"] for w in windows() if w["app_id"] == "thor-game-keyboard")
+    subprocess.run(["niri", "msg", "action", "fullscreen-window", "--id", str(keyboard)], check=False)
+    wait("it fills the screen", lambda: next(w for w in windows() if w["id"] == keyboard)["layout"]["window_size"] == [853, 480], 5)
     wait("Android games on the top screen keep the controller",
          lambda: not (runtime / "armada-bottom-screen-active").exists(), 1)
     picture("10-game-keyboard")
@@ -304,9 +308,9 @@ def main():
                  lambda got: got == pangram * 2, lambda: type_fast(pangram * 2, apart, held, interval))
     reported("double letters with two thumbs", lambda got: got == "balloon sleep little " * 2,
              lambda: type_fast("balloon sleep little " * 2, 70, 100))
-    # Longer than programs wait before they repeat a key.
-    reported("a key whose finger is gone goes up by itself", lambda got: 1 < len(got) < 100 and set(got) == {"e"},
-             lambda: type_fast("e", 100, 6000))
+    # Programs repeat it about 25 times a second until then.
+    reported("a key whose finger doesn't move goes up by itself", lambda got: 1 < len(got) < 80 and set(got) == {"e"},
+             lambda: touch("bottom", *e, seconds=6))
     # "teh" as a new word, with the suggestion at the lower left of the trackpad. It goes back over "eh ".
     h, space = (0.597, 0.616), (0.59, 0.912)
     reported("a word with a mistake can be fixed", lambda got: got == " teh \x7f\x7f\x7fhe ",
