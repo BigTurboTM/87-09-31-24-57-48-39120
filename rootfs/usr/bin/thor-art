@@ -1,17 +1,22 @@
 #!/usr/bin/python3
 """Choose the picture a new terminal shows."""
+from base64 import b64encode
 import json
 import os
 from pathlib import Path
 import sys
 import time
+from zlib import crc32
 
 ART = Path(os.environ.get("THOR_ART", "/usr/share/thor/terminal-art"))
 HOME = Path.home()
 CHOICE = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "thor/terminal-art"
 WALLPAPER = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "pond-interface/wallpaper.json"
-# desktop/fastfetch.jsonc shows this file.
-PICTURE = HOME / ".cache/thor/terminal-art.png"
+# desktop/fastfetch.jsonc in the repository, with the colors it has there.
+DETAILS = Path(os.environ.get("THOR_DETAILS", "/usr/share/pond-interface/xdg/fastfetch/config.jsonc"))
+DETAILS_SKY = "a3797e"
+# The details show terminal-art.png; terminal-shell passes details.jsonc to fastfetch.
+CACHE = HOME / ".cache/thor"
 USAGE = """usage: thor-art [mono|color]
 
   mono    one color, taken from the wallpaper (default)
@@ -112,45 +117,53 @@ def from_sky(color):
     return readable(to_lab(bytes.fromhex(color)))
 
 
-def tint(png, color):
-    """Color the picture by changing only its palette: 16 greys, each with 16 opacities."""
-    from zlib import crc32
+def tint(png, color, shine=.6):
+    """Color a picture by changing only its palette: 16 greys, each with 16 opacities."""
     palette = bytearray()
     for grey in range(16):
         v = (grey / 15) ** .75
         # The brightest parts turn white.
-        white = max(0, v - .6) / .4 * .6
+        white = max(0, v - .6) / .4 * shine
         palette += bytes(round((c + (255 - c) * white) * v) for c in color) * 16
     start = png.index(b"PLTE")
     chunk = b"PLTE" + palette
     return png[:start] + chunk + crc32(chunk).to_bytes(4, "big") + png[start + len(chunk) + 4:]
 
 
+def shades(color):
+    """The details' two colors as fastfetch writes them: names, then values."""
+    return ";".join(map(str, color)), ";".join(str(round(c * .7)) for c in color)
+
+
+def recolor(details, color):
+    for old, new in zip(shades(from_sky(DETAILS_SKY)), shades(color)):
+        details = details.replace(old, new)
+    return details.replace(b64encode(b"/usr/share/thor/terminal-art/flourish.png").decode(),
+                           b64encode(bytes(CACHE / "flourish.png")).decode())
+
+
 def update():
-    """Bring the picture up to date. Quick when nothing changed, since every new terminal runs it."""
-    path = None
-    if choice() == "color":
-        source = ART / "color.png"
-        key = "color"
-    else:
-        source = ART / "mono.png"
-        path = wallpaper()
-        key = f"{path} {os.stat(path).st_mtime_ns}" if path else sky()
-    key += f" {source.stat().st_size}"
-    seen = PICTURE.with_suffix(".key")
+    """Bring the pictures up to date. Quick when nothing changed, since every new terminal runs it."""
+    version, path = choice(), wallpaper()
+    details = DETAILS.read_text()
+    art, flourish = (ART / f"{version}.png").read_bytes(), (ART / "flourish.png").read_bytes()
+    key = f"{version} {crc32(details.encode() + art + flourish)} "
+    key += f"{path} {os.stat(path).st_mtime_ns}" if path else sky()
+    seen = CACHE / "key"
     try:
-        if seen.read_text() == key and PICTURE.exists():
+        if seen.read_text() == key and (CACHE / "terminal-art.png").exists():
             return
     except OSError:
         pass
-    png = source.read_bytes()
-    if source.name == "mono.png":
-        png = tint(png, from_wallpaper(path) if path else from_sky(sky()))
-    PICTURE.parent.mkdir(parents=True, exist_ok=True)
-    for file, data in ((PICTURE, png), (seen, key.encode())):
-        new = file.with_name(f"{file.name}.{os.getpid()}")
+    color = from_wallpaper(path) if path else from_sky(sky())
+    CACHE.mkdir(parents=True, exist_ok=True)
+    for name, data in (("terminal-art.png", tint(art, color) if version == "mono" else art),
+                       ("flourish.png", tint(flourish, color, shine=0)),
+                       ("details.jsonc", recolor(details, color).encode()),
+                       ("key", key.encode())):
+        new = CACHE / f"{name}.{os.getpid()}"
         new.write_bytes(data)
-        new.replace(file)
+        new.replace(CACHE / name)
 
 
 def choice():

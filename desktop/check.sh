@@ -50,6 +50,7 @@ thor-art update || die "thor-art can't color the picture"
 
 # What a new terminal shows. A mistake in the settings would bring back fastfetch's own.
 XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg fastfetch --show-errors | tee /dev/stderr | grep -q 'OS Age' || die "fastfetch doesn't use our settings"
+fastfetch --show-errors -c "$HOME/.cache/thor/details.jsonc" | grep -q 'OS Age' || die "fastfetch can't read what thor-art made"
 
 # Pond's helpers are Python: everything they import has to be here.
 python3 -I - /usr/share/pond-interface/shell <<'PY' || die "Pond's helpers miss Python modules"

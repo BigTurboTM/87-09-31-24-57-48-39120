@@ -1,6 +1,6 @@
 // Pond's config/fastfetch/config.jsonc, made to fit the Thor's top screen: 75 by 23
-// characters. It can't read the image without ImageMagick, so kitty does that.
-// thor-art makes the picture.
+// characters. It can't read the images without ImageMagick, so kitty does that.
+// thor-art makes the pictures, and a copy of this file in the wallpaper's color.
 {
   "logo": {
     "type": "kitty-direct",
@@ -12,36 +12,30 @@
   "display": {
     "separator": "  ",
     "brightColor": false,
-    "disableLinewrap": true
+    "disableLinewrap": true,
+    "color": {"output": "38;2;158;115;120"},
+    "percent": {"color": {"green": "38;2;158;115;120", "yellow": "38;2;158;115;120", "red": "38;2;158;115;120"}}
   },
   "modules": [
-    {
-      "type": "custom",
-      "key": " ",
-      "format": "\u001b[30m󵄐  \u001b[31m󵄑  \u001b[32m󵄒  \u001b[33m󵄓  \u001b[34m󵄔  \u001b[35m󵄕  \u001b[36m󵄖  \u001b[37m󵄗  \u001b[0m"
-    },
+    // Kitty draws flourish.png here, 42 characters wide and 2 high. The end is its path in base64.
+    {"type": "custom", "format": "\u001b_Ga=T,f=100,t=f,c=42,r=2,C=1,q=2;L3Vzci9zaGFyZS90aG9yL3Rlcm1pbmFsLWFydC9mbG91cmlzaC5wbmc=\u001b\\"},
     "break",
-    {"type": "os", "key": "╭─ OS:", "keyColor": "magenta", "format": "{pretty-name}"},
-    {"type": "kernel", "key": "├─ Kernel:", "keyColor": "magenta", "format": "{release}"},
-    {"type": "wm", "key": "├─ Window manager:", "keyColor": "magenta", "format": "{pretty-name}"},
-    {"type": "terminal", "key": "╰─ Terminal:", "keyColor": "magenta"},
     "break",
-    {"type": "host", "key": "╭─ Device:", "keyColor": "yellow", "format": "{name}"},
-    {"type": "cpu", "key": "├─ CPU:", "keyColor": "yellow", "format": "{name}"},
-    {"type": "gpu", "key": "├─ GPU:", "keyColor": "yellow", "format": "{name}"},
-    {"type": "display", "key": "├─ Displays:", "keyColor": "yellow", "compactType": "original"},
+    {"type": "os", "key": "\u001b[0;38;2;158;115;120m╭─ \u001b[1;38;2;226;164;172mOS", "format": "{pretty-name}"},
+    {"type": "kernel", "key": "\u001b[0;38;2;158;115;120m├─ \u001b[1;38;2;226;164;172mKernel", "format": "{release}"},
+    {"type": "wm", "key": "\u001b[0;38;2;158;115;120m├─ \u001b[1;38;2;226;164;172mWindow manager", "format": "{pretty-name}"},
+    {"type": "terminal", "key": "\u001b[0;38;2;158;115;120m╰─ \u001b[1;38;2;226;164;172mTerminal"},
+    "break",
+    {"type": "host", "key": "\u001b[0;38;2;158;115;120m╭─ \u001b[1;38;2;226;164;172mDevice", "format": "{name}"},
+    {"type": "cpu", "key": "\u001b[0;38;2;158;115;120m├─ \u001b[1;38;2;226;164;172mCPU", "format": "{name}"},
+    {"type": "gpu", "key": "\u001b[0;38;2;158;115;120m├─ \u001b[1;38;2;226;164;172mGPU", "format": "{name}"},
+    {"type": "display", "key": "\u001b[0;38;2;158;115;120m├─ \u001b[1;38;2;226;164;172mDisplays", "compactType": "original"},
     // The system itself is a read-only image, so its own disk is always full.
-    {"type": "disk", "key": "├─ Storage:", "keyColor": "yellow", "folders": "/var", "format": "{size-used} / {size-total} ({size-percentage})"},
-    {"type": "memory", "key": "├─ Memory:", "keyColor": "yellow"},
-    {"type": "swap", "key": "╰─ Swap:", "keyColor": "yellow"},
+    {"type": "disk", "key": "\u001b[0;38;2;158;115;120m├─ \u001b[1;38;2;226;164;172mStorage", "folders": "/var", "format": "{size-used} / {size-total} ({size-percentage})"},
+    {"type": "memory", "key": "\u001b[0;38;2;158;115;120m├─ \u001b[1;38;2;226;164;172mMemory"},
+    {"type": "swap", "key": "\u001b[0;38;2;158;115;120m╰─ \u001b[1;38;2;226;164;172mSwap"},
     "break",
-    {"type": "disk", "key": "╭─ OS Age:", "keyColor": "green", "folders": "/var", "format": "{days} days"},
-    {"type": "uptime", "key": "╰─ Uptime:", "keyColor": "green"},
-    "break",
-    {
-      "type": "custom",
-      "key": " ",
-      "format": "\u001b[90m󵄘  \u001b[91m󵄙  \u001b[92m󵄚  \u001b[93m󵄛  \u001b[94m󵄜  \u001b[95m󵄝  \u001b[96m󵄞  \u001b[97m󵄟  \u001b[0m"
-    }
+    {"type": "disk", "key": "\u001b[0;38;2;158;115;120m╭─ \u001b[1;38;2;226;164;172mOS Age", "folders": "/var", "format": "{days} days"},
+    {"type": "uptime", "key": "\u001b[0;38;2;158;115;120m╰─ \u001b[1;38;2;226;164;172mUptime"}
   ]
 }

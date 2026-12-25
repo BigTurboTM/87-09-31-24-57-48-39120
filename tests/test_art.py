@@ -13,6 +13,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "rootfs/usr/bin/thor-art"
 ART = REPO / "rootfs/usr/share/thor/terminal-art"
+DETAILS = REPO / "desktop/fastfetch.jsonc"
 tool = runpy.run_path(str(SCRIPT))
 
 
@@ -40,6 +41,15 @@ class Colors(unittest.TestCase):
         tool["readable"](tool["second_color"]([(0, 0, 0)] * 50))
 
 
+class Details(unittest.TestCase):
+    def test_everything_takes_the_color(self):
+        old = DETAILS.read_text()
+        new = tool["recolor"](old, (10, 20, 30))
+        self.assertEqual(old.count("38;2;"), new.count("38;2;10;20;30m") + new.count("38;2;7;14;21"))
+        self.assertIn("38;2;10;20;30m", new)
+        self.assertNotEqual(old.split("q=2;")[1][:60], new.split("q=2;")[1][:60])
+
+
 class Picture(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -48,7 +58,7 @@ class Picture(unittest.TestCase):
         self.picture = self.home / ".cache/thor/terminal-art.png"
 
     def run_tool(self, *args):
-        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "THOR_ART": str(ART)}
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "THOR_ART": str(ART), "THOR_DETAILS": str(DETAILS)}
         return subprocess.run([sys.executable, SCRIPT, *args], env=env, text=True, capture_output=True)
 
     def test_only_the_palette_changes(self):

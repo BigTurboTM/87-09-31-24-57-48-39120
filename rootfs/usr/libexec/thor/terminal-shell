@@ -2,15 +2,19 @@
 # What kitty opens: a picture with details about the Thor, then the user's shell.
 
 greet() {
-    local rows columns
+    local rows columns details=(-c ~/.cache/thor/details.jsonc)
 
     # In a window that shares the screen there is no room for it.
     read -r rows columns < <(stty size)
     ((columns >= 72 && rows >= 22)) || return 0
     timeout --foreground 3 thor-art update
+    # The user's own settings come first.
+    [[ ! -e ${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch/config.jsonc && -e ${details[1]} ]] || details=()
     # fastfetch takes the first program above it that isn't a shell for the terminal.
     echo bash >/proc/self/comm
-    timeout --foreground 3 fastfetch
+    timeout --foreground 3 fastfetch "${details[@]}"
+    # It leaves its last color on.
+    printf '\e[0m'
 }
 
 [[ "$TERM" != xterm-kitty ]] || greet
