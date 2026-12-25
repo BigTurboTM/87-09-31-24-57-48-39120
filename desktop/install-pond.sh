@@ -19,13 +19,20 @@ git apply "$repo/desktop/patches/pond.patch" "$repo/desktop/patches/pond-glass.p
 
 find . -name __pycache__ -prune -exec rm -r {} +
 rm wallpaper/included/*.jpg
+# Our one theme and Settings window replace these.
+cd shell
+rm themes/{Daylight,Hazel,North,Wisteria}.qml assets/appearance/*-symbol.svg assets/information/{arch,icons}.svg
+rm settings/{CategoryButton,SessionButton}.qml settings/appearance/{Accordion,ThemeButton,WallpaperPicker}.qml
+rm settings/information/Footer.qml settings/system/Time.qml battery/ProfileSelector.qml
+rm assets/settings/{appearance,bluetooth,information,system}.svg
+rm -r settings/manual assets/manual
+cd ..
 cp -r shell screenshot wallpaper config "$pond/"
 cp -r "$repo/desktop/deck" "$pond/shell/deck"
 # Our theme, for the shell, the terminal, KDE's apps and GTK's.
 theme=$repo/desktop/theme
 cp "$theme/Glass.qml" "$pond/shell/themes/"
 cp -r "$theme/icons" "$pond/shell/assets/glass"
-cp "$theme/glass-symbol.svg" "$pond/shell/assets/appearance/"
 cp "$theme/kitty.conf" "$pond/config/kitty/current-theme.conf"
 install -D -m 0644 "$theme/90-thor.gschema.override" -t "$out/usr/share/glib-2.0/schemas"
 # KDE's icon loader crashes the shell if two threads use it, so only ordinary pictures may load in the background.

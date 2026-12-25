@@ -554,8 +554,9 @@ def main():
 
     shell("settings", "open", "")
     picture("7-settings")
-    shell("settings", "open", "system")
-    picture("8-system")
+    for page in ("display", "bluetooth", "system", "information", "lock", "keybinds"):
+        shell("settings", "open", page)
+        picture(f"8-{page}")
     wait("the shell is still running", lambda: "pond-sidebar" in layers(TOP), 1)
     shell("settings", "close")
     wait("the settings close", lambda: f"pond-settings-{TOP}" not in layers(TOP), 10)
