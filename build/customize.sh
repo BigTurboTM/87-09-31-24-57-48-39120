@@ -71,7 +71,10 @@ bash -n "$steam"
 for name in load_type available_types apply_with_retry; do
     grep -q "^def $name(" /usr/libexec/armada/controller-type || die "controller-type has no $name any more"
 done
-systemd-analyze --user verify /usr/lib/systemd/user/thor-desktop-{pad,steam}.service
+# It wants a runtime directory, and nobody is logged in here.
+runtime=$(mktemp -d)
+XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-desktop-{pad,steam}.service
+rm -rf "$runtime"
 
 # --- Eco and Balanced use schedutil ---
 profiles=/usr/share/armada/power-profiles.conf
