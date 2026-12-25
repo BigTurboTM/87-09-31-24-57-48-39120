@@ -15,19 +15,26 @@ git init -q "$work"
 cd "$work"
 git fetch -q --depth 1 https://github.com/bflycomputer/pond-interface "$POND_COMMIT"
 git checkout -q FETCH_HEAD
-git apply "$repo/desktop/patches/pond.patch"
+git apply "$repo/desktop/patches/pond.patch" "$repo/desktop/patches/pond-glass.patch"
 
 find . -name __pycache__ -prune -exec rm -r {} +
 rm wallpaper/included/*.jpg
 cp -r shell screenshot wallpaper config "$pond/"
 cp -r "$repo/desktop/deck" "$pond/shell/deck"
+# Our theme, for the shell, the terminal, KDE's apps and GTK's.
+theme=$repo/desktop/theme
+cp "$theme/Glass.qml" "$pond/shell/themes/"
+cp -r "$theme/icons" "$pond/shell/assets/glass"
+cp "$theme/glass-symbol.svg" "$pond/shell/assets/appearance/"
+cp "$theme/kitty.conf" "$pond/config/kitty/current-theme.conf"
+install -D -m 0644 "$theme/90-thor.gschema.override" -t "$out/usr/share/glib-2.0/schemas"
 # The words that the keyboard suggests.
 cp "$repo/desktop/input/pad/words-en.txt" "$pond/shell/deck/"
 install -D -m 0644 "$repo/desktop/input/pad/words-en.LICENSE.txt" "$out/usr/share/licenses/thor-input/words-en.txt"
 mkdir -p "$pond/xdg/quickshell"
 ln -s ../../shell "$pond/xdg/quickshell/pond-shell"
-# The terminal that Dolphin and other programs open.
-printf '[General]\nTerminalApplication=kitty\nTerminalService=kitty.desktop\n' >"$pond/xdg/kdeglobals"
+# Also says which terminal Dolphin and other programs open.
+cp "$theme/kdeglobals" "$pond/xdg/"
 echo kitty.desktop >"$pond/xdg/xdg-terminals.list"
 # A picture and details about the Thor when a terminal opens.
 echo 'shell /usr/libexec/thor/terminal-shell' >>"$pond/config/kitty/etc/kitty.conf"

@@ -33,6 +33,15 @@ done
 
 [[ $(XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg kreadconfig6 --file kdeglobals --group General --key TerminalService) == kitty.desktop ]] ||
     die "KDE's apps would not open kitty"
+# Plasma may have saved colors for the user. Ours come first in Pond.
+mkdir -p "$HOME/.config"
+printf '[Colors:View]\nBackgroundNormal=255,255,255\n' >"$HOME/.config/kdeglobals"
+[[ $(XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg kreadconfig6 --file kdeglobals --group Colors:View --key BackgroundNormal) == 38,38,40 ]] ||
+    die "KDE's apps would not be dark"
+[[ $(XDG_CURRENT_DESKTOP=niri GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.interface color-scheme) == "'prefer-dark'" ]] ||
+    die "GTK's apps would not be dark"
+# Not grep -q: fc-list fails when nobody reads the rest of its list.
+fc-list | grep '/pond/inter/' >/dev/null || die "the theme's font is missing"
 
 # What a new terminal shows. A mistake in the settings would bring back fastfetch's own.
 XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg fastfetch --show-errors | tee /dev/stderr | grep -q 'OS Age' || die "fastfetch doesn't use our settings"

@@ -46,6 +46,7 @@ class SessionTest(Case):
         self.put("pond/config/niri/cfg/display.kdl", "a laptop")
         self.put("pond/config/niri/cfg/misc.kdl", "pond misc")
         self.put("pond/config/niri/cfg/keybinds.kdl", "pond keys")
+        self.put("pond/config/niri/cfg/rules.kdl", "pond rules")
         self.put("pond/config/kitty/kitty.conf", "pond kitty")
         self.niri = self.root / "home/.config/niri"
 
@@ -101,6 +102,14 @@ class SessionTest(Case):
             self.start()
             self.assertEqual(keys.read_text(), "binds {\n" + line.format(*after) + "}\n")
         self.assertEqual(kitty.read_text(), "mine")
+
+    def test_corners_follow_the_theme(self):
+        self.start()
+        rules = self.niri / "cfg/rules.kdl"
+        for before, after in ((12, 16), (0, 0), (8, 8)):
+            rules.write_text(f"window-rule {{\n    geometry-corner-radius {before}\n}}\n")
+            self.start()
+            self.assertEqual(rules.read_text(), f"window-rule {{\n    geometry-corner-radius {after}\n}}\n")
 
     def test_sets_a_broken_config_aside(self):
         self.start()

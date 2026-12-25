@@ -67,6 +67,8 @@ Apps that use both screens are the exception. When one fills both, its lower win
 - **Swipe up from the bottom edge** to see all windows.
 - **Game Mode** is in Settings, with the power buttons, and in the apps as "Return to Game Mode". Leaving the desktop closes your apps.
 
+The look is ours: grey glass, white line icons and the Inter font, with dark apps and grey folders to match. It is the theme "Glass" in Settings, Appearance, next to Pond's own. The last button in the sidebar hides it, and the white handle at the left edge brings it back. The theme is in `desktop/theme/`; the changes to Pond's own files are in `desktop/patches/pond-glass.patch`.
+
 The screens turn off after 5 idle minutes, and on battery the Thor sleeps after 15. Settings, System, Sleep changes both.
 
 The terminal is [kitty](https://sw.kovidgoyal.net/kitty/), as in Pond, with your settings in `~/.config/kitty/kitty.conf`. Plasma uses it too. To open something else with Super+Enter, change that line in `~/.config/niri/cfg/keybinds.kdl`, its title too.
