@@ -71,10 +71,6 @@ bash -n "$steam"
 for name in load_type available_types apply_with_retry; do
     grep -q "^def $name(" /usr/libexec/armada/controller-type || die "controller-type has no $name any more"
 done
-# It wants a runtime directory, and nobody is logged in here.
-runtime=$(mktemp -d)
-XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-desktop-{pad,steam}.service
-rm -rf "$runtime"
 
 # --- Eco and Balanced use schedutil ---
 profiles=/usr/share/armada/power-profiles.conf
@@ -105,6 +101,10 @@ mkdir -p /usr/lib/systemd/system/multi-user.target.wants
 ln -sf ../thor-schedutil.service ../thor-touch.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
 systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch}.service
+# For user units it wants a runtime directory, and nobody is logged in here.
+runtime=$(mktemp -d)
+XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-desktop-{pad,steam}.service
+rm -rf "$runtime"
 
 # --- Updates ---
 "$repo/build/own-updates.py" "$THOR_IMAGE" "$THOR_VERSION"
