@@ -11,7 +11,7 @@
 - **Main screen:** the top screen is the main one in every desktop (see below).
 - **Background programs:** desktop and office leftovers no longer start (see below), and battery readings for Steam no longer start five new processes every two seconds.
 - **Apps:** most of Armada's default apps are gone (see below).
-- **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes. Ten power converters are no longer held in high-power mode, asleep or awake, which is how Android runs them. The press that wakes it no longer sends it back to sleep, and opening the lid while it is still going to sleep keeps it awake.
+- **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes. Ten power converters are no longer held in high-power mode, asleep or awake, which is how Android runs them. The press that wakes it no longer sends it back to sleep, and opening the lid while it is still going to sleep keeps it awake. Closing the lid again soon after waking takes up to 5 seconds to work, not 30.
 
 ## Install
 
