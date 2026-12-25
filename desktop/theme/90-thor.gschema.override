@@ -1,0 +1,4 @@
+# GTK's apps, and pages in Firefox, are dark in Pond.
+[org.gnome.desktop.interface:niri]
+color-scheme='prefer-dark'
+font-name='Inter 11'

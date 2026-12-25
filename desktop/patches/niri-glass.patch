@@ -1,0 +1,189 @@
+diff --git a/src/layout/monitor.rs b/src/layout/monitor.rs
+index 53c0606..83f47cc 100644
+--- a/src/layout/monitor.rs
++++ b/src/layout/monitor.rs
+@@ -1745,7 +1745,8 @@ impl<W: LayoutElement> Monitor<W> {
+                 }
+             }
+ 
+-            ws.render_scrolling(ctx.r(), xray_pos, focus_ring, push!());
++            let overview = self.overview_progress.as_ref().map_or(0., |p| p.value());
++            ws.render_scrolling(ctx.r(), xray_pos, focus_ring, overview, push!());
+         }
+     }
+ 
+diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
+index 007bcaf..8099c16 100644
+--- a/src/layout/scrolling.rs
++++ b/src/layout/scrolling.rs
+@@ -1,3 +1,4 @@
++use std::cell::Cell;
+ use std::cmp::{max, min};
+ use std::iter::{self, zip};
+ use std::rc::Rc;
+@@ -78,6 +79,9 @@ pub struct ScrollingSpace<W: LayoutElement> {
+     /// Takes into account layer-shell exclusive zones and niri struts.
+     working_area: Rectangle<f64, Logical>,
+ 
++    /// How open the overview was when last rendered. It shows the tiles beside the working area.
++    overview: Cell<f64>,
++
+     /// Working area for this space excluding struts.
+     ///
+     /// Used for popup unconstraining. Popups can go over struts, but they shouldn't go over
+@@ -303,6 +307,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+             closing_windows: Vec::new(),
+             view_size,
+             working_area,
++            overview: Cell::new(1.),
+             parent_area,
+             scale,
+             clock,
+@@ -2903,8 +2908,10 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         mut ctx: RenderCtx<R>,
+         xray_pos: XrayPos,
+         focus_ring: bool,
++        overview: f64,
+         push: &mut dyn FnMut(ScrollingSpaceRenderElement<R>),
+     ) {
++        self.overview.set(overview);
+         let scale = Scale::from(self.scale);
+ 
+         // Draw the closing windows on top of the other windows.
+@@ -2956,6 +2963,12 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+                     continue;
+                 }
+ 
++                let uncovered = self.uncovered(tile_pos.x, tile.animated_tile_size().w);
++                tile.uncovered.set(uncovered as f32);
++                if uncovered == 0. {
++                    continue;
++                }
++
+                 let xray_pos = xray_pos.offset(tile_pos);
+                 tile.render(ctx.r(), tile_pos, xray_pos, focus_ring, &mut |elem| {
+                     push(elem.into())
+@@ -2964,6 +2977,19 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         }
+     }
+ 
++    /// How much of a tile shows beside a panel on the left, from 0 to 1.
++    ///
++    /// Tiles that scrolled past the working area would otherwise show through see-through panels
++    /// and between them.
++    fn uncovered(&self, x: f64, width: f64) -> f64 {
++        let area = self.working_area;
++        if area.loc.x <= 0. {
++            return 1.;
++        }
++        let shown = (x + width - area.loc.x) / (f64::min(width, area.size.w) * 0.35);
++        shown.clamp(self.overview.get().clamp(0., 1.), 1.)
++    }
++
+     pub fn window_under(&self, pos: Point<f64, Logical>) -> Option<(&W, HitType)> {
+         // This matches self.tiles_with_render_positions().
+         let scale = self.scale;
+@@ -3000,6 +3026,10 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+                 // Round to physical pixels.
+                 let tile_pos = tile_pos.to_physical_precise_round(scale).to_logical(scale);
+ 
++                if self.uncovered(tile_pos.x, tile.animated_tile_size().w) == 0. {
++                    continue;
++                }
++
+                 if let Some(rv) = HitType::hit_tile(tile, tile_pos, pos) {
+                     return Some(rv);
+                 }
+diff --git a/src/layout/tile.rs b/src/layout/tile.rs
+index 86c7eba..fa3a9ee 100644
+--- a/src/layout/tile.rs
++++ b/src/layout/tile.rs
+@@ -1,4 +1,5 @@
+ use core::f64;
++use std::cell::Cell;
+ use std::rc::Rc;
+ 
+ use niri_config::utils::MergeWith as _;
+@@ -96,6 +97,10 @@ pub struct Tile<W: LayoutElement> {
+     /// The animation of the tile's opacity.
+     pub(super) alpha_animation: Option<AlphaAnimation>,
+ 
++    /// How much of the tile shows while it slides under a panel, from 0 to 1.
++    pub(super) uncovered: Cell<f32>,
++    uncovered_offscreen: OffscreenBuffer,
++
+     /// Offset during the initial interactive move rubberband.
+     pub(super) interactive_move_offset: Point<f64, Logical>,
+ 
+@@ -205,6 +210,8 @@ impl<W: LayoutElement> Tile<W> {
+             move_x_animation: None,
+             move_y_animation: None,
+             alpha_animation: None,
++            uncovered: Cell::new(1.),
++            uncovered_offscreen: OffscreenBuffer::default(),
+             interactive_move_offset: Point::from((0., 0.)),
+             unmap_snapshot: None,
+             rounded_corner_damage: Default::default(),
+@@ -1331,6 +1338,9 @@ impl<W: LayoutElement> Tile<W> {
+             .as_ref()
+             .map_or(1., |alpha| alpha.anim.clamped_value()) as f32;
+ 
++        // Set just before by the space that the tile scrolls in.
++        let uncovered = self.uncovered.replace(1.);
++
+         let mut pushed = false;
+         self.window().set_offscreen_data(None);
+ 
+@@ -1384,6 +1394,34 @@ impl<W: LayoutElement> Tile<W> {
+                     warn!("error rendering tile to offscreen for alpha animation: {err:?}");
+                 }
+             }
++        } else if uncovered < 1. {
++            let mut ctx = ctx.as_gles();
++            let mut elements = Vec::new();
++            self.render_inner(
++                ctx.r(),
++                Point::new(0., 0.),
++                xray_pos,
++                focus_ring,
++                &mut |elem| elements.push(elem),
++            );
++            match self
++                .uncovered_offscreen
++                .render(ctx.renderer, scale, &elements)
++            {
++                Ok((elem, _sync, data)) => {
++                    let offset = elem.offset();
++                    let elem = elem
++                        .with_alpha(uncovered)
++                        .with_offset(location + offset);
++
++                    self.window().set_offscreen_data(Some(data));
++                    push(elem.into());
++                    pushed = true;
++                }
++                Err(err) => {
++                    warn!("error rendering tile to offscreen under a panel: {err:?}");
++                }
++            }
+         }
+ 
+         if !pushed {
+diff --git a/src/layout/workspace.rs b/src/layout/workspace.rs
+index 49548a8..0c6e604 100644
+--- a/src/layout/workspace.rs
++++ b/src/layout/workspace.rs
+@@ -1630,11 +1630,12 @@ impl<W: LayoutElement> Workspace<W> {
+         ctx: RenderCtx<R>,
+         xray_pos: XrayPos,
+         focus_ring: bool,
++        overview: f64,
+         push: &mut dyn FnMut(WorkspaceRenderElement<R>),
+     ) {
+         let scrolling_focus_ring = focus_ring && !self.floating_is_active();
+         self.scrolling
+-            .render(ctx, xray_pos, scrolling_focus_ring, &mut |elem| {
++            .render(ctx, xray_pos, scrolling_focus_ring, overview, &mut |elem| {
+                 push(elem.into())
+             });
+     }

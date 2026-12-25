@@ -13,7 +13,7 @@ Item {
   property alias lettersHidden: area.lettersHidden
   property alias hasActions: area.hasActions
   readonly property alias letters: area.letters
-  property string fontFamily: "Onest"
+  property string fontFamily: "Inter"
   // This key stays lit.
   property string litKey: ""
   readonly property color ink: "white"
