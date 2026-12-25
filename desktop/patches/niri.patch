@@ -617,7 +617,7 @@ index 00000000..2b4f34c4
 +    }
 +}
 diff --git a/src/ipc/server.rs b/src/ipc/server.rs
-index db71da6d..bc6d7439 100644
+index db71da6d..cbc482e6 100644
 --- a/src/ipc/server.rs
 +++ b/src/ipc/server.rs
 @@ -33,8 +33,9 @@ use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
@@ -631,25 +631,26 @@ index db71da6d..bc6d7439 100644
  use crate::window::Mapped;
  
  // If an event stream client fails to read events fast enough that we accumulate more than this
-@@ -517,6 +518,8 @@ fn make_ipc_window(
+@@ -517,6 +518,9 @@ fn make_ipc_window(
      workspace_id: Option<WorkspaceId>,
      layout: WindowLayout,
  ) -> niri_ipc::Window {
-+    // This locks the surface too.
++    // These lock the surface too.
++    let is_fullscreen = mapped.pending_sizing_mode().is_fullscreen();
 +    let requested_fullscreen_output = requested_fullscreen_output(mapped.toplevel());
      with_toplevel_role(mapped.toplevel(), |role| niri_ipc::Window {
          id: mapped.id().get(),
          title: role.title.clone(),
-@@ -525,6 +528,8 @@ fn make_ipc_window(
+@@ -525,6 +529,8 @@ fn make_ipc_window(
          workspace_id: workspace_id.map(|id| id.get()),
          is_focused: mapped.is_focused(),
          is_floating: mapped.is_floating(),
-+        is_fullscreen: mapped.pending_sizing_mode().is_fullscreen(),
++        is_fullscreen,
 +        requested_fullscreen_output,
          is_urgent: mapped.is_urgent(),
          layout,
          focus_timestamp: mapped.get_focus_timestamp().map(Timestamp::from),
-@@ -718,8 +723,11 @@ impl State {
+@@ -718,8 +724,11 @@ impl State {
              };
  
              let workspace_id = ws_id.map(|id| id.get());
