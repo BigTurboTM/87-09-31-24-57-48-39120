@@ -1,6 +1,5 @@
 #!/usr/bin/python3
 """Choose the picture a new terminal shows."""
-from base64 import b64encode
 import json
 import os
 from pathlib import Path
@@ -15,7 +14,7 @@ WALLPAPER = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "pond-
 # desktop/fastfetch.jsonc in the repository, with the colors it has there.
 DETAILS = Path(os.environ.get("THOR_DETAILS", "/usr/share/pond-interface/xdg/fastfetch/config.jsonc"))
 DETAILS_SKY = "a3797e"
-# The details show terminal-art.png; terminal-shell passes details.jsonc to fastfetch.
+# The details show terminal-art.png. terminal-shell draws frame.png and passes details.jsonc to fastfetch.
 CACHE = HOME / ".cache/thor"
 USAGE = """usage: thor-art [mono|color]
 
@@ -138,16 +137,15 @@ def shades(color):
 def recolor(details, color):
     for old, new in zip(shades(from_sky(DETAILS_SKY)), shades(color)):
         details = details.replace(old, new)
-    return details.replace(b64encode(b"/usr/share/thor/terminal-art/flourish.png").decode(),
-                           b64encode(bytes(CACHE / "flourish.png")).decode())
+    return details
 
 
 def update():
     """Bring the pictures up to date. Quick when nothing changed, since every new terminal runs it."""
     version, path = choice(), wallpaper()
     details = DETAILS.read_text()
-    art, flourish = (ART / f"{version}.png").read_bytes(), (ART / "flourish.png").read_bytes()
-    key = f"{version} {crc32(details.encode() + art + flourish)} "
+    art, frame = (ART / f"{version}.png").read_bytes(), (ART / "frame.png").read_bytes()
+    key = f"{version} {crc32(details.encode() + art + frame)} "
     key += f"{path} {os.stat(path).st_mtime_ns}" if path else sky()
     seen = CACHE / "key"
     try:
@@ -158,7 +156,7 @@ def update():
     color = from_wallpaper(path) if path else from_sky(sky())
     CACHE.mkdir(parents=True, exist_ok=True)
     for name, data in (("terminal-art.png", tint(art, color) if version == "mono" else art),
-                       ("flourish.png", tint(flourish, color, shine=0)),
+                       ("frame.png", tint(frame, color, shine=0)),
                        ("details.jsonc", recolor(details, color).encode()),
                        ("key", key.encode())):
         new = CACHE / f"{name}.{os.getpid()}"

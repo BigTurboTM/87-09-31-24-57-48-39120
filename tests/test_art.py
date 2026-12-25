@@ -47,7 +47,6 @@ class Details(unittest.TestCase):
         new = tool["recolor"](old, (10, 20, 30))
         self.assertEqual(old.count("38;2;"), new.count("38;2;10;20;30m") + new.count("38;2;7;14;21"))
         self.assertIn("38;2;10;20;30m", new)
-        self.assertNotEqual(old.split("q=2;")[1][:60], new.split("q=2;")[1][:60])
 
 
 class Picture(unittest.TestCase):
