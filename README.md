@@ -66,7 +66,7 @@ Apps open on the top screen and sit side by side in a row. Each fills the screen
 
 The screens turn off after 5 idle minutes, and on battery the Thor sleeps after 15. Settings, System, Sleep changes both.
 
-The terminal is [kitty](https://sw.kovidgoyal.net/kitty/), as in Pond, with your settings in `~/.config/kitty/kitty.conf`. Konsole is still installed, because Dolphin's terminal panel is part of it, and stays Plasma's default. To open it with Super+Enter instead, change that line in `~/.config/niri/cfg/keybinds.kdl`, its title too.
+The terminal is [kitty](https://sw.kovidgoyal.net/kitty/), as in Pond, with your settings in `~/.config/kitty/kitty.conf`. Plasma uses it too. To open something else with Super+Enter, change that line in `~/.config/niri/cfg/keybinds.kdl`, its title too.
 
 Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a change there stops the desktop from starting, the next start sets the settings aside as `~/.config/niri.broken-<date>` and begins with fresh ones.
 

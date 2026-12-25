@@ -8,7 +8,7 @@ kdesystemsettings.desktop
 org.kde.mobile.plasmasettings.desktop
 org.kde.qmlkonsole.desktop
 
-# Replaced by kitty. Dolphin's terminal panel still needs it.
+# Replaced by kitty
 org.kde.konsole.desktop
 
 # Small utilities
