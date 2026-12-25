@@ -36,8 +36,14 @@ ln -s ../../shell "$pond/xdg/quickshell/pond-shell"
 # Also says which terminal Dolphin and other programs open.
 cp "$theme/kdeglobals" "$pond/xdg/"
 echo kitty.desktop >"$pond/xdg/xdg-terminals.list"
+cat >>"$pond/config/kitty/etc/kitty.conf" <<'END'
+# Its letters are wide and low: this size and height keep 75 by 23 of them on the top screen.
+font_family Libertinus Mono
+font_size 10.3
+modify_font cell_height 3pt
 # A picture and details about the Thor when a terminal opens.
-echo 'shell /usr/libexec/thor/terminal-shell' >>"$pond/config/kitty/etc/kitty.conf"
+shell /usr/libexec/thor/terminal-shell
+END
 install -D -m 0644 "$repo/desktop/fastfetch.jsonc" "$pond/xdg/fastfetch/config.jsonc"
 cp -r wallpaper/desktop "$qml/Wallpaper"
 cp -r wallpaper/daylight "$qml/Daylight"

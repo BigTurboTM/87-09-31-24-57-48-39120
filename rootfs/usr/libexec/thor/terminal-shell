@@ -21,7 +21,7 @@ greet() {
     printf '\e[0m'
 }
 
-# Kitty draws it behind the text: 22 rows, one more than the picture above and below.
+# Kitty draws it behind the text. It is open at the bottom, where the prompt is.
 frame() { # <columns>
     printf '\e_Ga=T,f=100,t=f,c=%d,r=22,C=1,z=-1,q=2;%s\e\\\n' "$1" "$(printf %s ~/.cache/thor/frame.png | base64 -w0)"
 }

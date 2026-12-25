@@ -9,6 +9,8 @@
     "width": 26,
     "height": 20
   },
+  // Asking kitty for its version can end up as typed text in the shell when kitty answers late.
+  "general": {"detectVersion": false},
   "display": {
     "separator": "  ",
     "brightColor": false,
@@ -23,7 +25,7 @@
     {"type": "os", "key": "\u001b[1;38;2;226;164;172mOS", "format": "{pretty-name}"},
     {"type": "kernel", "key": "\u001b[1;38;2;226;164;172mKernel", "format": "{release}"},
     {"type": "wm", "key": "\u001b[1;38;2;226;164;172mWindow manager", "format": "{pretty-name}"},
-    {"type": "terminal", "key": "\u001b[1;38;2;226;164;172mTerminal"},
+    {"type": "command", "key": "\u001b[1;38;2;226;164;172mTerminal", "text": "kitty --version | cut -d' ' -f1,2"},
     "break",
     {"type": "host", "key": "\u001b[1;38;2;226;164;172mDevice", "format": "{name}"},
     {"type": "cpu", "key": "\u001b[1;38;2;226;164;172mCPU", "format": "{name}"},

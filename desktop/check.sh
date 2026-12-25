@@ -42,6 +42,7 @@ printf '[Colors:View]\nBackgroundNormal=255,255,255\n' >"$HOME/.config/kdeglobal
     die "GTK's apps would not be dark"
 # Not grep -q: fc-list fails when nobody reads the rest of its list.
 fc-list | grep '/pond/inter/' >/dev/null || die "the theme's font is missing"
+fc-list | grep 'LibertinusMono' >/dev/null || die "the terminal's font is missing"
 
 # A new terminal's picture takes its color from the wallpaper. Any picture will do as one.
 mkdir -p "$HOME/.config/pond-interface"

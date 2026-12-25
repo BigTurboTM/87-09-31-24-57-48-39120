@@ -196,7 +196,7 @@ fetch_fonts() {
     fetch_font ibmplexmono/IBMPlexMono-Regular.ttf "$PLEX_MONO_SHA256" IBMPlexMono-Regular.ttf
     fetch_font ibmplexmono/IBMPlexMono-Medium.ttf "$PLEX_MONO_MEDIUM_SHA256" IBMPlexMono-Medium.ttf
     # The terminal.
-    fetch_font 'jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf' "$JETBRAINS_MONO_SHA256" JetBrainsMono.ttf
+    fetch_font libertinusmono/LibertinusMono-Regular.ttf "$LIBERTINUS_MONO_SHA256" LibertinusMono-Regular.ttf
 }
 
 fetch_fonts

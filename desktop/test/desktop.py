@@ -400,6 +400,13 @@ def main():
     wait("a new terminal opens", lambda: len(windows()) == 6, 30)
     time.sleep(5)
     picture("4-new-terminal")
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty", "sh", "-c",
+                    f"sleep 3; stty size > {HOME}/terminal-size"], check=False)
+    size = HOME / "terminal-size"
+    wait("a terminal has room for the picture and its frame",
+         lambda: size.exists() and (s := size.read_text().split()) and int(s[0]) >= 23 and int(s[1]) >= 75, 20)
+    print("      terminal:", size.read_text().strip(), "(rows, columns)")
+    wait("and that terminal is gone", lambda: len(windows()) == 6, 10)
     # At its prompt, kitty closes without asking.
     subprocess.run(["niri", "msg", "action", "close-window"], check=False)
     wait("and closes without a question", lambda: len(windows()) == 5, 10)
