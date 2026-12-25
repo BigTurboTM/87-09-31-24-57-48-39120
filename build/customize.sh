@@ -105,6 +105,8 @@ systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch}.service
 runtime=$(mktemp -d)
 XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-desktop-{pad,steam}.service
 rm -rf "$runtime"
+[[ $(systemd-analyze cat-config systemd/logind.conf | grep '^HoldoffTimeoutSec=' | tail -n 1) == HoldoffTimeoutSec=5s ]] ||
+    die "something else sets how long the lid is ignored"
 
 # --- Updates ---
 "$repo/build/own-updates.py" "$THOR_IMAGE" "$THOR_VERSION"
