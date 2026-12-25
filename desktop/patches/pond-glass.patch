@@ -7,6 +7,19 @@ index 2850005..1cdbc0b 100644
  dynamic_background_opacity yes
  font_family JetBrains Mono
  watcher /usr/share/pond-interface/config/kitty/agent-status.py
+diff --git a/config/niri/cfg/keybinds.kdl b/config/niri/cfg/keybinds.kdl
+index 13a8c13..5d199c0 100644
+--- a/config/niri/cfg/keybinds.kdl
++++ b/config/niri/cfg/keybinds.kdl
+@@ -16,7 +16,7 @@ binds {
+ 
+     // ─── Shell ───
+     // Optional: uncomment to enable.
+-    // Settings pages: appearance, display, system, mouse, keyboard, timezone, information, manual
++    // Settings pages: appearance, display, system, mouse, keyboard, timezone, information
+     // Mod+Shift+Comma                     repeat=false hotkey-overlay-title="Open Display Settings" { spawn "qs" "-c" "pond-shell" "ipc" "call" "settings" "open" "display"; }
+ 
+     // ─── Media Controls ───
 diff --git a/config/niri/cfg/rules.kdl b/config/niri/cfg/rules.kdl
 index 83be665..de22bd7 100644
 --- a/config/niri/cfg/rules.kdl
@@ -439,37 +452,55 @@ index 7a45b68..c2ac635 100644
  
      Behavior on opacity {
 diff --git a/shell/Theme.qml b/shell/Theme.qml
-index 2cdd3ae..117f33a 100644
+index 2cdd3ae..7e93bb1 100644
 --- a/shell/Theme.qml
 +++ b/shell/Theme.qml
-@@ -7,13 +7,15 @@ import "themes" as Themes
+@@ -1,56 +1,29 @@
+ pragma Singleton
+ import QtQuick
+-import QtCore
+ import Quickshell
+-import Quickshell.Io
+ import "themes" as Themes
  
  Singleton {
    id: root
 -  property string name: "daylight"
-+  property string name: "glass"
-   readonly property var schemes: ({
+-  readonly property var schemes: ({
 -    unthemed: unthemedScheme, daylight: daylightScheme,
-+    glass: glassScheme, unthemed: unthemedScheme, daylight: daylightScheme,
-     hazel: hazelScheme, wisteria: wisteriaScheme, north: northScheme
-   })
-   readonly property Themes.Unthemed colors: schemes[name]
+-    hazel: hazelScheme, wisteria: wisteriaScheme, north: northScheme
+-  })
+-  readonly property Themes.Unthemed colors: schemes[name]
++  readonly property Themes.Unthemed colors: Themes.Glass {}
    readonly property bool translucent: colors.translucent
+-  readonly property Themes.Unthemed unthemedScheme: Themes.Unthemed {}
+-  readonly property Themes.Daylight daylightScheme: Themes.Daylight {}
+-  readonly property Themes.Hazel hazelScheme: Themes.Hazel {}
+-  readonly property Themes.Wisteria wisteriaScheme: Themes.Wisteria {}
+-  readonly property Themes.North northScheme: Themes.North {}
 +  readonly property bool glass: colors.glass
-+  readonly property Themes.Glass glassScheme: Themes.Glass {}
-   readonly property Themes.Unthemed unthemedScheme: Themes.Unthemed {}
-   readonly property Themes.Daylight daylightScheme: Themes.Daylight {}
-   readonly property Themes.Hazel hazelScheme: Themes.Hazel {}
-@@ -36,21 +38,21 @@ Singleton {
-     onLoaded: {
-       try {
-         const theme = JSON.parse(text()).theme;
--        root.name = Object.keys(schemes).includes(theme) ? theme : "daylight";
-+        root.name = Object.keys(schemes).includes(theme) ? theme : "glass";
-       } catch (error) { console.warn("Could not read theme selection:", error); }
-     }
-   }
+   readonly property color sidebarCardOutline: colors.sidebarCardOutline
+   readonly property color sidebarCardFill: colors.sidebarCardFill
+   readonly property color sidebarCardHoverFill: colors.sidebarCardHoverFill
+   readonly property color sidebarHoverFill: colors.sidebarHoverFill
+   readonly property color sidebarClearFill: colors.sidebarClearFill
  
+-  function reload() { themeFile.reload(); }
+-
+-  FileView {
+-    id: themeFile
+-    path: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/pond-interface/theme.json"
+-    watchChanges: true
+-    printErrors: false
+-    onFileChanged: reload()
+-    onLoaded: {
+-      try {
+-        const theme = JSON.parse(text()).theme;
+-        root.name = Object.keys(schemes).includes(theme) ? theme : "daylight";
+-      } catch (error) { console.warn("Could not read theme selection:", error); }
+-    }
+-  }
+-
    readonly property color sidebarInnerOutline: colors.sidebarInnerOutline
 -  readonly property int sidebarOuterMargin: 10
 -  readonly property int sidebarCardExpandedWidth: 156
@@ -490,7 +521,7 @@ index 2cdd3ae..117f33a 100644
    readonly property color sidebarBackground: colors.sidebarBackground
    readonly property color sidebarBorder: colors.sidebarBorder
    readonly property color sidebarDivider: colors.sidebarDivider
-@@ -67,11 +69,13 @@ Singleton {
+@@ -67,11 +40,13 @@ Singleton {
    readonly property color workspaceNumberDragBackground: colors.workspaceNumberDragBackground
    readonly property color workspaceDragBackground: colors.workspaceDragBackground
    readonly property real workspaceDragGlyphScale: translucent ? 13.913043975830078 / 16 : 1
@@ -507,7 +538,7 @@ index 2cdd3ae..117f33a 100644
    readonly property int workspaceRowPitch: workspaceControlSize + workspaceRowGap
    readonly property int workspaceCollapsedControlPitch:
        workspaceCollapsedControlSize + workspaceCollapsedControlGap
-@@ -79,8 +83,8 @@ Singleton {
+@@ -79,8 +54,8 @@ Singleton {
    readonly property int workspaceContentPadding: (sidebarCardExpandedWidth
        - workspaceGridColumns * workspaceControlSize
        - (workspaceGridColumns - 1) * workspaceControlGap) / 2
@@ -518,7 +549,7 @@ index 2cdd3ae..117f33a 100644
    readonly property int workspaceGridColumns: 3
    readonly property int workspaceGridMinimumRows: 3
    readonly property int workspaceGridMinimumHeight: workspaceContentPadding * 2
-@@ -94,8 +98,12 @@ Singleton {
+@@ -94,8 +69,12 @@ Singleton {
    readonly property int mediaControlSize: 20
    readonly property int mediaRevealDuration: 180
    readonly property int sidebarStrokeWidth: 1
@@ -661,44 +692,6 @@ index 7895f8f..281e569 100644
    color: "transparent"
    implicitWidth: card.width + 68
    implicitHeight: card.height + (fullscreen ? 54 : 145)
-diff --git a/shell/battery/ProfileSelector.qml b/shell/battery/ProfileSelector.qml
-index b3851ef..c126705 100644
---- a/shell/battery/ProfileSelector.qml
-+++ b/shell/battery/ProfileSelector.qml
-@@ -23,6 +23,7 @@ Item {
-     height: 5
-     topLeftRadius: 2
-     topRightRadius: 2
-+    visible: !Shell.Theme.glass
-     color: Settings.Style.menuControl
-   }
- 
-@@ -32,7 +33,7 @@ Item {
-     width: root.width
-     height: 136
-     radius: Settings.Style.radius
--    color: Settings.Style.menuControl
-+    color: Shell.Theme.glass ? Settings.Style.menuCard : Settings.Style.menuControl
- 
-     MouseArea { anchors.fill: parent }
- 
-@@ -49,14 +50,14 @@ Item {
-           width: 40
-           height: 40
-           iconSource: Qt.resolvedUrl("../assets/battery/" + modelData.icon
--              + (selected || highlighted ? "-active" : "") + ".svg")
-+              + (!Shell.Theme.glass && (selected || highlighted) ? "-active" : "") + ".svg")
-           glyphOpacity: !available ? 0.2 : selected || highlighted ? 1 : 0.5
- 
-           Rectangle {
-             anchors.fill: parent
-             z: -1
-             radius: width / 2
--            color: button.selected ? Qt.alpha(button.accent, 0.1)
-+            color: button.selected ? Qt.alpha(button.accent, Shell.Theme.glass ? 0.2 : 0.1)
-                 : button.highlighted ? Shell.PanelStyle.rowHover : "transparent"
-           }
- 
 diff --git a/shell/battery/State.qml b/shell/battery/State.qml
 index 132a199..5c9ff3d 100644
 --- a/shell/battery/State.qml
@@ -1306,23 +1299,67 @@ index 997924a..798330f 100644
    property real reveal: requested ? 1 : 0
    property var displayedNotification: ({})
    readonly property real cardHeight: toastCard.implicitHeight
-diff --git a/shell/settings/CategoryButton.qml b/shell/settings/CategoryButton.qml
-index 2ecb613..a14fdea 100644
---- a/shell/settings/CategoryButton.qml
-+++ b/shell/settings/CategoryButton.qml
-@@ -141,9 +141,9 @@ Item {
-       text: root.accessibleName
-       color: Shell.Theme.colors.text
-       font.family: Shell.Theme.titleFontFamily
--      font.weight: Font.Normal
--      font.pixelSize: 32
--      font.letterSpacing: -0.64
-+      font.weight: Settings.Style.titleWeight
-+      font.pixelSize: Settings.Style.titleSize
-+      font.letterSpacing: Settings.Style.titleSpacing
-     }
-   }
- 
+diff --git a/shell/settings/Bluetooth.qml b/shell/settings/Bluetooth.qml
+new file mode 100644
+index 0000000..eded92b
+--- /dev/null
++++ b/shell/settings/Bluetooth.qml
+@@ -0,0 +1,55 @@
++pragma ComponentBehavior: Bound
++import QtQuick
++import "." as Settings
++import ".." as Shell
++import "../bluetooth" as Bluetooth
++
++// The switch and the known devices. The rest is in the sidebar's panel.
++Settings.Modal {
++  id: root
++  objectName: "bluetoothPanel"
++  title: "Bluetooth"
++  contentHeight: fields.height + Settings.Style.pageInset
++
++  function status(device) {
++    if (Bluetooth.State.isBusy(device.path) || device.nativeBusy) return "One moment…";
++    if (Bluetooth.State.failed(device.path)) return "Didn’t work";
++    if (!device.connected) return "Not connected";
++    return device.battery >= 0 ? "Connected, " + Math.round(device.battery) + "%" : "Connected";
++  }
++
++  Column {
++    id: fields
++    x: Settings.Style.pageInset; width: root.width - 2 * x; spacing: Settings.Style.rowGap
++    Settings.Field {
++      objectName: "bluetoothPower"
++      width: parent.width; toggle: true
++      enabled: Bluetooth.State.available && !Bluetooth.State.powerBusy
++      opacity: Bluetooth.State.available ? 1 : 0.4
++      title: Bluetooth.State.available ? "Bluetooth" : "No Bluetooth found"
++      checked: Bluetooth.State.enabled
++      onToggled: checked => Bluetooth.State.setEnabled(checked)
++    }
++    Repeater {
++      model: Bluetooth.State.enabled ? Bluetooth.State.pairedDevices : []
++      delegate: Settings.Field {
++        required property var modelData
++        width: fields.width
++        title: modelData.name; value: root.status(modelData)
++        onClicked: Bluetooth.State.activate(modelData)
++      }
++    }
++    Settings.Field {
++      objectName: "bluetoothMore"
++      width: parent.width; navigation: true
++      visible: Bluetooth.State.enabled
++      title: "Add or manage devices"
++      onClicked: Settings.State.openBluetooth()
++    }
++    Text {
++      width: parent.width; visible: !!Bluetooth.State.errorText
++      text: Bluetooth.State.errorText; color: "#ffb4ab"; wrapMode: Text.Wrap
++      font.family: Shell.Theme.fontFamily; font.pixelSize: 13
++    }
++  }
++}
 diff --git a/shell/settings/Dropdown.qml b/shell/settings/Dropdown.qml
 index 3e627b4..cb3cf5d 100644
 --- a/shell/settings/Dropdown.qml
@@ -1339,7 +1376,7 @@ index 3e627b4..cb3cf5d 100644
      ListView {
        id: list
 diff --git a/shell/settings/Field.qml b/shell/settings/Field.qml
-index 43fdc93..2b5a0c5 100644
+index 43fdc93..c6e3cdd 100644
 --- a/shell/settings/Field.qml
 +++ b/shell/settings/Field.qml
 @@ -1,4 +1,5 @@
@@ -1348,8 +1385,11 @@ index 43fdc93..2b5a0c5 100644
  import ".." as Shell
  Rectangle {
    id: root
-@@ -11,7 +12,7 @@ Rectangle {
-   property int step: 0
+@@ -8,10 +9,9 @@ Rectangle {
+   property bool toggle: false
+   property bool checked: false
+   property bool navigation: false
+-  property int step: 0
    signal clicked
    signal toggled(bool checked)
 -  width: 520; height: 51; radius: 12
@@ -1357,30 +1397,90 @@ index 43fdc93..2b5a0c5 100644
    color: highlighted || hover.hovered || activeFocus ? Shell.PanelStyle.controlHover : Shell.Theme.colors.settingsRow
    activeFocusOnTab: enabled
    Accessible.role: toggle ? Accessible.CheckBox : navigation ? Accessible.Button : Accessible.ComboBox
+@@ -21,21 +21,9 @@ Rectangle {
+   function activate() { if (toggle) toggled(!checked); else clicked(); }
+   Keys.onReturnPressed: activate()
+   Keys.onSpacePressed: activate()
+-  Rectangle {
+-    x: 20; anchors.verticalCenter: parent.verticalCenter
+-    visible: root.step > 0
+-    width: 24; height: 24; radius: 12
+-    color: "transparent"; border.color: Shell.Theme.colors.text; opacity: 0.6
+-    Text {
+-      anchors.centerIn: parent
+-      text: root.step; color: Shell.Theme.colors.text
+-      font.family: Shell.Theme.plexFontFamily; font.weight: Font.DemiBold
+-      font.pixelSize: 11; font.letterSpacing: -0.22
+-    }
+-  }
+   Text {
+     id: label
+-    x: root.step > 0 ? 54 : 20; anchors.verticalCenter: parent.verticalCenter
++    x: 20; anchors.verticalCenter: parent.verticalCenter
+     text: root.title; color: Shell.Theme.colors.text; opacity: 0.7
+     font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+   }
 diff --git a/shell/settings/Modal.qml b/shell/settings/Modal.qml
-index 5a80764..d3c0e16 100644
+index 5a80764..3e5a47a 100644
 --- a/shell/settings/Modal.qml
 +++ b/shell/settings/Modal.qml
-@@ -21,11 +21,11 @@ Rectangle {
-   property Gradient fill: Shell.PanelStyle.modalGradient
-   property real closeButtonY: -13
+@@ -1,50 +1,43 @@
+ import QtQuick
+ import QtQuick.Effects
+-import Quickshell
+ import "." as Settings
+ import ".." as Shell
+ 
+-// Centered settings page with a fixed header and scrolling body.
++// Settings page with a fixed header and scrolling body, which fills its place in the window.
+ Rectangle {
+   id: root
+   default property alias content: body.contentItem.data
+   property string title
+-  property real bodyTop: 82
++  property real bodyTop: Settings.Style.pageTop
+   property real titleOpacity: 1
+-  property string closeLabel: "Back to settings"
++  property string closeLabel: "Back"
+   property alias overlay: overlays.data
+   property alias scrollItem: body
+   property real contentHeight: 0
+-  property real availableHeight: 900
+   property bool roundedContent: false
+-  property bool showOutline: true
+-  property Gradient fill: Shell.PanelStyle.modalGradient
+-  property real closeButtonY: -13
    signal backRequested
 -  implicitWidth: 580
-+  implicitWidth: Settings.Style.pageWidth
-   // Accordion heights already animate. Follow them directly so the shell and
-   // hit targets stay in step instead of starting another animation each frame.
-   implicitHeight: Math.min(contentHeight + bodyTop, availableHeight)
+-  // Accordion heights already animate. Follow them directly so the shell and
+-  // hit targets stay in step instead of starting another animation each frame.
+-  implicitHeight: Math.min(contentHeight + bodyTop, availableHeight)
 -  radius: 32
+-  color: fill ? "transparent" : Shell.Theme.colors.modalSurface
+-  readonly property Region blurRegion: Region {
+-    item: root.enabled && root.parent?.opacity > Shell.PanelStyle.blurRevealOpacity
+-        && root.color.a < 1 ? root : null
+-    radius: root.radius
+-  }
+-  onScaleChanged: blurRegion.changed()
+-
+-  Shell.GradientFill { fill: root.fill }
 +  radius: Shell.Theme.glass ? 20 : 32
-   color: fill ? "transparent" : Shell.Theme.colors.modalSurface
-   readonly property Region blurRegion: Region {
-     item: root.enabled && root.parent?.opacity > Shell.PanelStyle.blurRevealOpacity
-@@ -38,13 +38,14 @@ Rectangle {
++  color: "transparent"
    // Stop dialog clicks from reaching the outside-dismiss area.
    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
++  Shell.IconButton {
++    objectName: "settingsBack"
++    x: 12; y: 12; width: 40; height: 36
++    visible: Settings.State.pageHistory.length > 0
++    iconSource: Qt.resolvedUrl("../assets/appearance/chevron.svg")
++    iconWidth: 18; iconHeight: 18; rotation: 90
++    accessibleName: root.closeLabel
++    onClicked: root.backRequested()
++  }
    Text {
 -    x: 30; y: 20
-+    x: Shell.Theme.glass ? 24 : 30; y: Shell.Theme.glass ? 22 : 20
++    x: Settings.State.pageHistory.length > 0 ? 50 : 24; y: 30 - height / 2
      text: root.title
      opacity: root.titleOpacity
      color: Shell.Theme.colors.text
@@ -1393,97 +1493,129 @@ index 5a80764..d3c0e16 100644
    }
    Flickable {
      id: body
-@@ -83,7 +84,8 @@ Rectangle {
-   Item { id: overlays; anchors.fill: parent; z: 6 }
-   Shell.PanelCloseButton {
-     objectName: "settingsModalClose"
--    x: parent.width - 20; y: root.closeButtonY; z: 5
-+    x: Shell.Theme.glass ? parent.width - width - 18 : parent.width - 20
-+    y: Shell.Theme.glass ? 16 : root.closeButtonY; z: 5
-     Accessible.role: Accessible.Button
-     Accessible.name: root.closeLabel
-     activeFocusOnTab: true
-diff --git a/shell/settings/SessionButton.qml b/shell/settings/SessionButton.qml
-index d02a07e..8c4659f 100644
---- a/shell/settings/SessionButton.qml
-+++ b/shell/settings/SessionButton.qml
-@@ -72,7 +72,7 @@ Item {
-     id: card
-     anchors.fill: parent
-     radius: Settings.Style.radius
--    color: root.hovered ? root.hoverColor : Settings.Style.menuCard
-+    color: root.hovered ? (Shell.Theme.glass ? Settings.Style.menuCardHover : root.hoverColor) : Settings.Style.menuCard
-     clip: true
- 
-     Behavior on color {
-@@ -92,7 +92,7 @@ Item {
-       height: width
-       anchors.centerIn: parent
-       radius: width / 2
--      color: root.hovered ? root.hoverControlColor
-+      color: root.hovered && !Shell.Theme.glass ? root.hoverControlColor
-           : Shell.Theme.translucent ? Settings.Style.sessionControl
-           : Qt.tint(Settings.Style.card, Settings.Style.sessionControl)
- 
-@@ -129,7 +129,7 @@ Item {
-       height: 6
-       radius: 3
-       visible: root.showStatusDot
--      color: "#CEF058"
-+      color: Shell.Theme.glass ? "white" : "#CEF058"
+@@ -74,21 +67,5 @@ Rectangle {
+       }
      }
    }
+-  Shell.PanelBorder {
+-    radius: root.radius
+-    color: Shell.PanelStyle.modalBorder
+-    visible: Shell.Theme.translucent && root.showOutline
+-    z: 4
+-  }
+   Item { id: overlays; anchors.fill: parent; z: 6 }
+-  Shell.PanelCloseButton {
+-    objectName: "settingsModalClose"
+-    x: parent.width - 20; y: root.closeButtonY; z: 5
+-    Accessible.role: Accessible.Button
+-    Accessible.name: root.closeLabel
+-    activeFocusOnTab: true
+-    Keys.onReturnPressed: root.backRequested()
+-    Keys.onSpacePressed: root.backRequested()
+-    onClicked: root.backRequested()
+-  }
+ }
+diff --git a/shell/settings/State.qml b/shell/settings/State.qml
+index cb7d48f..06e3a3f 100644
+--- a/shell/settings/State.qml
++++ b/shell/settings/State.qml
+@@ -10,7 +10,7 @@ Singleton {
+   id: root
  
-@@ -139,12 +139,12 @@ Item {
-     width: root.labelWidth
-     height: 36
-     text: root.label
--    color: root.hoverColor
-+    color: Shell.Theme.glass ? "white" : root.hoverColor
-     opacity: root.labelShown && root.revealed ? 0.7 : 0
-     font.family: Shell.Theme.titleFontFamily
--    font.weight: Font.Normal
--    font.pixelSize: 32
--    font.letterSpacing: -0.64
-+    font.weight: Settings.Style.titleWeight
-+    font.pixelSize: Settings.Style.titleSize
-+    font.letterSpacing: Settings.Style.titleSpacing
-     verticalAlignment: Text.AlignVCenter
+   property bool opened: false
+-  property string page: ""
++  property string page: "appearance"
+   property var pageHistory: []
+   property string outputName: ""
+   signal opening
+@@ -20,8 +20,16 @@ Singleton {
+     "gamemode", "suspend", "reboot", "shutdown"
+   ]
+   readonly property var pages: [
+-    "appearance", "wallpaper", "information", "manual", "display", "arrange", "system", "mouse", "keybinds", "password", "security", "fingerprints", "enroll", "lock", "keyboard", "time", "timezone", "updates"
++    "appearance", "information", "display", "arrange", "bluetooth", "system", "mouse", "keybinds", "password", "security", "fingerprints", "enroll", "lock", "keyboard", "timezone", "updates"
+   ]
++  readonly property var tabs: [
++    {page: "appearance", label: "Appearance"}, {page: "display", label: "Display"},
++    {page: "bluetooth", label: "Bluetooth"}, {page: "system", label: "System"},
++    {page: "information", label: "About"}
++  ]
++  // The tab that a page belongs to.
++  readonly property string tab: tabs.some(tab => tab.page === page) ? page
++      : page === "arrange" ? "display" : "system"
+   signal toast(string text)
  
-     Behavior on opacity {
+   Timer {
+@@ -43,7 +51,7 @@ Singleton {
+     pendingSessionAction = "";
+     outputName = requestedOutputName || focusedOutputName();
+     pageHistory = [];
+-    page = initialPage;
++    page = initialPage || "appearance";
+     opening();
+     opened = true;
+   }
+@@ -52,6 +60,11 @@ Singleton {
+     opened = false;
+   }
+ 
++  function openTab(name) {
++    pageHistory = [];
++    page = name;
++  }
++
+   function openPage(name) {
+     if (pages.indexOf(name) < 0) return;
+     pageHistory = pageHistory.concat(page);
 diff --git a/shell/settings/Style.qml b/shell/settings/Style.qml
-index a20f0e1..c7d4209 100644
+index a20f0e1..9309edb 100644
 --- a/shell/settings/Style.qml
 +++ b/shell/settings/Style.qml
-@@ -15,7 +15,22 @@ QtObject {
+@@ -14,12 +14,25 @@ QtObject {
+   readonly property color menuCardHoverBorder: Shell.Theme.colors.menuCardHoverBorder
    readonly property color trayHover: Shell.Theme.colors.trayHover
    readonly property color sessionControl: Shell.Theme.colors.sessionControl
-   readonly property int sessionSize: 127
+-  readonly property int sessionSize: 127
 -  readonly property int radius: 12
+-  readonly property int categoryRadius: 16
+-  readonly property int staggerInterval: 28
+-  readonly property int revealDuration: 32
 +  readonly property int radius: Shell.Theme.glass ? 16 : 12
-+  readonly property int titleSize: Shell.Theme.glass ? 22 : 32
++  readonly property int titleSize: Shell.Theme.glass ? 19 : 32
 +  readonly property int titleWeight: Shell.Theme.glass ? Font.DemiBold : Font.Normal
 +  readonly property real titleSpacing: Shell.Theme.glass ? -0.2 : -0.64
-+  // Pages are narrower and their rows lower in Glass.
-+  readonly property int pageWidth: Shell.Theme.glass ? 460 : 580
-+  readonly property int pageTop: Shell.Theme.glass ? 70 : 92
++  // The one window: tabs on the left, a page on the right.
++  readonly property int windowWidth: tabsWidth + pageWidth
++  readonly property int windowHeight: 396
++  readonly property int tabsWidth: 156
++  readonly property int pageWidth: Shell.Theme.glass ? 424 : 580
++  readonly property int pageTop: Shell.Theme.glass ? 62 : 92
 +  readonly property int pageInset: Shell.Theme.glass ? 20 : 30
-+  readonly property int searchTop: Shell.Theme.glass ? 66 : 82
-+  readonly property int listTop: Shell.Theme.glass ? 114 : 143
++  readonly property int searchTop: Shell.Theme.glass ? 60 : 82
++  readonly property int listTop: Shell.Theme.glass ? 108 : 143
 +  readonly property int rowHeight: Shell.Theme.glass ? 40 : 51
 +  readonly property int rowRadius: Shell.Theme.glass ? 10 : 12
 +  readonly property int rowGap: Shell.Theme.glass ? 4 : 8
-+  // Room for the close button, which is inside the page in Glass.
++  // Room for the window's close button.
 +  readonly property int headerEnd: Shell.Theme.glass ? 64 : 30
-+  readonly property int headerY: Shell.Theme.glass ? 16 : 21
-   readonly property int categoryRadius: 16
-   readonly property int staggerInterval: 28
-   readonly property int revealDuration: 32
++  readonly property int headerY: Shell.Theme.glass ? 10 : 21
+   readonly property int closeDuration: 180
+   readonly property int hoverDuration: 100
+-  readonly property int categoryHoverDuration: 250
+ }
 diff --git a/shell/settings/Tray.qml b/shell/settings/Tray.qml
-index da8be71..a6d9190 100644
+index da8be71..f77a24b 100644
 --- a/shell/settings/Tray.qml
 +++ b/shell/settings/Tray.qml
-@@ -138,7 +138,6 @@ Item {
+@@ -32,6 +32,7 @@ Item {
+     return menuPath.length > 1 ? [{value: -1, label: "Back"}].concat(rows) : rows;
+   }
+   readonly property bool menuOpen: options.length > 0
++  readonly property bool shown: bar.visible
+ 
+   onEnabledChanged: if (!enabled) closeMenu()
+   Keys.onEscapePressed: Settings.State.close()
+@@ -138,7 +139,6 @@ Item {
              width: 16
              height: 16
              source: button.modelData.icon
@@ -1491,223 +1623,884 @@ index da8be71..a6d9190 100644
              opacity: 0.7
            }
  
-diff --git a/shell/settings/appearance/Accordion.qml b/shell/settings/appearance/Accordion.qml
-index 6edaaab..00a69ff 100644
---- a/shell/settings/appearance/Accordion.qml
-+++ b/shell/settings/appearance/Accordion.qml
-@@ -1,4 +1,5 @@
- import QtQuick
-+import ".." as Settings
- import "../.." as Shell
+diff --git a/shell/settings/Window.qml b/shell/settings/Window.qml
+index 1b0be09..b110d07 100644
+--- a/shell/settings/Window.qml
++++ b/shell/settings/Window.qml
+@@ -1,15 +1,13 @@
+ pragma ComponentBehavior: Bound
  
- Rectangle {
-@@ -10,8 +11,8 @@ Rectangle {
-   property bool expanded: false
-   property real expandedHeight: 100
-   signal toggled
--  implicitHeight: expanded ? expandedHeight : 50
--  radius: expanded ? 16 : 12
-+  implicitHeight: expanded ? expandedHeight : header.height
-+  radius: expanded && !Shell.Theme.glass ? 16 : Settings.Style.rowRadius
-   color: header.containsMouse || activeFocus ? Shell.PanelStyle.controlHover : Shell.Theme.colors.accordionRow
-   clip: true
-   activeFocusOnTab: true
-@@ -27,20 +28,20 @@ Rectangle {
-     ColorAnimation { duration: 160; easing.type: Easing.OutCubic }
+ import QtQuick
++import QtQuick.Effects
+ import "." as Settings
+ import ".." as Shell
+ import "appearance" as Appearance
+ import "display" as Display
+ import "information" as Information
+-import "manual" as Manual
+ import "system" as System
+-import "../battery" as Battery
+-import "../updates" as Updates
+ import Quickshell
+ import Quickshell.Wayland
+ 
+@@ -19,70 +17,17 @@ PanelWindow {
+   required property var menuScreen
+ 
+   property bool presented: false
+-  property int revealStep: -1
+-  property var revealRanks: []
+-  readonly property int cardCount: primaryButtons.length + sessionButtons.length
+-  property string displayedPage: Settings.State.page || "appearance"
+ 
+   readonly property bool targetOpen: Settings.State.opened
+       && Settings.State.outputName === (menuScreen ? menuScreen.name : "")
+-  readonly property bool cardsOpen: targetOpen && Settings.State.page === ""
+-  readonly property bool modalOpen: targetOpen && Settings.State.page !== ""
+-
+-  readonly property var primaryButtons: [
+-    {
+-      slot: 0, x: 0, y: 0, name: "Appearance", page: "appearance",
+-      source: Qt.resolvedUrl("../assets/settings/appearance.svg"),
+-      boxWidth: 48, boxHeight: 48, iconWidth: 48, iconHeight: 48
+-    },
+-    {
+-      slot: 1, x: 274, y: 0, name: "Bluetooth", page: "",
+-      source: Qt.resolvedUrl("../assets/settings/bluetooth.svg"),
+-      boxWidth: 30, boxHeight: 48, iconWidth: 30, iconHeight: 48
+-    },
+-    {
+-      slot: 2, x: 0, y: 274, name: "System", page: "system",
+-      source: Qt.resolvedUrl("../assets/settings/system.svg"),
+-      boxWidth: 48, boxHeight: 48, iconWidth: 42, iconHeight: 36
+-    },
+-    {
+-      slot: 3, x: 274, y: 274, name: "Information", page: "information",
+-      source: Qt.resolvedUrl("../assets/settings/information.svg"),
+-      boxWidth: 48, boxHeight: 48, iconWidth: 48, iconHeight: 48
+-    }
+-  ]
++  // The window is centered in what the sidebar leaves free.
++  readonly property real freeLeft: menuScreen && Shell.Displays.hasSidebar(menuScreen.name)
++      ? Shell.Theme.sidebarOuterMargin + Shell.Theme.sidebarCardExpandedWidth : 0
+ 
+   readonly property var sessionButtons: [
+-    {
+-      slot: 4, y: 0, action: "gamemode", name: "Game Mode",
+-      source: Qt.resolvedUrl("../deck/icons/gamepad.svg"),
+-      iconWidth: 32, iconHeight: 32,
+-      hover: "#FFE51D", control: "#632B0F", labelWidth: 170,
+-      dot: false
+-    },
+-    {
+-      slot: 5, y: 137, action: "suspend", name: "Sleep",
+-      source: Qt.resolvedUrl("../assets/settings/sleep.svg"),
+-      iconWidth: 32, iconHeight: 32,
+-      hover: "#E99FFF", control: "#681D4F", labelWidth: 74,
+-      dot: false
+-    },
+-    {
+-      slot: 6, y: 274, action: "reboot", name: "Restart",
+-      updatingName: "Restart after update", pendingName: "Restarting after update",
+-      source: Qt.resolvedUrl("../assets/settings/restart.svg"),
+-      iconWidth: 32, iconHeight: 32,
+-      hover: "#CEF058", control: "#1B322D", labelWidth: 99,
+-      dot: false
+-    },
+-    {
+-      slot: 7, y: 411, action: "shutdown", name: "Power off",
+-      updatingName: "Shutdown after update", pendingName: "Shutting down after update",
+-      source: Qt.resolvedUrl("../assets/settings/power.svg"),
+-      iconWidth: 32, iconHeight: 32,
+-      hover: "#FE6146", control: "#632B0F", labelWidth: 127,
+-      dot: true
+-    }
++    {action: "suspend", name: "Sleep", source: Qt.resolvedUrl("../assets/settings/sleep.svg")},
++    {action: "reboot", name: "Restart", source: Qt.resolvedUrl("../assets/settings/restart.svg")},
++    {action: "shutdown", name: "Shut down", source: Qt.resolvedUrl("../assets/settings/power.svg")}
+   ]
+ 
+   screen: menuScreen
+@@ -93,8 +38,7 @@ PanelWindow {
+   onHeightChanged: cardBlur.changed()
+   Region {
+     id: cardBlur
+-    regions: Array.from(composition.children).concat(profileSelector, tray, modal.item)
+-        .filter(Boolean).map(item => item.blurRegion).filter(Boolean)
++    regions: [sheet, tray].map(item => item.blurRegion)
    }
-   Text {
--    x: 20; y: 0; height: 50
-+    x: 20; y: 0; height: header.height
-     text: root.title; color: Shell.Theme.colors.text; opacity: 0.7
-     font.family: Shell.Theme.fontFamily; font.pixelSize: 15
-     verticalAlignment: Text.AlignVCenter
+ 
+   anchors {
+@@ -124,14 +68,6 @@ PanelWindow {
+     else
+       beginClose();
    }
-   Text {
--    x: parent.width * 0.48; y: 0; width: parent.width - x - (root.enabled ? 40 : 20); height: 50
-+    x: parent.width * 0.48; y: 0; width: parent.width - x - (root.enabled ? 40 : 20); height: header.height
-     text: root.summary; color: Shell.Theme.colors.text; opacity: 0.7
-     font.family: Shell.Theme.fontFamily; font.pixelSize: 15
-     verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight
-     elide: Text.ElideRight
+-  onCardsOpenChanged: if (cardsOpen) beginOpen()
+-  Connections {
+-    target: Settings.State
+-    function onPageChanged() {
+-      // Retain the outgoing page until its exit transition finishes.
+-      if (Settings.State.page !== "") root.displayedPage = Settings.State.page;
+-    }
+-  }
+ 
+   Rectangle {
+     anchors.fill: parent
+@@ -153,142 +89,162 @@ PanelWindow {
+     onClicked: Settings.State.close()
    }
-   Image {
--    x: parent.width - 36; y: 17; width: 16; height: 16
-+    x: parent.width - 36; y: (header.height - 16) / 2; width: 16; height: 16
-     source: Qt.resolvedUrl("../../assets/appearance/chevron.svg")
-     objectName: "settingsRowChevron"
-     visible: root.enabled
-@@ -49,14 +50,14 @@ Rectangle {
+ 
+-  Item {
+-    id: composition
+-    z: 2
+-    width: 675
+-    height: 538
+-    anchors.centerIn: parent
+-    scale: Math.min(1, (root.width - 24) / width, (root.height - 24) / height)
+-    clip: false
+-    enabled: root.cardsOpen
+-    visible: opacity > 0
+-    opacity: root.cardsOpen ? 1 : 0
+-    Behavior on opacity { NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Easing.OutCubic } }
+-
+-    Repeater {
+-      model: root.primaryButtons
+-
+-      delegate: CategoryButton {
+-        required property var modelData
+-
+-        x: modelData.x
+-        y: modelData.y
+-        width: 264
+-        height: 264
+-        iconSource: modelData.source
+-        iconBoxWidth: modelData.boxWidth
+-        iconBoxHeight: modelData.boxHeight
+-        iconWidth: modelData.iconWidth
+-        iconHeight: modelData.iconHeight
+-        accessibleName: modelData.name
+-        onClicked: {
+-          if (modelData.page) Settings.State.openPage(modelData.page);
+-          else Settings.State.openBluetooth();
+-        }
+-        revealed: root.cardsOpen
+-            && root.revealStep >= root.revealRanks[modelData.slot]
+-      }
+-    }
+-
+-    Repeater {
+-      model: root.sessionButtons
+-
+-      delegate: SessionButton {
+-        required property var modelData
+-        readonly property bool afterUpdate: Updates.State.status === "updating" && !!modelData.updatingName
+-
+-        x: 548
+-        y: modelData.y
+-        width: Settings.Style.sessionSize
+-        height: Settings.Style.sessionSize
+-        iconSource: modelData.source
+-        iconWidth: modelData.iconWidth
+-        iconHeight: modelData.iconHeight
+-        showStatusDot: modelData.dot
+-        highlighted: modelData.action === "reboot" && updateBadge.restartHovered
+-        hoverColor: modelData.hover
+-        hoverControlColor: modelData.control
+-        label: !afterUpdate ? modelData.name
+-            : Updates.State.pending === modelData.action ? modelData.pendingName : modelData.updatingName
+-        labelWidth: modelData.labelWidth
+-        accessibleName: modelData.name
+-        revealed: root.cardsOpen
+-            && root.revealStep >= root.revealRanks[modelData.slot]
+-        onClicked: afterUpdate ? Updates.State.after(modelData.action)
+-            : Settings.State.requestSessionAction(modelData.action)
+-      }
+-    }
+-  }
+-
+-  Updates.Badge {
+-    id: updateBadge
+-    anchors.horizontalCenter: parent.horizontalCenter
+-    anchors.bottom: parent.bottom
+-    anchors.bottomMargin: 15
+-    visible: root.cardsOpen && status !== ""
+-  }
+-
+-  Battery.ProfileSelector {
+-    id: profileSelector
+-    z: 2
+-    anchors.right: parent.right
+-    anchors.rightMargin: 10
+-    anchors.verticalCenter: parent.verticalCenter
+-    enabled: root.cardsOpen
+-    visible: opacity > 0
+-    opacity: root.cardsOpen ? 1 : 0
+-    Keys.onEscapePressed: Settings.State.close()
+-    Behavior on opacity {
+-      NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Easing.OutCubic }
+-    }
+-  }
+-
+   Tray {
+     id: tray
+     z: 3
+     anchors.fill: parent
+-    enabled: root.cardsOpen
++    enabled: root.targetOpen
+     visible: opacity > 0
+-    opacity: root.cardsOpen ? 1 : 0
++    opacity: enabled ? 1 : 0
+     Behavior on opacity {
+       NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Easing.OutCubic }
+     }
    }
-   MouseArea {
-     id: header
--    width: parent.width; height: 50
-+    width: parent.width; height: Shell.Theme.glass ? Settings.Style.rowHeight : 50
-     hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-     onClicked: root.toggled()
+ 
+-  // Keep navigation, transitions, and outside-click dismissal in the host.
+-  Loader {
+-    id: modal
+-    z: 3
+-    anchors.centerIn: parent
+-    active: root.presented && (root.modalOpen || opacity > 0)
+-    sourceComponent: ({
+-      wallpaper: wallpaperPage, information: informationPage, manual: manualPage, display: displayPage, arrange: arrangePage,
+-      system: systemPage, mouse: mousePage, keybinds: keybindsPage, password: passwordPage, security: securityPage, fingerprints: fingerprintsPage, enroll: enrollPage,
+-      lock: lockPage, keyboard: keyboardPage, time: timePage, timezone: timezonePage, updates: updatesPage
+-    })[root.displayedPage] || appearancePage
+-    enabled: root.modalOpen
+-    opacity: root.modalOpen ? 1 : 0
+-    scale: root.modalOpen ? 1 : 0.96
+-    Behavior on opacity {
+-      enabled: root.displayedPage !== "appearance"
+-      NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Easing.OutCubic }
+-    }
++  Rectangle {
++    id: sheet
++    objectName: "settingsSheet"
++    z: 2
++    readonly property Region blurRegion: Region {
++      item: sheet.opacity > Shell.PanelStyle.blurRevealOpacity ? sheet : null
++      radius: sheet.radius
++    }
++    x: Math.round(root.freeLeft + (root.width - root.freeLeft - width) / 2)
++    y: Math.round(Math.max((root.height - height) / 2, tray.shown ? 66 : 0))
++    width: Settings.Style.windowWidth
++    height: Math.min(Settings.Style.windowHeight, root.height - 24)
++    radius: 20
++    color: Shell.PanelStyle.modalGradient ? "transparent" : Shell.Theme.colors.modalSurface
++    enabled: root.targetOpen
++    visible: opacity > 0
++    opacity: enabled ? 1 : 0
++    scale: (enabled ? 1 : 0.96) * Math.min(1, (root.width - root.freeLeft - 24) / width)
++    Behavior on opacity { NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Easing.OutCubic } }
+     Behavior on scale { NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Easing.OutCubic } }
+-    onLoaded: item.forceActiveFocus()
+     onXChanged: cardBlur.changed()
+     onYChanged: cardBlur.changed()
+     onScaleChanged: cardBlur.changed()
++
++    Shell.GradientFill { fill: Shell.PanelStyle.modalGradient }
++    // Clicks beside the buttons must not close the window.
++    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
++
++    Text {
++      x: 26; y: 30 - height / 2
++      text: "Settings"; color: Shell.Theme.colors.text
++      font.family: Shell.Theme.titleFontFamily; font.weight: Settings.Style.titleWeight
++      font.pixelSize: Settings.Style.titleSize; font.letterSpacing: Settings.Style.titleSpacing
++    }
++    Column {
++      x: 12; y: Settings.Style.pageTop
++      width: Settings.Style.tabsWidth - 12
++      spacing: 2
++      Repeater {
++        model: Settings.State.tabs
++        delegate: Rectangle {
++          id: tab
++          required property var modelData
++          readonly property bool chosen: Settings.State.tab === modelData.page
++          objectName: "settingsTab" + modelData.page
++          width: parent.width; height: Settings.Style.rowHeight
++          radius: Settings.Style.rowRadius
++          color: chosen ? Shell.PanelStyle.controlHover
++              : tabHover.hovered || activeFocus ? Shell.PanelStyle.rowHover : "transparent"
++          activeFocusOnTab: true
++          function choose() { Settings.State.openTab(modelData.page); }
++          Accessible.role: Accessible.PageTab
++          Accessible.name: modelData.label
++          Accessible.onPressAction: choose()
++          Keys.onReturnPressed: choose()
++          Keys.onSpacePressed: choose()
++          Keys.onEscapePressed: Settings.State.close()
++          Text {
++            x: 14; anchors.verticalCenter: parent.verticalCenter
++            text: tab.modelData.label; color: Shell.Theme.colors.text; opacity: tab.chosen ? 1 : 0.7
++            font.family: Shell.Theme.fontFamily; font.pixelSize: 15
++            font.weight: tab.chosen ? Font.DemiBold : Font.Normal
++          }
++          HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
++          TapHandler { onTapped: tab.choose() }
++        }
++      }
++    }
++    Row {
++      x: 12; anchors.bottom: parent.bottom; anchors.bottomMargin: 14
++      Repeater {
++        model: root.sessionButtons
++        delegate: Item {
++          id: session
++          required property var modelData
++          readonly property bool highlighted: sessionHover.hovered || activeFocus
++          objectName: "settingsSession" + modelData.action
++          width: (Settings.Style.tabsWidth - 12) / root.sessionButtons.length; height: 56
++          activeFocusOnTab: true
++          function run() { Settings.State.requestSessionAction(modelData.action); }
++          Accessible.role: Accessible.Button
++          Accessible.name: modelData.name
++          Accessible.onPressAction: run()
++          Keys.onReturnPressed: run()
++          Keys.onSpacePressed: run()
++          Keys.onEscapePressed: Settings.State.close()
++          Rectangle {
++            anchors.horizontalCenter: parent.horizontalCenter
++            width: 38; height: 38; radius: 19
++            color: session.highlighted ? Shell.Theme.colors.accent : Settings.Style.sessionControl
++            Image {
++              anchors.centerIn: parent
++              width: 18; height: 18; sourceSize: Qt.size(54, 54)
++              fillMode: Image.PreserveAspectFit
++              source: session.modelData.source
++              layer.enabled: session.highlighted
++              layer.effect: MultiEffect { colorization: 1; colorizationColor: Shell.Theme.colors.accentText }
++            }
++          }
++          Text {
++            anchors.horizontalCenter: parent.horizontalCenter; y: 42
++            text: session.modelData.name; color: Shell.Theme.colors.text; opacity: 0.7
++            font.family: Shell.Theme.fontFamily; font.pixelSize: 10
++          }
++          HoverHandler { id: sessionHover; cursorShape: Qt.PointingHandCursor }
++          TapHandler { onTapped: session.run() }
++        }
++      }
++    }
++
++    Loader {
++      id: page
++      x: Settings.Style.tabsWidth
++      width: sheet.width - x; height: sheet.height
++      active: root.presented
++      sourceComponent: ({
++        information: informationPage, display: displayPage, arrange: arrangePage, bluetooth: bluetoothPage,
++        system: systemPage, mouse: mousePage, keybinds: keybindsPage, password: passwordPage,
++        security: securityPage, fingerprints: fingerprintsPage, enroll: enrollPage,
++        lock: lockPage, keyboard: keyboardPage, timezone: timezonePage, updates: updatesPage
++      })[Settings.State.page] || appearancePage
++      onLoaded: item.forceActiveFocus()
++    }
++    Shell.PanelCloseButton {
++      objectName: "settingsClose"
++      x: parent.width - width - 14; y: 12; width: 36; height: 36
++      Accessible.role: Accessible.Button
++      Accessible.name: "Close settings"
++      activeFocusOnTab: true
++      Keys.onReturnPressed: Settings.State.close()
++      Keys.onSpacePressed: Settings.State.close()
++      onClicked: Settings.State.close()
++    }
    }
-   Item {
-     id: body
--    x: 20; y: 50; width: parent.width - 40; height: root.expandedHeight - 50
-+    x: 20; y: header.height; width: parent.width - 40; height: root.expandedHeight - y
-     enabled: root.expanded
--    visible: root.height > 50
-+    visible: root.height > header.height
++
+   Rectangle {
+     objectName: "settingsToast"
+     z: 3
+-    anchors.horizontalCenter: parent.horizontalCenter
+-    anchors.bottom: modal.top; anchors.bottomMargin: 32
++    anchors.horizontalCenter: sheet.horizontalCenter
++    anchors.bottom: sheet.bottom; anchors.bottomMargin: 16
+     width: toastLabel.x + toastLabel.width + 12; height: 32; radius: 16
+     color: Shell.Theme.colors.accent
+     visible: opacity > 0
+-    opacity: toastTimer.running && root.modalOpen ? 1 : 0
++    opacity: toastTimer.running && root.targetOpen ? 1 : 0
+     Behavior on opacity { NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Easing.OutCubic } }
+     Shell.Shadow { anchors.fill: parent; z: -1; cornerRadius: 16; shadows: Shell.PanelStyle.controlShadows }
+     Image {
+@@ -307,112 +263,27 @@ PanelWindow {
+       function onToast(text) { toastLabel.text = text; toastTimer.restart(); }
+     }
    }
+-  Component {
+-    id: displayPage
+-    Display.Panel {
+-      availableHeight: root.height - 80
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: arrangePage
+-    Display.Arrange {
+-      availableHeight: root.height - 80
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: appearancePage
+-    Appearance.Panel {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: wallpaperPage
+-    Appearance.WallpaperPicker {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: informationPage
+-    Information.Panel {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: systemPage
+-    System.Panel {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: mousePage
+-    System.Mouse {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: keybindsPage
+-    System.Keybinds {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: passwordPage
+-    System.Password {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: securityPage
+-    System.Security {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: fingerprintsPage
+-    System.Fingerprints {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: enrollPage
+-    System.Enroll {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: lockPage
+-    System.Lock {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
++
++  Component { id: appearancePage; Appearance.Panel {} }
++  Component { id: displayPage; Display.Panel {} }
++  Component { id: arrangePage; Display.Arrange {} }
++  Component { id: bluetoothPage; Settings.Bluetooth {} }
++  Component { id: informationPage; Information.Panel {} }
++  Component { id: systemPage; System.Panel {} }
++  Component { id: mousePage; System.Mouse {} }
++  Component { id: keybindsPage; System.Keybinds {} }
++  Component { id: passwordPage; System.Password {} }
++  Component { id: securityPage; System.Security {} }
++  Component { id: fingerprintsPage; System.Fingerprints {} }
++  Component { id: enrollPage; System.Enroll {} }
++  Component { id: lockPage; System.Lock {} }
++  Component { id: updatesPage; System.Updates {} }
+   Component {
+     id: keyboardPage
+     System.Picker {
+       title: "Keyboard language"; placeholder: "Search languages"; multiple: true
+       options: System.State.languages; selected: System.State.selectedLanguages
+       onPicked: id => System.State.toggleLanguage(id)
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: timePage
+-    System.Time {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+     }
+   }
+   Component {
+@@ -421,39 +292,6 @@ PanelWindow {
+       title: "Timezone"; placeholder: "Search timezone"
+       options: System.State.timezones; selected: [System.State.timezone]
+       onPicked: id => System.State.setTimezone(id)
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: updatesPage
+-    System.Updates {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Component {
+-    id: manualPage
+-    Manual.Panel {
+-      availableHeight: Math.max(200, root.height - 70)
+-      scale: Math.min(1, (root.width - 60) / implicitWidth)
+-    }
+-  }
+-  Item {
+-    focus: root.cardsOpen
+-    Keys.onEscapePressed: Settings.State.close()
+-  }
+-
+-  Timer {
+-    id: revealTimer
+-    interval: Settings.Style.staggerInterval
+-    repeat: true
+-    onTriggered: {
+-      if (root.revealStep >= root.cardCount - 1) {
+-        stop();
+-        return;
+-      }
+-      root.revealStep += 1;
+     }
+   }
+ 
+@@ -468,33 +306,11 @@ PanelWindow {
+ 
+   function beginOpen() {
+     closeCleanup.stop();
+-    revealTimer.stop();
+-    revealRanks = shuffledRanks();
+-    revealStep = -1;
+     presented = true;
+-    Qt.callLater(function() {
+-      if (!root.targetOpen)
+-        return;
+-      root.revealStep = 0;
+-      revealTimer.restart();
+-    });
+   }
+ 
+   function beginClose() {
+-    revealTimer.stop();
+-    revealStep = -1;
+     if (presented)
+       closeCleanup.restart();
+   }
+-
+-  function shuffledRanks() {
+-    const order = Array.from({length: root.cardCount}, (_, index) => index);
+-    for (let index = order.length - 1; index > 0; --index) {
+-      const other = Math.floor(Math.random() * (index + 1));
+-      const held = order[index];
+-      order[index] = order[other];
+-      order[other] = held;
+-    }
+-    return order;
+-  }
  }
 diff --git a/shell/settings/appearance/Panel.qml b/shell/settings/appearance/Panel.qml
-index 2abca54..74f9890 100644
+index 2abca54..28e4a48 100644
 --- a/shell/settings/appearance/Panel.qml
 +++ b/shell/settings/appearance/Panel.qml
-@@ -7,43 +7,46 @@ import "../.." as Shell
+@@ -2,117 +2,80 @@ pragma ComponentBehavior: Bound
+ import QtQuick
+ import "." as Appearance
+ import ".." as Settings
+-import "../display" as Display
++import "../system" as System
+ import "../.." as Shell
  
  Settings.Modal {
    id: root
--  title: "Appearance"
++  objectName: "appearancePanel"
+   title: "Appearance"
 -  contentHeight: fields.y + fields.height + 30
-+  title: "Appearance"; bodyTop: Shell.Theme.glass ? Settings.Style.pageTop : 82
-+  contentHeight: fields.y + fields.height + Settings.Style.pageInset
-   onBackRequested: Settings.State.back()
-   Keys.onEscapePressed: Settings.State.back()
+-  onBackRequested: Settings.State.back()
+-  Keys.onEscapePressed: Settings.State.back()
++  contentHeight: fields.height + Settings.Style.pageInset
  
-   property string previewTheme: ""
-   readonly property var themes: [
+-  property string previewTheme: ""
+-  readonly property var themes: [
 -    { key: "north", label: "North", x: 247, y: 2, turn: 0, hoverFill: Qt.alpha("#B4C7E8", 0.3),
-+    { key: "glass", label: "Glass", x: 149, y: 12, turn: 0, hoverFill: "#5B5B5D",
-+      hoverGlyph: "white", activeFill: "white", activeGlyph: "#282829" },
-+    { key: "north", label: "North", x: 345, y: 110, turn: 0, hoverFill: Qt.alpha("#B4C7E8", 0.3),
-       hoverGlyph: "#B4C7E8", activeFill: "#B4C7E8", activeGlyph: "#2F465C", labelColor: "#B4C7E8" },
+-      hoverGlyph: "#B4C7E8", activeFill: "#B4C7E8", activeGlyph: "#2F465C", labelColor: "#B4C7E8" },
 -    { key: "daylight", label: "Daylight", x: 149, y: 101, turn: 0, hoverFill: "transparent",
-+    { key: "daylight", label: "Daylight", x: 247, y: 12, turn: 0, hoverFill: "transparent",
-       hoverGlyph: "#F5E4C8", activeFill: "transparent", activeGlyph: "#FFF2DD" },
+-      hoverGlyph: "#F5E4C8", activeFill: "transparent", activeGlyph: "#FFF2DD" },
 -    { key: "unthemed", label: "Unthemed", x: 247, y: 101, turn: 90, hoverFill: "#4C4C4C",
-+    { key: "unthemed", label: "Unthemed", x: 345, y: 12, turn: 90, hoverFill: "#4C4C4C",
-       hoverGlyph: "white", activeFill: Qt.rgba(1, 1, 1, 0.8), activeGlyph: "#282828" },
+-      hoverGlyph: "white", activeFill: Qt.rgba(1, 1, 1, 0.8), activeGlyph: "#282828" },
 -    { key: "hazel", label: "Hazel", x: 345, y: 101, turn: 90, hoverFill: Qt.alpha("#D3A95A", 0.3),
-+    { key: "hazel", label: "Hazel", x: 149, y: 110, turn: 90, hoverFill: Qt.alpha("#D3A95A", 0.3),
-       hoverGlyph: "#EBC98B", activeFill: "#EBC98B", activeGlyph: "#3C2E24", labelColor: "#EBC98B" },
+-      hoverGlyph: "#EBC98B", activeFill: "#EBC98B", activeGlyph: "#3C2E24", labelColor: "#EBC98B" },
 -    { key: "wisteria", label: "Wisteria", x: 247, y: 199, turn: 45, hoverFill: Qt.alpha("#D1C9FF", 0.3),
-+    { key: "wisteria", label: "Wisteria", x: 247, y: 110, turn: 45, hoverFill: Qt.alpha("#D1C9FF", 0.3),
-       hoverGlyph: "#D1C9FF", activeFill: "#D1C9FF", activeGlyph: "#38224D", labelColor: "#D1C9FF" }
-   ]
-   function themeLabel(key) { return themes.find(theme => theme.key === key)?.label ?? ""; }
+-      hoverGlyph: "#D1C9FF", activeFill: "#D1C9FF", activeGlyph: "#38224D", labelColor: "#D1C9FF" }
+-  ]
+-  function themeLabel(key) { return themes.find(theme => theme.key === key)?.label ?? ""; }
++  function focusTile(index) {
++    const tile = tiles.itemAt(index);
++    if (tile) tile.forceActiveFocus(Qt.TabFocusReason);
++  }
++  function reveal(tile) {
++    const top = tile.mapToItem(fields, 0, 0).y;
++    const bottom = top + tile.height + 8;
++    if (top < scrollItem.contentY) scrollItem.contentY = top;
++    else if (bottom > scrollItem.contentY + scrollItem.height)
++      scrollItem.contentY = Math.min(contentHeight - scrollItem.height, bottom - scrollItem.height);
++  }
  
-   Item {
+-  Item {
 -    width: root.width; height: 320
-+    width: root.width; height: fields.y
-     Text {
+-    Text {
 -      x: 60; y: 135; height: 25
 -      text: "Theme:"; font.family: Shell.Theme.fontFamily; font.pixelSize: 15
-+      x: Shell.Theme.glass ? 40 : 52; y: Shell.Theme.glass ? 2 : 94; height: 25
-+      text: Shell.Theme.glass ? "Theme" : "Theme:"; font.family: Shell.Theme.fontFamily; font.pixelSize: 15
-       color: Shell.Theme.colors.text; opacity: 0.7; verticalAlignment: Text.AlignVCenter
+-      color: Shell.Theme.colors.text; opacity: 0.7; verticalAlignment: Text.AlignVCenter
++  Column {
++    id: fields
++    x: Settings.Style.pageInset; width: root.width - 2 * x; spacing: 12
++    Settings.Field {
++      objectName: "timeFormat"
++      width: parent.width; toggle: true
++      title: "24-hour clock"; checked: System.DateTime.hour24
++      onToggled: checked => System.DateTime.setTimeFormat(checked ? "24" : "12")
      }
      Text {
 -      x: 469; y: 135; height: 25
 -      text: root.themeLabel(Shell.Theme.name)
-+      x: Shell.Theme.glass ? parent.width - width - 40 : 461; y: Shell.Theme.glass ? 2 : 94; height: 25
-+      text: root.themeLabel(Shell.Theme.glass && root.previewTheme || Shell.Theme.name)
++      text: "Background"
++      color: Shell.Theme.colors.text; opacity: 0.7
        font.family: Shell.Theme.fontFamily; font.pixelSize: 15
-       color: root.themes.find(theme => theme.key === Shell.Theme.name)?.labelColor
-           ?? Qt.alpha(Shell.Theme.colors.selection, 0.7)
-       verticalAlignment: Text.AlignVCenter
+-      color: root.themes.find(theme => theme.key === Shell.Theme.name)?.labelColor
+-          ?? Qt.alpha(Shell.Theme.colors.selection, 0.7)
+-      verticalAlignment: Text.AlignVCenter
      }
      Text {
 -      x: 469; y: 159; height: 25
-+      visible: !Shell.Theme.glass
-+      x: 461; y: 118; height: 25
-       text: root.previewTheme !== Shell.Theme.name ? root.themeLabel(root.previewTheme) : ""
-       font.family: Shell.Theme.fontFamily; font.pixelSize: 15
-       color: Qt.alpha(Shell.Theme.colors.text, 0.7); verticalAlignment: Text.AlignVCenter
-@@ -54,7 +57,10 @@ Settings.Modal {
-       model: root.themes
-       delegate: ThemeButton {
-         required property var modelData
+-      text: root.previewTheme !== Shell.Theme.name ? root.themeLabel(root.previewTheme) : ""
+-      font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+-      color: Qt.alpha(Shell.Theme.colors.text, 0.7); verticalAlignment: Text.AlignVCenter
+-      opacity: text ? 1 : 0
+-      Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
++      width: parent.width; visible: !!Appearance.State.error
++      text: Appearance.State.error; color: "#ffb4ab"; wrapMode: Text.Wrap
++      font.family: Shell.Theme.fontFamily; font.pixelSize: 13
+     }
+-    Repeater {
+-      model: root.themes
+-      delegate: ThemeButton {
+-        required property var modelData
 -        x: modelData.x; y: modelData.y
-+        required property int index
-+        // One row of smaller discs in Glass.
-+        scale: Shell.Theme.glass ? 0.7 : 1; transformOrigin: Item.TopLeft
-+        x: Shell.Theme.glass ? 20 + index * (root.width - 40 - 63) / 5 : modelData.x; y: Shell.Theme.glass ? 36 : modelData.y
-         objectName: "theme" + modelData.label
-         theme: modelData
-         selected: Shell.Theme.name === modelData.key
-@@ -68,7 +74,7 @@ Settings.Modal {
-   }
-   Column {
-     id: fields
--    x: 30; y: 320; width: root.width - 60; spacing: 8
-+    x: Settings.Style.pageInset; y: Shell.Theme.glass ? 112 : 226; width: root.width - 2 * x; spacing: Settings.Style.rowGap
-     Accordion {
-       objectName: "wallpaperSection"
-       width: parent.width; title: "Wallpaper"
-@@ -82,7 +88,7 @@ Settings.Modal {
-       summary: Appearance.State.brightnessAvailable ? Math.round(Appearance.State.brightness * 100) + "%" : "Unavailable"
-       enabled: Appearance.State.brightnessAvailable
-       expanded: enabled && Appearance.State.expandedSection === "brightness"
--      expandedHeight: 109
-+      expandedHeight: Shell.Theme.glass ? 92 : 109
-       onToggled: Appearance.State.toggleSection("brightness")
-       Shell.Slider {
-         id: brightnessSlider
-diff --git a/shell/settings/appearance/WallpaperPicker.qml b/shell/settings/appearance/WallpaperPicker.qml
-index 998be88..f788beb 100644
---- a/shell/settings/appearance/WallpaperPicker.qml
-+++ b/shell/settings/appearance/WallpaperPicker.qml
-@@ -10,9 +10,9 @@ Settings.Modal {
-   title: "Wallpaper"
-   closeLabel: "Back to appearance"
-   closeButtonY: -20
--  implicitWidth: 624
-+  implicitWidth: Shell.Theme.glass ? Settings.Style.pageWidth : 624
-   implicitHeight: Math.min(616, availableHeight)
--  bodyTop: Appearance.State.error ? 106 : 78
-+  bodyTop: Appearance.State.error ? (Shell.Theme.glass ? 92 : 106) : Shell.Theme.glass ? Settings.Style.pageTop - 4 : 78
-   roundedContent: true
-   contentHeight: grid.height + 34
-   onBackRequested: Settings.State.back()
-@@ -32,8 +32,8 @@ Settings.Modal {
- 
-   Grid {
-     id: grid
--    x: 30; y: 4
--    columns: 2; spacing: 12
-+    x: Settings.Style.pageInset; y: 4
-+    columns: 2; spacing: Shell.Theme.glass ? 8 : 12
-     enabled: !Appearance.State.busy
-     Repeater {
-       id: tiles
-@@ -64,7 +64,7 @@ Settings.Modal {
+-        objectName: "theme" + modelData.label
+-        theme: modelData
+-        selected: Shell.Theme.name === modelData.key
+-        onClicked: Appearance.State.selectTheme(modelData.key)
+-        onHoveredChanged: {
+-          if (hovered) root.previewTheme = modelData.key;
+-          else if (root.previewTheme === modelData.key) root.previewTheme = "";
++    Grid {
++      id: grid
++      readonly property real tileWidth: Math.floor((fields.width - 2 * spacing - 8) / columns)
++      x: 4
++      columns: 3; spacing: 10
++      enabled: !Appearance.State.busy
++      Repeater {
++        id: tiles
++        model: [{adding: true, title: "Add"}].concat(Appearance.State.wallpapers)
++        delegate: WallpaperTile {
++          required property var modelData
++          required property int index
++          objectName: "wallpaperTile" + index
++          width: grid.tileWidth
++          adding: !!modelData.adding
++          dynamic: !!modelData.dynamic
++          title: modelData.title || ""
++          subtitle: modelData.subtitle || ""
++          source: modelData.thumbnail || modelData.url || ""
++          selected: dynamic ? Appearance.State.wallpaperMode === "dynamic"
++              : !adding && Appearance.State.wallpaperMode === "custom"
++                  && Appearance.State.wallpaperPath === modelData.path
++          onClicked: {
++            if (adding) Appearance.State.pickWallpaper();
++            else if (dynamic) Appearance.State.selectDynamic();
++            else Appearance.State.selectWallpaper(modelData.path);
++          }
++          onActiveFocusChanged: if (activeFocus) root.reveal(this)
++          Keys.onLeftPressed: root.focusTile(index - 1)
++          Keys.onRightPressed: root.focusTile(index + 1)
++          Keys.onUpPressed: root.focusTile(index - grid.columns)
++          Keys.onDownPressed: root.focusTile(index + grid.columns)
+         }
+       }
      }
    }
-   overlay: Text {
--    x: 30; y: 70; width: parent.width - 60
-+    x: Shell.Theme.glass ? 24 : 30; y: Shell.Theme.glass ? 62 : 70; width: parent.width - 2 * x
-     visible: !!Appearance.State.error
-     text: Appearance.State.error
-     elide: Text.ElideRight
+-  Column {
+-    id: fields
+-    x: 30; y: 320; width: root.width - 60; spacing: 8
+-    Accordion {
+-      objectName: "wallpaperSection"
+-      width: parent.width; title: "Wallpaper"
+-      summary: Appearance.State.wallpaperMode === "dynamic" ? "Dynamic" : "Custom"
+-      navigation: true
+-      onToggled: Settings.State.openPage("wallpaper")
+-    }
+-    Accordion {
+-      objectName: "brightnessSection"
+-      width: parent.width; title: "Screen brightness"
+-      summary: Appearance.State.brightnessAvailable ? Math.round(Appearance.State.brightness * 100) + "%" : "Unavailable"
+-      enabled: Appearance.State.brightnessAvailable
+-      expanded: enabled && Appearance.State.expandedSection === "brightness"
+-      expandedHeight: 109
+-      onToggled: Appearance.State.toggleSection("brightness")
+-      Shell.Slider {
+-        id: brightnessSlider
+-        objectName: "brightnessSlider"
+-        x: 0; y: 5; width: parent.width
+-        externalValue: Appearance.State.brightness
+-        showInlineValue: false
+-        onMoved: Appearance.State.setBrightness(brightnessSlider.value)
+-        onDragStarted: Appearance.State.draggingBrightness = true
+-        onDragFinished: { Appearance.State.draggingBrightness = false; Appearance.State.flushBrightness(); }
+-        activeFocusOnTab: true
+-        Accessible.role: Accessible.Slider
+-        Accessible.name: "Screen brightness"
+-        Keys.onLeftPressed: Appearance.State.setBrightness(value - 0.05)
+-        Keys.onRightPressed: Appearance.State.setBrightness(value + 0.05)
+-      }
+-    }
+-    Accordion {
+-      objectName: "displaySection"
+-      width: parent.width; title: "Display"
+-      summary: Display.State.summary
+-      navigation: true
+-      onToggled: Settings.State.openPage("display")
+-    }
+-    Text {
+-      width: parent.width
+-      visible: Appearance.State.error !== ""
+-      text: Appearance.State.error
+-      wrapMode: Text.Wrap
+-      font.family: Shell.Theme.fontFamily; font.pixelSize: 13; color: "#ffb4ab"
+-    }
+-  }
+ }
+diff --git a/shell/settings/appearance/State.qml b/shell/settings/appearance/State.qml
+index 025313d..2e832a7 100644
+--- a/shell/settings/appearance/State.qml
++++ b/shell/settings/appearance/State.qml
+@@ -2,13 +2,11 @@ pragma Singleton
+ import QtQuick
+ import QtCore
+ import ".." as Settings
+-import "../.." as Shell
+ import Quickshell
+ import Quickshell.Io
+ 
+ Singleton {
+   id: root
+-  property string expandedSection: ""
+   property string wallpaperMode: "dynamic"
+   property string wallpaperPath: ""
+   property string wallpaperUrl: ""
+@@ -23,14 +21,14 @@ Singleton {
+   signal keyboardBrightnessChanged(string outputName, real value)
+   readonly property bool pickingWallpaper: picker.running
+   readonly property bool busy: action.running || picker.running
+-  readonly property bool active: Settings.State.opened && Settings.State.page === "appearance"
+-  readonly property bool wallpapersActive: Settings.State.opened && Settings.State.page === "wallpaper"
++  readonly property bool active: Settings.State.opened && Settings.State.page === "display"
++  readonly property bool wallpapersActive: Settings.State.opened && Settings.State.page === "appearance"
+   readonly property bool brightnessAvailable: display.brightness !== undefined && display.brightness !== null
+ 
+-  onWallpapersActiveChanged: if (wallpapersActive) loadWallpapers()
++  onWallpapersActiveChanged: if (wallpapersActive) { error = ""; loadWallpapers(); }
+ 
+   onActiveChanged: {
+-    if (active) { expandedSection = ""; error = ""; settleDelay.restart(); }
++    if (active) { error = ""; settleDelay.restart(); }
+     else settleDelay.stop();
+   }
+   // DDC/CI brightness reads stall the GPU's display driver for a few hundred
+@@ -116,9 +114,6 @@ Singleton {
+     try {
+       const result = JSON.parse(text);
+       if (result.error) error = result.error;
+-      if (result.theme) {
+-        Shell.Theme.reload();
+-      }
+       if (result.mode) wallpaperFile.reload();
+       if (result.wallpapers && JSON.stringify(result.wallpapers) !== JSON.stringify(wallpapers))
+         wallpapers = result.wallpapers;
+@@ -139,7 +134,6 @@ Singleton {
+       brightness = value;
+     keyboardBrightnessChanged(output, value);
+   }
+-  function toggleSection(section) { expandedSection = expandedSection === section ? "" : section; }
+   function apply(args, script = "settings/appearance/control.py") {
+     if (action.running || picker.running) return;
+     error = "";
+@@ -147,10 +141,6 @@ Singleton {
+     action.running = true;
+   }
+   function applyWallpaper(args) { apply(args, "../wallpaper/control.py"); }
+-  function selectTheme(theme) {
+-    if (busy) return;
+-    apply(["theme", theme]);
+-  }
+   function selectDynamic() { applyWallpaper(["set", "dynamic"]); }
+   function selectWallpaper(path) { applyWallpaper(["set", "custom", path]); }
+   function loadWallpapers() {
 diff --git a/shell/settings/appearance/WallpaperTile.qml b/shell/settings/appearance/WallpaperTile.qml
-index 9fddd2d..8610437 100644
+index 9fddd2d..d7ed04b 100644
 --- a/shell/settings/appearance/WallpaperTile.qml
 +++ b/shell/settings/appearance/WallpaperTile.qml
-@@ -13,8 +13,8 @@ Item {
-   property url source
+@@ -14,7 +14,7 @@ Item {
    readonly property bool highlighted: hover.hovered || activeFocus
    signal clicked
--  implicitWidth: 276
+   implicitWidth: 276
 -  implicitHeight: 155
-+  implicitWidth: Shell.Theme.glass ? 206 : 276
-+  implicitHeight: Shell.Theme.glass ? 116 : 155
++  implicitHeight: Math.round(width * 9 / 16)
    activeFocusOnTab: true
    Accessible.role: adding ? Accessible.Button : Accessible.RadioButton
    Accessible.name: [title, subtitle].filter(Boolean).join(", ")
-@@ -47,9 +47,9 @@ Item {
+@@ -42,14 +42,14 @@ Item {
+     }
+     Image {
+       visible: root.adding
+-      x: 16; y: 16; width: 32; height: 32
++      x: (parent.width - width) / 2; y: parent.height / 2 - 24; width: 26; height: 26
+       source: Qt.resolvedUrl("../../assets/appearance/add-wallpaper.svg")
      }
      Text {
        visible: root.adding
 -      x: 24; y: 110
-+      x: Shell.Theme.glass ? 16 : 24; y: parent.height - 45
++      anchors.horizontalCenter: parent.horizontalCenter; y: parent.height / 2 + 6
        text: root.title
 -      font.family: Shell.Theme.titleFontFamily; font.pixelSize: 20
-+      font.family: Shell.Theme.titleFontFamily; font.pixelSize: Shell.Theme.glass ? 15 : 20
++      font.family: Shell.Theme.fontFamily; font.pixelSize: 13
        color: Shell.Theme.colors.text
      }
      Item {
@@ -1728,21 +2521,73 @@ index 9fddd2d..8610437 100644
          text: root.subtitle; elide: Text.ElideRight
          font.family: Shell.Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium
          color: Qt.rgba(1, 1, 1, 0.49)
+@@ -79,8 +79,8 @@ Item {
+     }
+     Rectangle {
+       visible: root.selected
+-      x: parent.width - 38; y: parent.height - 38
+-      width: 26; height: 26; radius: 13
++      x: parent.width - 30; y: parent.height - 30
++      width: 22; height: 22; radius: 11
+       color: "white"
+       Image {
+         anchors.centerIn: parent
 diff --git a/shell/settings/appearance/control.py b/shell/settings/appearance/control.py
-index 5ef18f4..70c17a9 100755
+index 5ef18f4..fea5414 100755
 --- a/shell/settings/appearance/control.py
 +++ b/shell/settings/appearance/control.py
-@@ -108,7 +108,7 @@ def step_brightness(output, delta):
+@@ -6,9 +6,6 @@ from pathlib import Path
+ import re
+ import subprocess
+ import sys
+-import tempfile
+-
+-CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
  
  
- def theme(name):
+ def run(*args, timeout=12):
+@@ -18,19 +15,6 @@ def run(*args, timeout=12):
+     return result.stdout
+ 
+ 
+-def atomic_write(path, text):
+-    path.parent.mkdir(parents=True, exist_ok=True)
+-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as file:
+-        temporary = Path(file.name)
+-        file.write(text)
+-    try:
+-        if path.exists():
+-            temporary.chmod(path.stat().st_mode)
+-        os.replace(temporary, path)
+-    finally:
+-        temporary.unlink(missing_ok=True)
+-
+-
+ def brightness_device(output, cached=""):
+     device = json.loads(cached) if cached else None
+     # Match brightness control to the selected connector, not detection order.
+@@ -107,18 +91,10 @@ def step_brightness(output, delta):
+     return set_brightness(output, value, json.dumps(device))
+ 
+ 
+-def theme(name):
 -    if name not in ("daylight", "unthemed", "hazel", "wisteria", "north"):
-+    if name not in ("glass", "daylight", "unthemed", "hazel", "wisteria", "north"):
-         raise ValueError("Unknown theme")
-     atomic_write(CONFIG / "pond-interface/theme.json", json.dumps({"theme": name}) + "\n")
-     return {"theme": name}
+-        raise ValueError("Unknown theme")
+-    atomic_write(CONFIG / "pond-interface/theme.json", json.dumps({"theme": name}) + "\n")
+-    return {"theme": name}
+-
+-
+ def main():
+     try:
+         action, *args = sys.argv[1:]
+-        commands = {"status": status, "brightness": set_brightness, "brightness-step": step_brightness,
+-                    "theme": theme}
++        commands = {"status": status, "brightness": set_brightness, "brightness-step": step_brightness}
+         print(json.dumps(commands[action](*args)))
+     except Exception as error:
+         print(json.dumps({"error": str(error)}))
 diff --git a/shell/settings/display/Arrange.qml b/shell/settings/display/Arrange.qml
-index a42d9b8..d1cd90b 100644
+index a42d9b8..190317d 100644
 --- a/shell/settings/display/Arrange.qml
 +++ b/shell/settings/display/Arrange.qml
 @@ -8,12 +8,12 @@ import "Geometry.js" as Geometry
@@ -1751,7 +2596,7 @@ index a42d9b8..d1cd90b 100644
    objectName: "displayArrangePanel"
 -  implicitWidth: 570; title: "Arrange"; closeLabel: "Cancel arrangement and return to Display"; bodyTop: 77
 -  contentHeight: 570 + (errorText.visible ? errorText.height + 12 : 0)
-+  implicitWidth: Shell.Theme.glass ? Settings.Style.pageWidth : 570; title: "Arrange"; closeLabel: "Cancel arrangement and return to Display"; bodyTop: Shell.Theme.glass ? Settings.Style.pageTop : 77
++  title: "Arrange"; closeLabel: "Cancel arrangement and return to Display"; bodyTop: Shell.Theme.glass ? Settings.Style.pageTop : 77
 +  contentHeight: done.y + done.height + (Shell.Theme.glass ? 20 : 30) + (errorText.visible ? errorText.height + 12 : 0)
    property var baselineSnapshot: []
    property var draft: []
@@ -1832,10 +2677,18 @@ index 4f4baee..0b3d561 100644
        font.pixelSize: 13; font.weight: Font.Medium
        horizontalAlignment: Text.AlignHCenter
 diff --git a/shell/settings/display/Panel.qml b/shell/settings/display/Panel.qml
-index baba04c..e4bd0b6 100644
+index baba04c..9f55bc4 100644
 --- a/shell/settings/display/Panel.qml
 +++ b/shell/settings/display/Panel.qml
-@@ -8,8 +8,8 @@ import "Geometry.js" as Geometry
+@@ -1,6 +1,7 @@
+ pragma ComponentBehavior: Bound
+ import QtQuick
+ import "." as Display
++import "../appearance" as Appearance
+ import ".." as Settings
+ import "../.." as Shell
+ import "Geometry.js" as Geometry
+@@ -8,8 +9,8 @@ import "Geometry.js" as Geometry
  Settings.Modal {
    id: root
    objectName: "displayPanel"
@@ -1846,12 +2699,12 @@ index baba04c..e4bd0b6 100644
    titleOpacity: dropdownField ? 0.3 : 1
    property string dropdownField: ""
    property real dropdownCenter: 0
-@@ -44,14 +44,14 @@ Settings.Modal {
+@@ -44,14 +45,14 @@ Settings.Modal {
    Rectangle {
      id: preview
      objectName: "displayPreview"
 -    x: 30; width: root.width - 60; height: 281; radius: 16
-+    x: Settings.Style.pageInset; width: root.width - 2 * x; height: Shell.Theme.glass ? 230 : 281; radius: Shell.Theme.glass ? 12 : 16
++    x: Settings.Style.pageInset; width: root.width - 2 * x; height: Shell.Theme.glass ? 190 : 281; radius: Shell.Theme.glass ? 12 : 16
      color: "transparent"; border.width: 1; border.color: Shell.PanelStyle.outline
      opacity: root.dropdownField ? 0.3 : 1
      enabled: !root.dropdownField && !Display.State.busy
@@ -1863,7 +2716,7 @@ index baba04c..e4bd0b6 100644
        readonly property real inset: Display.State.monitors.length > 1 ? 4 : 0
        Repeater {
          model: Display.State.monitors
-@@ -88,7 +88,7 @@ Settings.Modal {
+@@ -88,7 +89,7 @@ Settings.Modal {
      }
      Rectangle {
        objectName: "arrangeDisplays"
@@ -1872,7 +2725,7 @@ index baba04c..e4bd0b6 100644
        visible: root.multiple
        color: arrangeHover.hovered || activeFocus ? Shell.PanelStyle.rowHover : "transparent"
        activeFocusOnTab: visible && enabled
-@@ -104,7 +104,7 @@ Settings.Modal {
+@@ -104,7 +105,7 @@ Settings.Modal {
        id: makePrimary
        objectName: "makePrimaryDisplay"
        anchors.horizontalCenter: parent.horizontalCenter
@@ -1881,7 +2734,7 @@ index baba04c..e4bd0b6 100644
        visible: root.multiple && !!root.monitor && root.monitor.name !== Shell.Displays.primary
        color: makePrimaryHover.hovered || activeFocus ? Shell.PanelStyle.rowHover : "transparent"
        activeFocusOnTab: visible && enabled
-@@ -119,7 +119,7 @@ Settings.Modal {
+@@ -119,7 +120,7 @@ Settings.Modal {
      }
      Row {
        anchors.right: parent.right; anchors.rightMargin: 8
@@ -1890,7 +2743,7 @@ index baba04c..e4bd0b6 100644
        visible: !!root.monitor
        Repeater {
          model: ["counterclockwise", "clockwise"]
-@@ -155,7 +155,7 @@ Settings.Modal {
+@@ -155,7 +156,7 @@ Settings.Modal {
    }
    Column {
      id: fields
@@ -1899,71 +2752,101 @@ index baba04c..e4bd0b6 100644
      Repeater {
        model: root.rows.length
        delegate: Settings.Field {
-diff --git a/shell/settings/information/Footer.qml b/shell/settings/information/Footer.qml
-index 04f5e8e..39eebcc 100644
---- a/shell/settings/information/Footer.qml
-+++ b/shell/settings/information/Footer.qml
-@@ -93,7 +93,7 @@ Item {
-       }
-       Rectangle {
-         anchors.fill:parent; radius:width/2
--        color:"#cba6f7"
-+        color:Shell.PanelStyle.accent
-         opacity:root.activeContact===contact.modelData.key ? 1 : 0
-         Behavior on opacity { NumberAnimation { duration:130; easing.type:Easing.OutCubic } }
-         Plus {
-@@ -134,7 +134,7 @@ Item {
-       }
-       Plus {
-         anchors.centerIn:parent
--        ink:root.activeContact ? "#cba6f7" : Qt.rgba(1, 1, 1, 0.5)
-+        ink:root.activeContact ? Shell.PanelStyle.accent : Qt.rgba(1, 1, 1, 0.5)
+@@ -176,6 +177,34 @@ Settings.Modal {
+         }
        }
      }
-   }
-@@ -144,7 +144,7 @@ Item {
-       required property var modelData
-       objectName:"informationLabel" + modelData.key + "-" + modelData.value
-       x:modelData.x; capY:modelData.y; text:modelData.value
--      color:modelData.accent ? "#cba6f7" : Qt.rgba(1, 1, 1, 0.5)
-+      color:modelData.accent ? Shell.PanelStyle.accent : Qt.rgba(1, 1, 1, 0.5)
-       opacity:root.activeContact===modelData.key ? 1 : 0
-       Behavior on opacity {
-         SequentialAnimation {
++    Rectangle {
++      objectName: "brightnessRow"
++      width: parent.width; height: Settings.Style.rowHeight; radius: Settings.Style.rowRadius
++      visible: Appearance.State.brightnessAvailable
++      color: Shell.Theme.colors.settingsRow
++      Text {
++        x: 20; anchors.verticalCenter: parent.verticalCenter
++        text: root.multiple ? Shell.Displays.label(Settings.State.outputName) + " brightness" : "Brightness"
++        color: Shell.Theme.colors.text; opacity: 0.7
++        font.family: Shell.Theme.fontFamily; font.pixelSize: 15
++      }
++      Shell.Slider {
++        id: brightnessSlider
++        objectName: "brightnessSlider"
++        anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter
++        width: 170
++        externalValue: Appearance.State.brightness
++        showInlineValue: false
++        onMoved: Appearance.State.setBrightness(brightnessSlider.value)
++        onDragStarted: Appearance.State.draggingBrightness = true
++        onDragFinished: { Appearance.State.draggingBrightness = false; Appearance.State.flushBrightness(); }
++        activeFocusOnTab: true
++        Accessible.role: Accessible.Slider
++        Accessible.name: "Screen brightness"
++        Keys.onLeftPressed: Appearance.State.setBrightness(value - 0.05)
++        Keys.onRightPressed: Appearance.State.setBrightness(value + 0.05)
++      }
++    }
+     Text {
+       width: parent.width; visible: !!Display.State.error
+       text: Display.State.error; color: "#ffb4ab"; wrapMode: Text.Wrap
+diff --git a/shell/settings/display/State.qml b/shell/settings/display/State.qml
+index c103de2..83ac5b5 100644
+--- a/shell/settings/display/State.qml
++++ b/shell/settings/display/State.qml
+@@ -18,7 +18,7 @@ Singleton {
+   property bool loaded: false
+   property int revision: 0
+   property bool pendingRefresh: false
+-  readonly property bool active: Settings.State.opened && ["appearance", "display", "arrange"].indexOf(Settings.State.page) >= 0
++  readonly property bool active: Settings.State.opened && ["display", "arrange"].indexOf(Settings.State.page) >= 0
+   readonly property bool busy: action.running
+   readonly property var selected: monitors.find(m => m.name === selectedName) || null
+   readonly property string summary: !loaded ? "Loading…" : monitors.length > 1 ? monitors.length + " monitors" : monitors.length ? monitors[0].label : "No displays"
 diff --git a/shell/settings/information/Panel.qml b/shell/settings/information/Panel.qml
-index 5de359d..9085ab9 100644
+index 5de359d..abed831 100644
 --- a/shell/settings/information/Panel.qml
 +++ b/shell/settings/information/Panel.qml
-@@ -9,7 +9,9 @@ Settings.Modal {
+@@ -8,8 +8,10 @@ import QtQuick.Controls
+ Settings.Modal {
    id:root
    objectName:"informationPanel"
-   title:"Information"
+-  title:"Information"
 -  contentHeight:556
++  title:"About"
 +  bodyTop:Shell.Theme.glass ? Settings.Style.pageTop : 82
-+  contentHeight:Shell.Theme.glass ? 440 : 556
++  contentHeight:Shell.Theme.glass ? 300 : 410
 +  readonly property int pitch:Shell.Theme.glass ? 36 : 52
    onBackRequested:Settings.State.back()
    Keys.onEscapePressed:Settings.State.back()
    readonly property var rows: [
-@@ -27,7 +29,7 @@ Settings.Modal {
+@@ -27,25 +29,16 @@ Settings.Modal {
        id:row
        required property var modelData
        required property int index
 -      x:30; y:modelData.y-82; width:520; height:24
+-      Rectangle {
+-        width:24; height:24; radius:12
+-        color:"transparent"; border.width:1; border.color:Qt.rgba(1, 1, 1, 0.15)
+-        Information.Label {
+-          x:0; width:24; capY:8; text:row.index+1
+-          font.family:"IBM Plex Mono"; font.weight:Font.DemiBold; font.letterSpacing:-0.22
+-          horizontalAlignment:Text.AlignHCenter; color:"#80ffffff"
+-        }
+-      }
 +      x:Settings.Style.pageInset; y:Shell.Theme.glass ? index*root.pitch+6 : modelData.y-82; width:root.width-2*x; height:24
-       Rectangle {
-         width:24; height:24; radius:12
-         color:"transparent"; border.width:1; border.color:Qt.rgba(1, 1, 1, 0.15)
-@@ -45,7 +47,7 @@ Settings.Modal {
+       Information.Label {
+-        x:54; capY:7; text:row.modelData.label
++        x:4; capY:7; text:row.modelData.label
+         font.pixelSize:15; font.weight:Font.Medium; font.letterSpacing:0
+         color:Qt.alpha(Shell.Theme.colors.text, 0.6)
+       }
        Information.Label {
          id:valueText
          objectName:"informationValue-" + row.modelData.key
 -        x:130; capY:6; width:390
-+        x:130; capY:6; width:row.width-x
++        x:84; capY:6; width:row.width-x
          text:Information.State.value(row.modelData.key)
          font.family:Shell.Theme.titleFontFamily; font.styleName:"Book"; font.pixelSize:17
          font.letterSpacing:0; color:Shell.Theme.colors.text; elide:Text.ElideRight
-@@ -55,7 +57,7 @@ Settings.Modal {
+@@ -55,34 +48,14 @@ Settings.Modal {
        }
        Rectangle {
          visible:row.modelData.line>0
@@ -1972,58 +2855,37 @@ index 5de359d..9085ab9 100644
          color:Shell.PanelStyle.outline
        }
      }
-@@ -63,7 +65,7 @@ Settings.Modal {
-   Rectangle {
-     id:manual
-     objectName:"informationManual"
+   }
+-  Rectangle {
+-    id:manual
+-    objectName:"informationManual"
 -    x:30; y:376; width:520; height:64; radius:12
-+    x:Settings.Style.pageInset; y:Shell.Theme.glass ? 264 : 376; width:root.width-2*x; height:Shell.Theme.glass ? 44 : 64; radius:Settings.Style.rowRadius
-     color:manualHover.hovered || activeFocus ? Shell.PanelStyle.rowHover : Qt.alpha(Shell.PanelStyle.rowHover, 0)
-     border.width:1; border.color:Shell.PanelStyle.outline
-     activeFocusOnTab:true
-@@ -74,15 +76,15 @@ Settings.Modal {
-     Keys.onSpacePressed:Settings.State.openPage("manual")
-     Behavior on color { ColorAnimation { duration:Settings.Style.hoverDuration; easing.type:Easing.OutCubic } }
-     Image {
+-    color:manualHover.hovered || activeFocus ? Shell.PanelStyle.rowHover : Qt.alpha(Shell.PanelStyle.rowHover, 0)
+-    border.width:1; border.color:Shell.PanelStyle.outline
+-    activeFocusOnTab:true
+-    Accessible.role:Accessible.Button
+-    Accessible.name:"Manual"
+-    Accessible.onPressAction:Settings.State.openPage("manual")
+-    Keys.onReturnPressed:Settings.State.openPage("manual")
+-    Keys.onSpacePressed:Settings.State.openPage("manual")
+-    Behavior on color { ColorAnimation { duration:Settings.Style.hoverDuration; easing.type:Easing.OutCubic } }
+-    Image {
 -      x:20; y:20; width:24; height:24
-+      x:20; anchors.verticalCenter:parent.verticalCenter; width:24; height:24
-       source:Qt.resolvedUrl("../../assets/manual/book.svg")
-     }
-     Information.Label {
+-      source:Qt.resolvedUrl("../../assets/manual/book.svg")
+-    }
+-    Information.Label {
 -      x:54; capY:26; text:"Manual"; color:Shell.Theme.colors.text
-+      x:54; capY:Shell.Theme.glass ? 16 : 26; text:"Manual"; color:Shell.Theme.colors.text
-       font.family:Shell.Theme.titleFontFamily; font.styleName:"Book"; font.pixelSize:17; font.letterSpacing:0
-     }
-     HoverHandler { id:manualHover; cursorShape:Qt.PointingHandCursor }
-     TapHandler { onTapped:Settings.State.openPage("manual") }
+-      font.family:Shell.Theme.titleFontFamily; font.styleName:"Book"; font.pixelSize:17; font.letterSpacing:0
+-    }
+-    HoverHandler { id:manualHover; cursorShape:Qt.PointingHandCursor }
+-    TapHandler { onTapped:Settings.State.openPage("manual") }
++  Information.Label {
++    x:Settings.Style.pageInset + 4; capY:Shell.Theme.glass ? 272 : 380
++    text:"The desktop is based on Pond by Butterfly."
++    font.pixelSize:13; font.letterSpacing:0; color:Qt.alpha(Shell.Theme.colors.text, 0.6)
    }
 -  Footer { objectName:"informationFooter"; y:438 }
-+  Footer { objectName:"informationFooter"; y:Shell.Theme.glass ? 314 : 438; x:Shell.Theme.glass ? -10 : 0 }
  }
-diff --git a/shell/settings/manual/FooterButton.qml b/shell/settings/manual/FooterButton.qml
-index 67f86b0..b567ada 100644
---- a/shell/settings/manual/FooterButton.qml
-+++ b/shell/settings/manual/FooterButton.qml
-@@ -1,6 +1,7 @@
- import QtQuick
- import ".." as Settings
- import QtQuick.Effects
-+import "../.." as Shell
- 
- Rectangle {
-   id: root
-@@ -10,9 +11,9 @@ Rectangle {
-   readonly property bool highlighted: hover.hovered || activeFocus
-   objectName: "manualContact-" + service
-   width: 40; height: 40; radius: 4
--  color: highlighted ? "#cba6f7" : "transparent"
-+  color: highlighted ? Shell.PanelStyle.accent : "transparent"
-   border.width: 1
--  border.color: highlighted ? "#cba6f7" : "#4a4a4a"
-+  border.color: highlighted ? Shell.PanelStyle.accent : "#4a4a4a"
-   activeFocusOnTab: true
-   Accessible.role: Accessible.Link
-   Accessible.name: service === "mail" ? "Email" : service === "x" ? "X" : "Discord"
 diff --git a/shell/settings/system/Fingerprints.qml b/shell/settings/system/Fingerprints.qml
 index 7e44dd9..f8dacd9 100644
 --- a/shell/settings/system/Fingerprints.qml
@@ -2094,19 +2956,20 @@ index 76e7bef..c109dd5 100644
    readonly property string icon: ({equal: "plus", plus: "plus", minus: "minus", return: "enter", space: "space"})[key] ?? ""
    readonly property color line: active ? Shell.PanelStyle.accent : Qt.rgba(1, 1, 1, 0.2)
 diff --git a/shell/settings/system/Keybinds.qml b/shell/settings/system/Keybinds.qml
-index b02af13..52f6d67 100644
+index b02af13..b0d0beb 100644
 --- a/shell/settings/system/Keybinds.qml
 +++ b/shell/settings/system/Keybinds.qml
-@@ -9,7 +9,7 @@ import "../.." as Shell
+@@ -9,8 +9,7 @@ import "../.." as Shell
  Settings.Modal {
    id: root
    objectName: "keybindsPanel"
 -  title: "Keybinds"; closeLabel: "Back to System"; bodyTop: 143
+-  implicitHeight: Math.min(676, availableHeight)
 +  title: "Keybinds"; closeLabel: "Back to System"; bodyTop: Settings.Style.listTop
-   implicitHeight: Math.min(676, availableHeight)
    property var binds: []
    property var names: ({})
-@@ -81,7 +81,7 @@ Settings.Modal {
+   property var target: null
+@@ -81,7 +80,7 @@ Settings.Modal {
    ListView {
      id: list
      objectName: "keybindsList"
@@ -2115,7 +2978,7 @@ index b02af13..52f6d67 100644
      bottomMargin: 12; clip: true
      boundsBehavior: Flickable.StopAtBounds
      enabled: !root.popup
-@@ -91,12 +91,12 @@ Settings.Modal {
+@@ -91,12 +90,12 @@ Settings.Modal {
        id: row
        required property var modelData
        required property int index
@@ -2131,7 +2994,7 @@ index b02af13..52f6d67 100644
        }
        Rectangle {
          visible: !row.modelData.header
-@@ -143,7 +143,7 @@ Settings.Modal {
+@@ -143,7 +142,7 @@ Settings.Modal {
      Settings.ModalScrollBar { view: list; enabled: !root.popup },
      Rectangle {
        objectName: "keybindsReset"
@@ -2141,7 +3004,7 @@ index b02af13..52f6d67 100644
        color: resetHover.hovered ? Shell.PanelStyle.rowHover : "transparent"
        border.width: resetHover.hovered ? 0 : 1; border.color: Shell.PanelStyle.outline
 diff --git a/shell/settings/system/Lock.qml b/shell/settings/system/Lock.qml
-index d730711..24c860e 100644
+index d730711..0a65fd3 100644
 --- a/shell/settings/system/Lock.qml
 +++ b/shell/settings/system/Lock.qml
 @@ -8,8 +8,8 @@ import "../.." as Shell
@@ -2164,6 +3027,15 @@ index d730711..24c860e 100644
      Repeater {
        model: root.rows
        delegate: Settings.Field {
+@@ -35,7 +35,7 @@ Settings.Modal {
+         required property var modelData
+         required property int index
+         objectName: "lockField" + modelData.key
+-        width: fields.width; step: index + 1
++        width: fields.width
+         title: modelData.title
+         value: System.Idle.label(System.Idle.timeouts[root.power][modelData.key])
+         highlighted: root.dropdownField === modelData.key
 @@ -49,7 +49,7 @@ Settings.Modal {
      Settings.Switcher {
        objectName: "lockPower"
@@ -2173,8 +3045,22 @@ index d730711..24c860e 100644
        opacity: root.dropdownField ? 0.3 : 1
        enabled: !root.dropdownField
        model: [{key: "pluggedIn", label: "Plugged in", width: 80}, {key: "battery", label: "On Battery", width: 84}]
+@@ -65,11 +65,11 @@ Settings.Modal {
+       id: dropdownLoader
+       active: !!root.dropdownField
+       x: root.width - width - 38
+-      y: root.dropdownCenter - height / 2
++      y: Math.max(12, Math.min(root.dropdownCenter - height / 2, root.height - height - 12))
+       sourceComponent: Component {
+         Settings.Dropdown {
+           objectName: "lockDropdown"
+-          width: 181
++          width: 181; maximumHeight: root.height - 24
+           options: System.Idle.options
+           currentValue: String(System.Idle.timeouts[root.power][root.dropdownField])
+           onDismissed: root.closeDropdown()
 diff --git a/shell/settings/system/Mouse.qml b/shell/settings/system/Mouse.qml
-index 9d1d550..5ba0c56 100644
+index 9d1d550..09f04a9 100644
 --- a/shell/settings/system/Mouse.qml
 +++ b/shell/settings/system/Mouse.qml
 @@ -8,37 +8,37 @@ import "../.." as Shell
@@ -2183,7 +3069,7 @@ index 9d1d550..5ba0c56 100644
    objectName: "mousePanel"
 -  title: "Mouse sensitivity"; closeLabel: "Back to System"; bodyTop: 92
 -  contentHeight: fields.height + 30
-+  title: "Mouse sensitivity"; closeLabel: "Back to System"; bodyTop: Settings.Style.pageTop
++  title: "Mouse"; closeLabel: "Back to System"; bodyTop: Settings.Style.pageTop
 +  contentHeight: fields.height + Settings.Style.pageInset
    property string device: System.State.pointerDevice
    readonly property var preferences: System.State.pointers[device]
@@ -2241,7 +3127,7 @@ index 9d1d550..5ba0c56 100644
            to: field.modelData.to; value: root.preferences[field.modelData.key]
            Accessible.name: field.modelData.title
 diff --git a/shell/settings/system/Panel.qml b/shell/settings/system/Panel.qml
-index 433ed9f..4f67591 100644
+index 433ed9f..1331959 100644
 --- a/shell/settings/system/Panel.qml
 +++ b/shell/settings/system/Panel.qml
 @@ -6,13 +6,13 @@ import "../.." as Shell
@@ -2261,6 +3147,21 @@ index 433ed9f..4f67591 100644
      Settings.Field {
        objectName: "systemMouse"
        width: parent.width; navigation: true
+@@ -38,11 +38,10 @@ Settings.Modal {
+       onClicked: Settings.State.openPage("keyboard")
+     }
+     Settings.Field {
+-      objectName: "systemTime"
++      objectName: "systemTimezone"
+       width: parent.width; navigation: true
+-      title: "Time"
+-      value: [System.State.timezoneCity, System.DateTime.timeFormat + "-hour"].filter(Boolean).join(", ")
+-      onClicked: Settings.State.openPage("time")
++      title: "Timezone"; value: System.State.timezoneCity
++      onClicked: Settings.State.openPage("timezone")
+     }
+     Text {
+       width: parent.width; visible: !!System.State.error
 diff --git a/shell/settings/system/Password.qml b/shell/settings/system/Password.qml
 index 39fa9f0..cf5aec5 100644
 --- a/shell/settings/system/Password.qml
@@ -2321,19 +3222,20 @@ index 39fa9f0..cf5aec5 100644
        font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 15
      }
 diff --git a/shell/settings/system/Picker.qml b/shell/settings/system/Picker.qml
-index edde3de..2f1038c 100644
+index edde3de..1aa96de 100644
 --- a/shell/settings/system/Picker.qml
 +++ b/shell/settings/system/Picker.qml
-@@ -17,7 +17,7 @@ Settings.Modal {
+@@ -16,8 +16,7 @@ Settings.Modal {
+     const ordered = pinned.concat(options.filter(option => selected.indexOf(option.id) < 0));
      return query ? ordered.filter(option => (option.search || option.label).toLowerCase().includes(query)) : ordered;
    }
-   implicitHeight: Math.min(460, availableHeight)
+-  implicitHeight: Math.min(460, availableHeight)
 -  bodyTop: 143
 +  bodyTop: Settings.Style.listTop
    roundedContent: true
    onBackRequested: Settings.State.back()
    Keys.onEscapePressed: { if (search.input.text) search.input.clear(); else Settings.State.back(); }
-@@ -31,7 +31,7 @@ Settings.Modal {
+@@ -31,7 +30,7 @@ Settings.Modal {
    ListView {
      id: list
      objectName: "systemOptions"
@@ -2342,7 +3244,7 @@ index edde3de..2f1038c 100644
      bottomMargin: 16
      boundsBehavior: Flickable.StopAtBounds
      model: root.rows
-@@ -42,7 +42,7 @@ Settings.Modal {
+@@ -42,7 +41,7 @@ Settings.Modal {
        required property int index
        readonly property bool chosen: root.selected.indexOf(modelData.id) >= 0
        readonly property bool highlighted: hover.hovered || (!!root.query && index === 0)
@@ -2351,7 +3253,7 @@ index edde3de..2f1038c 100644
        color: highlighted ? Shell.PanelStyle.rowHover : "transparent"
        Accessible.role: root.multiple ? Accessible.CheckBox : Accessible.RadioButton
        Accessible.name: modelData.label
-@@ -89,7 +89,7 @@ Settings.Modal {
+@@ -89,7 +88,7 @@ Settings.Modal {
      Rectangle {
        objectName: "keyboardShortcut"
        visible: root.multiple
@@ -2400,45 +3302,19 @@ index b70bcb9..0abff04 100644
      Settings.Field {
        objectName: "securityPassword"
        width: parent.width; navigation: true
-diff --git a/shell/settings/system/Time.qml b/shell/settings/system/Time.qml
-index 79dd54d..23ff98a 100644
---- a/shell/settings/system/Time.qml
-+++ b/shell/settings/system/Time.qml
-@@ -7,13 +7,13 @@ import "../.." as Shell
- Settings.Modal {
-   id: root
-   objectName: "timePanel"
--  title: "Time"; closeLabel: "Back to System"; bodyTop: 92
--  contentHeight: fields.height + 30
-+  title: "Time"; closeLabel: "Back to System"; bodyTop: Settings.Style.pageTop
-+  contentHeight: fields.height + Settings.Style.pageInset
-   onBackRequested: Settings.State.back()
-   Keys.onEscapePressed: Settings.State.back()
-   Column {
-     id: fields
--    x: 30; width: root.width - 60; spacing: 8
-+    x: Settings.Style.pageInset; width: root.width - 2 * x; spacing: Settings.Style.rowGap
-     Settings.Field {
-       objectName: "timeTimezone"
-       width: parent.width; navigation: true
-@@ -21,7 +21,7 @@ Settings.Modal {
-       onClicked: Settings.State.openPage("timezone")
-     }
-     Rectangle {
--      width: fields.width; height: 51; radius: 12
-+      width: fields.width; height: Settings.Style.rowHeight; radius: Settings.Style.rowRadius
-       color: Shell.Theme.colors.settingsRow
-       Text {
-         x: 20; anchors.verticalCenter: parent.verticalCenter
-@@ -31,7 +31,7 @@ Settings.Modal {
-       Settings.Switcher {
-         objectName: "timeFormat"
-         anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
--        framed: false; radius: 6
-+        framed: false; radius: 6; scale: Shell.Theme.glass ? 0.9 : 1; transformOrigin: Item.Right
-         model: [{key: "12", label: "12 Hour", width: 80}, {key: "24", label: "24 Hour", width: 84}]
-         current: System.DateTime.timeFormat
-         onSelected: key => System.DateTime.setTimeFormat(key)
+diff --git a/shell/settings/system/State.qml b/shell/settings/system/State.qml
+index 13d4ca5..7982a0d 100644
+--- a/shell/settings/system/State.qml
++++ b/shell/settings/system/State.qml
+@@ -21,7 +21,7 @@ Singleton {
+   })
+   property string pointerDevice: "touchpad"
+   readonly property bool busy: action.running
+-  readonly property bool active: Settings.State.opened && ["system", "mouse", "keyboard", "time", "timezone"].indexOf(Settings.State.page) >= 0
++  readonly property bool active: Settings.State.opened && ["system", "mouse", "keyboard", "timezone"].indexOf(Settings.State.page) >= 0
+   onActiveChanged: if (active) { error = ""; query.running = true; }
+   Process {
+     id: query
 diff --git a/shell/settings/system/Updates.qml b/shell/settings/system/Updates.qml
 index a232bc1..9c94d20 100644
 --- a/shell/settings/system/Updates.qml
@@ -2462,10 +3338,22 @@ index a232bc1..9c94d20 100644
        objectName: "updatesBackground"
        width: parent.width; toggle: true
 diff --git a/shell/shell.qml b/shell/shell.qml
-index 6caa12f..a0f4c59 100644
+index 6caa12f..e05a818 100644
 --- a/shell/shell.qml
 +++ b/shell/shell.qml
-@@ -68,7 +68,7 @@ ShellRoot {
+@@ -45,11 +45,6 @@ ShellRoot {
+     function toggle() { root.expanded = !root.expanded; }
+   }
+ 
+-  IpcHandler {
+-    target: "manual"
+-    function open() { Settings.State.open("", "manual"); }
+-  }
+-
+   IpcHandler {
+     target: "settings"
+     function toggle() { Settings.State.toggle(); }
+@@ -68,7 +63,7 @@ ShellRoot {
        Wallpaper.Window {
          screen: modelData
          custom: Appearance.State.wallpaperMode === "custom"
@@ -2474,7 +3362,7 @@ index 6caa12f..a0f4c59 100644
          imageSource: Appearance.State.wallpaperUrl
        }
        Settings.Window { menuScreen: modelData }
-@@ -82,6 +82,24 @@ ShellRoot {
+@@ -82,6 +77,24 @@ ShellRoot {
        screen: modelData
      }
    }
