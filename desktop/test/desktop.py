@@ -114,44 +114,6 @@ def start():
     return subprocess.Popen(["/usr/libexec/thor/pond-session"], env=env, stdout=log, stderr=log)
 
 
-def update_window():
-    """The System Update window, with a stand-in for Armada's updater."""
-    root = HOME / "update-test"
-    real = pathlib.Path("/usr/lib/armada/armada_tools.py").read_text()
-    image = pathlib.Path("/usr/share/thor/image").read_text().strip()
-    state = {"booted": {"version": "20261109.old-thor.1", "image": f"{image}:stable"}, "staged": None}
-    after = state | {"staged": {"version": "20261109.new-thor.2", "image": f"{image}:stable"}}
-    files = {
-        "usr/share/thor/image": image,
-        "state.json": json.dumps(state),
-        "after.json": json.dumps(after),
-        "bin/skopeo": "#!/bin/sh\necho 20261109.new-thor.2\n",
-        "usr/lib/armada/armada_tools.py": real + f"""
-def privileged_request(action):
-    return json.loads(Path("{root}/state.json").read_text())
-def privileged_command(action):
-    return ["sh", "-c", "for n in 10 60 100; do echo $n%; sleep 1; done; cp {root}/after.json {root}/state.json"]
-""",
-    }
-    for name, text in files.items():
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-    (root / "bin/skopeo").chmod(0o755)
-    with open(RESULTS / "update.log", "w", encoding="utf-8") as log:
-        # GTK 4 apps, Armada's own too, quit without a graphics chip unless they
-        # draw in software.
-        app = subprocess.Popen(["thor-update", "window"], stdout=log, stderr=log,
-                               env=os.environ | {"THOR_ROOT": str(root), "PATH": f"{root}/bin:{os.environ['PATH']}",
-                                                 "GSK_RENDERER": "cairo", "GDK_DISABLE": "gl,vulkan"})
-    # The settings panel is still open in front of it and keeps the focus.
-    if not wait("the update window opens", lambda: "org.thor.Update" in [w["app_id"] for w in windows()], 90):
-        print("exit status:", app.poll(), (RESULTS / "update.log").read_text(), flush=True)
-        subprocess.run(["sh", "-c", "journalctl -b --no-pager | grep -iE 'thor-update|segfault|dumped|traps' | tail"], check=False)
-        return
-    picture("9-update")
-
-
 def open_files():
     """Apps without an icon still open their files."""
     (HOME / "note.txt").write_text("hello\n")
@@ -259,10 +221,10 @@ def main():
     subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
     time.sleep(1)
 
-    # Dolphin, second in the first row.
+    # Dolphin, first in the first row.
     touch("bottom", *apps)
     picture("2-apps")
-    touch("bottom", 0.31, 0.35)
+    touch("bottom", 0.13, 0.35)
     wait("tapping an app opens it", lambda: len(windows()) == 1, 40)
     wait("it opens on the top screen", lambda: niri("focused-output")["name"] == TOP and windows()[0]["is_focused"])
     picture("2-opened")
@@ -465,7 +427,6 @@ def main():
     wait("the settings close", lambda: f"pond-settings-{TOP}" not in layers(TOP), 10)
 
     open_files()
-    update_window()
     game_keyboard()
 
     # steamos-manager leaves a desktop by stopping this target.

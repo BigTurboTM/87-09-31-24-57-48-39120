@@ -27,7 +27,7 @@ To go back: hold volume down while starting and pick the entry marked Rollback, 
 
 ## Update
 
-Open **System Update** in Desktop Mode, or in a terminal:
+In a terminal:
 
 ```
 thor-update                 look for an update and install it
@@ -106,15 +106,24 @@ Off by default: network name announcements, company logins, hard disk monitoring
 
 ## Apps
 
-What's left: Bazaar, Dolphin, Firefox, kitty, Return to Game Mode, Steam and System Update, plus whatever you install.
+What's left: Dolphin, Firefox, kitty, Return to Game Mode and Steam, plus whatever you install.
 
-**Deleted:** Heroic, Protontricks, Waydroid, KDE Connect, Konsole, Fedora's crash reporter, Armada's installer, and small utilities like Filelight and Help Center. The list is `build/removed-apps.txt`. The build stops if something we keep needs one of them. Bazaar can install many of them again.
+**Deleted:** Bazaar, Heroic, Protontricks, Waydroid, KDE Connect, Konsole, Fedora's crash reporter, Armada's installer, and small utilities like Filelight and Help Center. The list is `build/removed-apps.txt`. The build stops if something we keep needs one of them.
+
+Apps come from [Flathub](https://flathub.org), which is set up already:
+
+```
+flatpak search <word>        find an app and its ID
+flatpak install flathub <ID>
+flatpak uninstall <ID>
+flatpak update               update the installed apps
+```
 
 **Hidden**, because something needs them:
 
 - Ark, Gwenview and KWrite open archives, pictures and text files from Dolphin.
 - System Settings, Menu Editor and Emoji Selector are part of Plasma.
-- Armada Tools has the code that System Update runs on. `armada-tools` in a terminal can also repair Steam.
+- Armada Tools has the code that `thor-update` runs on. `armada-tools` in a terminal can also repair Steam.
 
 That list is `build/hidden-apps.txt`.
 

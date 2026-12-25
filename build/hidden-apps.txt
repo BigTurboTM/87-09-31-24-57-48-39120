@@ -14,7 +14,7 @@ org.kde.mobile.plasmasettings.desktop
 org.kde.plasma.emojier.desktop
 systemsettings.desktop
 
-# System Update runs on this one's code, and `armada-tools` can repair Steam
+# thor-update runs on this one's code, and `armada-tools` can repair Steam
 org.armada.Tools.desktop
 
 # Ours, not Armada's: the on-screen keyboard, which the desktop starts itself

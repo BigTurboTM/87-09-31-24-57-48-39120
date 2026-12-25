@@ -3,6 +3,10 @@
 # A plain word is a package. It may only be one that no package we keep needs, or
 # the build stops. A path is a file or directory that belongs to no package.
 
+# App store. `flatpak` in a terminal does the same
+bazaar
+krunner-bazaar
+
 # Game launchers and Android apps
 heroic-games-launcher
 protontricks
