@@ -164,7 +164,6 @@ def game_keyboard():
         return
     wait("the system sees a keyboard and a mouse", lambda: {"device keyboard KEYBOARD", "device trackpad MOUSE"}
          <= set(seen.read_text().splitlines()), 10)
-    subprocess.run(["niri", "msg", "action", "fullscreen-window"], check=False)
     wait("Android games on the top screen keep the controller",
          lambda: not (runtime / "armada-bottom-screen-active").exists(), 1)
     picture("10-game-keyboard")
@@ -369,6 +368,9 @@ def main():
                    env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
     picture("8-system")
     wait("the shell is still running", lambda: "pond-sidebar" in layers(TOP), 1)
+    subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "settings", "close"], check=False,
+                   env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
+    wait("the settings close", lambda: f"pond-settings-{TOP}" not in layers(TOP), 10)
 
     open_files()
     update_window()
