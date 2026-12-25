@@ -1,0 +1,18 @@
+#!/usr/bin/bash
+# The AYN button in the Pond desktop: show or close the action center on the
+# bottom screen, and turn that screen on first if it is off. niri starts this,
+# so the button works without the shell too.
+set -uo pipefail
+
+screen=${THOR_SCREEN_COMMAND:-/usr/bin/thor-screen}
+
+woke=false
+if [[ "$("$screen" bottom)" == off ]]; then
+    "$screen" bottom on && woke=true
+fi
+# The action center has the switch for the top screen. Without it, nothing else
+# could turn that one back on.
+if ! timeout -k 1 3 qs -c pond-shell ipc call deck ayn "$woke" >/dev/null 2>&1; then
+    logger -t thor-ayn "the shell doesn't answer, turning the top screen on" || true
+    "$screen" top on
+fi

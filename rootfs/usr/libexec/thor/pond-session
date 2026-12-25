@@ -112,5 +112,12 @@ export QT_QPA_PLATFORMTHEME=kde
 # Pond finds its shell through this, as /etc is not ours to write to.
 export XDG_CONFIG_DIRS=$pond/xdg:${XDG_CONFIG_DIRS:-/etc/xdg}
 
+# Every start begins with both screens on, whatever thor-screen did before. The
+# shell only notices changes to a file that was there when it started.
+if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
+    mkdir -p "$XDG_RUNTIME_DIR/thor"
+    echo '{"top": true, "bottom": true}' >"$XDG_RUNTIME_DIR/thor/screens.json"
+fi
+
 "$systemctl" --user stop graphical-session.target || true
 exec "${THOR_NIRI_SESSION:-/usr/bin/niri-session}"

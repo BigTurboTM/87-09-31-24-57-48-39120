@@ -77,6 +77,23 @@ def mouse(*moves):
         time.sleep(1)
 
 
+def ayn():
+    with open("/pipes/touch", "w", encoding="ascii") as pipe:
+        pipe.write("ayn\n")
+    time.sleep(2)
+
+
+def lit(output):
+    """Whether the kernel drives this panel."""
+    return next(pathlib.Path("/sys/class/drm").glob(f"card*-{output}/enabled")).read_text().strip() == "enabled"
+
+
+def screen(*args):
+    env = os.environ | {"ARMADA_DEVICE_ENV": "/test/device-env"}
+    done = subprocess.run(["thor-screen", *args], env=env, capture_output=True, text=True, check=False)
+    return done.returncode == 0 and (done.stdout.strip() or True)
+
+
 def layers(output):
     return {layer["namespace"]: layer["layer"] for layer in niri("layers") if layer["output"] == output}
 
@@ -400,6 +417,43 @@ def main():
     time.sleep(1)
     reported("its keys still reach the top screen", lambda got: got == "e", tap(*e))
     reported("and so does the trackpad", lambda got: got.count(left) == 2, swipe(0.3, 0.1, 0.4, 0.12), tap(0.5, 0.1))
+
+    # The AYN button, and turning each screen off.
+    reported("the AYN button opens something over the letters, and closes it", lambda got: got == "e", ayn, tap(*e), ayn, tap(*e))
+    wait("both screens are lit", lambda: lit(TOP) and lit(BOTTOM), 1)
+    wait("the bottom screen can be turned off", lambda: screen("bottom", "off"), 1)
+    wait("its panel is dark, the other one isn't", lambda: not lit(BOTTOM) and lit(TOP), 3)
+    wait("the keyboard is gone with it", lambda: "pond-deck" not in layers(BOTTOM), 5)
+    wait("the last screen stays on", lambda: not screen("top", "off") and lit(TOP), 1)
+    reported("a dark screen can't be touched", lambda got: got == "", tap(*e), tap(*t))
+    subprocess.run(["niri", "msg", "action", "move-window-to-monitor", BOTTOM], check=False)
+    wait("windows don't stay on a dark screen", lambda: not on_bottom(), 5)
+    subprocess.run(["niri", "msg", "action", "power-off-monitors"], check=False)
+    wait("both go dark when idle", lambda: not lit(TOP) and not lit(BOTTOM), 3)
+    touch("bottom", *e)
+    wait("touching the one that is off wakes nothing", lambda: not lit(TOP) and not lit(BOTTOM), 1)
+    touch("top", 0.6, 0.5)
+    wait("only the other one comes back", lambda: lit(TOP) and not lit(BOTTOM), 3)
+    picture("4-bottom-off")
+    ayn()
+    wait("the AYN button turns it back on", lambda: lit(BOTTOM) and screen("bottom") == "on", 5)
+    wait("with the keyboard's place", lambda: layers(BOTTOM).get("pond-deck") == "Top" and "pond-deck" not in layers(TOP), 5)
+    picture("4-ayn")
+    subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
+    reported("and shows the action center, not the letters", lambda got: got == "e", tap(*e), ayn, tap(*e))
+    wait("the top screen can be turned off", lambda: screen("top", "off") and not lit(TOP) and lit(BOTTOM), 1)
+    wait("its windows stay there", lambda: not on_bottom(), 1)
+    reported("and can't be touched", lambda got: got == "", lambda: touch("top", 0.6, 0.5))
+    wait("it can be turned on again", lambda: screen("top", "on") and lit(TOP), 3)
+    screen("top", "off")
+    subprocess.run(["pkill", "-STOP", "-x", "qs|quickshell"], check=False)
+    ayn()
+    wait("without the shell, the AYN button turns the top screen on", lambda: lit(TOP), 10)
+    subprocess.run(["pkill", "-CONT", "-x", "qs|quickshell"], check=False)
+    time.sleep(2)
+    subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "deck", "close"], check=False,
+                   env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
+    reported("and everything works again", lambda got: got == "e", tap(*e))
 
     touch("top", 0.4, 0.995, 0.95, 0.985, 0.25)
     wait("swiping along the edge goes to another window", lambda: niri("focused-window")["id"] != focused["id"])

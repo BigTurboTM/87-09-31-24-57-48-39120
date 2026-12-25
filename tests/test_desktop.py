@@ -10,6 +10,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SESSION = REPO / "rootfs/usr/libexec/thor/pond-session"
+SCREEN = REPO / "rootfs/usr/bin/thor-screen"
+AYN = REPO / "rootfs/usr/libexec/thor/ayn-button"
 CHOOSE = REPO / "rootfs/usr/bin/thor-desktop"
 SCREENS = REPO / "rootfs/usr/libexec/thor/plasma-screens"
 ADD_CHOICE = REPO / "desktop/add-choice.py"
@@ -114,6 +116,82 @@ class SessionTest(Case):
         self.start("\nARMADA_PRIMARY_CONNECTOR=DSI-1\n")
         self.assertNotIn("device ", (self.niri / "shell/device.kdl").read_text())
         self.assertEqual((self.niri / "cfg/display.kdl").read_text().count("output "), 1)
+
+
+class ScreenTest(Case):
+    """thor-screen and the AYN button, with a niri that only remembers what is off."""
+
+    def setUp(self):
+        super().setUp()
+        self.script("bin/niri", f"""cd {self.root}
+            echo "$@" >>log
+            off() {{ [[ -e off-$1 ]] && echo true || echo false; }}
+            case "$*" in
+                "msg -j outputs") for c in DSI-1 DSI-2; do
+                    echo "{{\\"$c\\": {{\\"logical\\": {{}}, \\"is_powered_off\\": $(off $c)}}}}"; done | jq -s add ;;
+                *power-off) [[ -e stuck ]] || touch "off-$3" ;;
+                *power-on) rm -f "off-$3" ;;
+            esac""")
+        self.script("bin/gsettings", f'echo "$4" >{self.root}/keyboard')
+        self.script("bin/logger", "")
+        self.script("bin/qs", f'echo "$@" >>{self.root}/shell; [[ ! -e {self.root}/crashed ]]')
+        self.env = {"PATH": f"{self.root}/bin:{os.environ['PATH']}", "XDG_RUNTIME_DIR": str(self.root),
+                    "ARMADA_DEVICE_ENV": str(self.script("device-env", f"cat <<'END'{THOR}END")),
+                    "THOR_SCREEN_COMMAND": str(SCREEN)}
+
+    def screen(self, *args):
+        return subprocess.run([SCREEN, *args], env=self.env, capture_output=True, text=True)
+
+    def press(self):
+        (self.root / "shell").unlink(missing_ok=True)
+        subprocess.run([AYN], env=self.env, capture_output=True, check=False)
+        return (self.root / "shell").read_text().split()[-2:]
+
+    def saved(self):
+        return json.loads((self.root / "thor/screens.json").read_text())
+
+    def test_off_and_on(self):
+        self.assertEqual(self.screen("bottom", "off").returncode, 0)
+        self.assertEqual(self.saved(), {"top": True, "bottom": False})
+        self.assertEqual(self.screen().stdout, "top on\nbottom off\n")
+        self.assertIn("msg action focus-monitor DSI-2", (self.root / "log").read_text())
+        self.assertEqual((self.root / "keyboard").read_text(), "DSI-2\n")
+        self.assertEqual(self.screen("bottom", "on").returncode, 0)
+        self.assertEqual(self.saved(), {"top": True, "bottom": True})
+        self.assertEqual((self.root / "keyboard").read_text(), "DSI-1\n")
+
+    def test_one_always_stays_on(self):
+        for first, second in (("top", "bottom"), ("bottom", "top")):
+            self.screen(first, "off")
+            self.assertNotEqual(self.screen(second, "off").returncode, 0)
+            self.assertEqual(self.screen(second).stdout, "on\n")
+            self.screen(first, "on")
+
+    def test_two_at_once(self):
+        both = [subprocess.Popen([SCREEN, name, "off"], env=self.env, stderr=subprocess.DEVNULL) for name in ("top", "bottom")]
+        self.assertEqual(sorted(p.wait() for p in both), [0, 1])
+
+    def test_says_when_it_did_not_work(self):
+        self.put("stuck", "")
+        self.assertNotEqual(self.screen("top", "off").returncode, 0)
+        self.assertFalse((self.root / "thor/screens.json").exists())
+
+    def test_refuses_unknown(self):
+        for args in (("left",), ("top", "maybe"), ("top", "on", "now")):
+            self.assertNotEqual(self.screen(*args).returncode, 0)
+        self.assertFalse((self.root / "log").exists())
+
+    def test_button(self):
+        self.assertEqual(self.press(), ["ayn", "false"])
+        self.screen("bottom", "off")
+        self.assertEqual(self.press(), ["ayn", "true"])
+        self.assertEqual(self.screen("bottom").stdout, "on\n")
+
+    def test_button_without_the_shell(self):
+        self.put("crashed", "")
+        self.screen("top", "off")
+        self.press()
+        self.assertEqual(self.screen("top").stdout, "on\n")
 
 
 class PlasmaScreensTest(Case):

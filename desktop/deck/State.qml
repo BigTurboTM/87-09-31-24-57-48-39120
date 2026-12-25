@@ -13,12 +13,17 @@ Singleton {
   id: root
   readonly property string primary: Quickshell.env("ARMADA_PRIMARY_CONNECTOR") || ""
   readonly property string secondary: Quickshell.env("ARMADA_SECONDARY_CONNECTOR") || ""
-  readonly property bool hasOwnScreen: Quickshell.screens.length > 1
-      && Quickshell.screens.some(screen => screen.name === secondary)
-  readonly property string outputName: hasOwnScreen ? secondary : Quickshell.screens[0]?.name ?? ""
+  readonly property bool twoScreens: Quickshell.screens.length > 1 && hasScreen(secondary)
+  // What thor-screen turned off. Such a screen keeps its windows, but nobody sees them.
+  property bool topOn: true
+  property bool bottomOn: true
+  // Without the bottom screen, everything is on the top one.
+  readonly property bool hasOwnScreen: twoScreens && bottomOn
+  readonly property string outputName: hasOwnScreen ? secondary
+      : hasScreen(primary) ? primary : Quickshell.screens[0]?.name ?? ""
   // The screen that the keys and buttons act on.
-  readonly property string targetName: hasOwnScreen && hasScreen(primary) ? primary
-      : Quickshell.screens.find(screen => !hasOwnScreen || screen.name !== secondary)?.name ?? ""
+  readonly property string targetName: twoScreens && hasScreen(primary) ? primary
+      : Quickshell.screens.find(screen => !twoScreens || screen.name !== secondary)?.name ?? ""
 
   property bool appsOpen: false
   readonly property bool shown: hasOwnScreen || appsOpen
@@ -27,6 +32,9 @@ Singleton {
   function open() { appsOpen = true; }
   function close() { appsOpen = false; }
   function toggle() { appsOpen = !appsOpen; }
+  // The AYN button. "woke" says that it just turned the bottom screen on.
+  function ayn(woke) { appsOpen = woke || !appsOpen; }
+  function setScreen(name, on) { Quickshell.execDetached(["thor-screen", name, on ? "on" : "off"]); }
 
   function launch(app) {
     if (app.runInTerminal) Quickshell.execDetached(["kitty"].concat(app.command));
@@ -56,7 +64,10 @@ Singleton {
   property var accepted: []
   property var changedUses: ({})
   readonly property var uses: Object.assign({}, Share.usual, changedUses)
-  readonly property var plan: hasOwnScreen ? Share.decide(windows, outputName, uses, accepted) : null
+  readonly property var plan: hasOwnScreen ? Share.decide(windows, outputName, uses, accepted)
+      : twoScreens ? {guest: 0, bring: 0, leave: windows.find(w => w.output === secondary)?.id ?? 0} : null
+  // An app gets the screen again when it is back on.
+  onHasOwnScreenChanged: if (!hasOwnScreen) accepted = []
   readonly property int guest: plan?.guest ?? 0
   // The keyboard over such an app, after a swipe up from the bottom edge.
   property bool raised: false
@@ -126,6 +137,22 @@ Singleton {
     }
   }
 
+  FileView {
+    path: Quickshell.env("XDG_RUNTIME_DIR") + "/thor/screens.json"
+    printErrors: false
+    watchChanges: true
+    onFileChanged: reload()
+    onLoaded: {
+      // Empty while it is being written.
+      if (!text().trim()) return;
+      try {
+        const screens = JSON.parse(text());
+        root.topOn = screens.top;
+        root.bottomOn = screens.bottom;
+      } catch (e) { console.warn("Screens:", e); }
+    }
+  }
+
   // With one screen, a keyboard that opens by itself for text takes over.
   Process {
     running: !root.hasOwnScreen
@@ -138,5 +165,6 @@ Singleton {
     function open(): void { root.open(); }
     function close(): void { root.close(); }
     function raise(up: bool): void { root.raise(up); }
+    function ayn(woke: bool): void { root.ayn(woke); }
   }
 }

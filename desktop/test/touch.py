@@ -1,8 +1,9 @@
 #!/usr/bin/python3 -I
-"""Two virtual touchscreens, named and laid out like the Thor's, and a mouse.
+"""Two virtual touchscreens, named and laid out like the Thor's, a mouse and the AYN button.
 
 Reads commands from a pipe: <top|bottom> <x0> <y0> <x1> <y1> <seconds> <fingers>
                          or: mouse <dx> <dy>
+                         or: ayn
                          or: type <ms between reports> <x>,<y>,<down>,<up> ...
 Positions are fractions of the screen as it is held, and are turned into the
 panel's own, sideways, coordinates here. More fingers go beside the first.
@@ -25,6 +26,7 @@ UI_SET_RELBIT = 0x40045566
 UI_SET_PROPBIT = 0x4004556E
 EV_SYN, EV_KEY, EV_REL, EV_ABS = 0, 1, 2, 3
 BTN_LEFT, BTN_TOUCH = 0x110, 0x14A
+KEY_F14 = 184
 REL_X, REL_Y = 0, 1
 ABS_X, ABS_Y, SLOT, MT_X, MT_Y, TRACKING = 0, 1, 0x2F, 0x35, 0x36, 0x39
 SIZES = {"top": (1080, 1920), "bottom": (1080, 1240)}
@@ -55,6 +57,16 @@ def create_mouse():
     fcntl.ioctl(fd, UI_SET_RELBIT, REL_Y)
     name = b"test_mouse"
     fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("4H80sI", 3, 1, 2, 1, name, 0))
+    fcntl.ioctl(fd, UI_DEV_CREATE)
+    return fd
+
+
+def create_ayn():
+    """Sends the key that InputPlumber turns the button into."""
+    fd = os.open("/dev/uinput", os.O_WRONLY)
+    fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+    fcntl.ioctl(fd, UI_SET_KEYBIT, KEY_F14)
+    fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("4H80sI", 3, 1, 3, 1, b"test_ayn", 0))
     fcntl.ioctl(fd, UI_DEV_CREATE)
     return fd
 
@@ -101,7 +113,7 @@ def type_taps(fd, size, interval, taps):
 
 def main(pipe):
     devices = {name: create(f"{name}_touchscreen", size) for name, size in SIZES.items()}
-    mouse = create_mouse()
+    mouse, ayn = create_mouse(), create_ayn()
     os.mkfifo(pipe)
     os.chmod(pipe, 0o666)
     tracking = 0
@@ -109,6 +121,12 @@ def main(pipe):
         with open(pipe, encoding="ascii") as commands:
             for line in commands:
                 name, *numbers = line.split()
+                if name == "ayn":
+                    emit(ayn, (EV_KEY, KEY_F14, 1))
+                    time.sleep(0.1)
+                    emit(ayn, (EV_KEY, KEY_F14, 0))
+                    print("ayn", flush=True)
+                    continue
                 if name == "mouse":
                     dx, dy = map(int, numbers)
                     for _ in range(50):

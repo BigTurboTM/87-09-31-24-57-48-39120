@@ -60,12 +60,23 @@ Apps that use both screens are the exception. When one fills both, its lower win
 
 - **Apps** shows your apps, volume and brightness in place of the letters, and goes back to them.
 - **Close** closes the app on the top screen.
+- **The AYN button** shows the apps, volume and brightness too, and closes them again. If the bottom screen is off, it turns it on first.
 - **Suggestions** for a word with a mistake appear on the trackpad after the space. Tap one to use it, or swipe it away. They are for English, and never appear for passwords.
 - **Trackpad:** one finger moves the mouse on the top screen, and a tap clicks. Two fingers scroll, and tap for a right click. Tap and then hold to drag.
 - **Shift, Ctrl and Alt** stay down for the next key when tapped, or work like real ones when held. The keys are a US layout.
 - **Swipe along the bottom edge** of the top screen to move between its windows.
 - **Swipe up from the bottom edge** to see all windows.
 - **Game Mode** is in Settings, with the power buttons, and in the apps as "Return to Game Mode". Leaving the desktop closes your apps.
+
+Each screen can be turned off by itself, in a terminal for now:
+
+```
+thor-screen                 which ones are on
+thor-screen bottom off      turn one off (top or bottom)
+thor-screen top on          turn it back on
+```
+
+A screen that is off ignores touches, and its windows stay open. The last one can't be turned off. It stays off when the Thor sleeps or the lid closes, and both are on again after a restart. While the bottom one is off, a keyboard opens on the top screen when you tap a text field. If the desktop's panels ever hang, the AYN button turns on both screens.
 
 The screens turn off after 5 idle minutes, and on battery the Thor sleeps after 15. Settings, System, Sleep changes both.
 
@@ -80,6 +91,8 @@ The bottom screen is the same keyboard and trackpad, in place of Armada's Plasma
 - **Games that use both screens** get the bottom one while they run, and the keyboard returns afterwards. This works for the DS and 3DS emulators (melonDS and Azahar) from Armada's store, and for anything else that opens its own window there, such as Android games and streaming apps.
 - **Suggestions** can't tell a password from other text here, so a word in one could get a suggestion.
 - The keys don't reflect the top screen, as they do on the desktop.
+
+The AYN button does nothing here yet, as before.
 
 ## Touch panel
 

@@ -44,6 +44,23 @@ intercept=/usr/libexec/armada/inputplumber-intercept
 grep -q 'InterceptMode' "$intercept" || die "$intercept changed"
 mv "$intercept" "$intercept.armada"
 
+# --- The AYN button is a key ---
+# InputPlumber gives it to a controller button that neither the desktop nor Steam
+# knows, so it does nothing. As this key, niri can start something with it.
+buttons=/usr/share/inputplumber/capability_maps/ayn_type2.yaml
+grep -qx '    capability_map_id: ayn2' /usr/share/inputplumber/devices/50-ayn_thor.yaml && grep -qx 'id: ayn2' "$buttons" ||
+    die "InputPlumber uses other buttons for the Thor"
+/usr/bin/python3 -I - "$buttons" <<'PY' || die "$buttons changed"
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+code = "          event_code: KEY_F24\n          value_type: button\n    target_event:\n"
+old, new = code + "      gamepad:\n        button: QuickAccess2\n", code + "      keyboard: KeyF14\n"
+if text.count(old) != 1:
+    sys.exit(1)
+path.write_text(text.replace(old, new), encoding="utf-8")
+PY
+
 # --- Eco and Balanced use schedutil ---
 profiles=/usr/share/armada/power-profiles.conf
 for profile in eco balanced; do
