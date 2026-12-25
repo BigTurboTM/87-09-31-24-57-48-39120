@@ -14,6 +14,7 @@ chmod 0777 "$results"
 # One graphics card with two connectors, like the Thor.
 modprobe vkms create_default_dev=0
 modprobe uinput
+modprobe uhid
 card=/sys/kernel/config/vkms/thor
 if [[ ! -d $card ]]; then
     mkdir "$card"

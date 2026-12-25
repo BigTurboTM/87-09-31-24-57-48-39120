@@ -1,0 +1,52 @@
+#!/bin/bash
+# The AYN button and the controller, with the image's own InputPlumber.
+# Runs in the booted test container, as the user, before the desktop does.
+set -uo pipefail
+
+seen=/results/game-keyboard
+failed=0
+
+wait_for() {
+    local what=$1 seconds=$2
+    shift 2
+    for ((i = 0; i < seconds * 4; i++)); do
+        if "$@"; then echo "ok    $what"; return; fi
+        sleep 0.25
+    done
+    echo "FAIL  $what"
+    failed=1
+}
+xbox() { grep -q 'Vendor=045e' /proc/bus/input/devices; }
+deck() { ! xbox && grep -qi '^HID_ID=.*28DE:.*12F0$' /sys/class/hidraw/*/device/uevent 2>/dev/null; }
+managed() { busctl tree org.shadowblip.InputPlumber 2>/dev/null | grep -q CompositeDevice0; }
+
+wait_for "InputPlumber takes the AYN button" 20 managed
+/usr/libexec/armada/controller-type get
+systemctl --user start thor-desktop-pad.service
+wait_for "without Steam, the desktop has an Xbox controller" 5 xbox
+
+sent=$(wc -l <"$seen")
+echo aynkey >/pipes/touch
+pressed() { tail -n "+$((sent + 1))" "$seen" | grep -qx 'inputplumber 184 1'; }
+wait_for "the AYN button is a key" 5 pressed
+
+# Steam, as far as its process can be recognized.
+mkdir -p ~/steam/steamrtarm64
+cp /usr/bin/sleep ~/steam/steamrtarm64/steam
+~/steam/steamrtarm64/steam 1000 &
+steam=$!
+systemctl --user start thor-desktop-steam.service
+wait_for "Steam gets the Steam Deck controller" 10 deck
+sleep 18
+wait_for "and keeps it" 1 deck
+kill "$steam"
+wait_for "after Steam, the Xbox controller is back" 30 xbox
+systemctl --user stop thor-desktop-pad.service
+wait_for "after the desktop, the chosen one is back" 5 deck
+
+if ((failed)); then
+    systemctl --user status --no-pager -l thor-desktop-pad.service thor-desktop-steam.service
+    grep -E '^(I|N):' /proc/bus/input/devices
+    grep -H HID_ID /sys/class/hidraw/*/device/uevent
+fi
+exit "$failed"

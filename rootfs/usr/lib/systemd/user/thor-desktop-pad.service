@@ -1,0 +1,13 @@
+[Unit]
+Description=Xbox controller for games in the desktop
+# Ends with the desktop. pond-start starts it.
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/thor/desktop-pad xbox
+# Also when that failed halfway. Game Mode needs the chosen controller.
+ExecStopPost=/usr/libexec/thor/desktop-pad chosen
+TimeoutSec=20

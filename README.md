@@ -78,6 +78,8 @@ thor-screen top on          turn it back on
 
 A screen that is off ignores touches, and its windows stay open. The last one can't be turned off. It stays off when the Thor sleeps or the lid closes, and both are on again after a restart. While the bottom one is off, a keyboard opens on the top screen when you tap a text field. If the desktop's panels ever hang, the AYN button turns on both screens.
 
+**The controller** is an Xbox controller to every program while Steam isn't running. Armada's usual one is a virtual Steam Deck controller, which only Steam understands. When you start Steam, that one comes back, and goes again some seconds after Steam ends. Programs that are open at that moment see the controller being swapped. If you chose another type in Armada Control, that one is used all the time. Game Mode always has the one you chose.
+
 The screens turn off after 5 idle minutes, and on battery the Thor sleeps after 15. Settings, System, Sleep changes both.
 
 The terminal is [kitty](https://sw.kovidgoyal.net/kitty/), as in Pond, with your settings in `~/.config/kitty/kitty.conf`. Plasma uses it too. To open something else with Super+Enter, change that line in `~/.config/niri/cfg/keybinds.kdl`, its title too.

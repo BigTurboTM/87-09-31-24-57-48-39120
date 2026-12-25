@@ -61,6 +61,18 @@ if text.count(old) != 1:
 path.write_text(text.replace(old, new), encoding="utf-8")
 PY
 
+# --- Xbox controller in the desktop while Steam isn't running ---
+# Steam gets the chosen one back when it starts, whichever way that happens.
+steam=/usr/libexec/armada/launch-steam
+[[ $(grep -cx '    steam_args=(-steamdeck)' "$steam") -eq 1 ]] || die "$steam changed"
+sed -i 's|^    steam_args=(-steamdeck)$|&\n    systemctl --user --no-block start thor-desktop-steam.service 2>/dev/null \|\| true|' "$steam"
+bash -n "$steam"
+[[ $(/usr/libexec/armada/controller-type get) == deck-uhid ]] || die "Armada has another default controller"
+for name in load_type available_types apply_with_retry; do
+    grep -q "^def $name(" /usr/libexec/armada/controller-type || die "controller-type has no $name any more"
+done
+systemd-analyze --user verify /usr/lib/systemd/user/thor-desktop-{pad,steam}.service
+
 # --- Eco and Balanced use schedutil ---
 profiles=/usr/share/armada/power-profiles.conf
 for profile in eco balanced; do

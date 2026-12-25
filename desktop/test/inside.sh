@@ -9,7 +9,7 @@ done
 id -u armada >/dev/null 2>&1 || useradd -u 1000 -d /var/home/armada armada
 mkdir -p /var/home/armada
 chown armada: /var/home/armada
-usermod -aG video,render,input armada 2>/dev/null || true
+usermod -aG video,render,input,wheel armada 2>/dev/null || true
 
 # The card with two connectors, and any other one, which niri has to ignore.
 for card in /dev/dri/card*; do
@@ -43,7 +43,13 @@ run() { runuser -u armada -- env HOME=/var/home/armada XDG_RUNTIME_DIR=/run/user
 chmod a+rw /dev/uinput
 systemctl start steamos-manager.service
 
+# InputPlumber as on the Thor, except that it can't recognize this machine as one.
+mkdir -p /etc/inputplumber/devices.d
+sed '/^matches:/,/^$/c matches: []\n' /usr/share/inputplumber/devices/50-ayn_thor.yaml >/etc/inputplumber/devices.d/00-test.yaml
+systemctl start inputplumber.service || true
+
 status=0
+run /test/pad.sh || status=$?
 run /test/default.sh || status=$?
 run /test/desktop.py || status=$?
 # Armada's Plasma desktops, on two screens of KWin's own.

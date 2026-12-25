@@ -1,0 +1,8 @@
+// The desktop switches the virtual controller between Xbox and the chosen type,
+// see /usr/libexec/thor/desktop-pad. Armada only lets root do that.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.shadowblip.Input.CompositeDevice.SetTargetDevices" &&
+        subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+});

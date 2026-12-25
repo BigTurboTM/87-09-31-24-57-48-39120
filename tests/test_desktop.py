@@ -11,6 +11,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SESSION = REPO / "rootfs/usr/libexec/thor/pond-session"
 SCREEN = REPO / "rootfs/usr/bin/thor-screen"
+PAD = REPO / "rootfs/usr/libexec/thor/desktop-pad"
 AYN = REPO / "rootfs/usr/libexec/thor/ayn-button"
 CHOOSE = REPO / "rootfs/usr/bin/thor-desktop"
 SCREENS = REPO / "rootfs/usr/libexec/thor/plasma-screens"
@@ -192,6 +193,54 @@ class ScreenTest(Case):
         self.screen("top", "off")
         self.press()
         self.assertEqual(self.screen("top").stdout, "on\n")
+
+
+class PadTest(Case):
+    """The controller in the desktop, with Armada's script replaced by one that writes down what it applies."""
+
+    def setUp(self):
+        super().setUp()
+        self.log = self.root / "log"
+
+    def start(self, what, chosen="deck-uhid"):
+        control = self.put("controller-type", f"""
+def available_types(): return ["deck-uhid", "xbox-series"]
+def load_type(types): return "{chosen}"
+def apply_with_retry(value):
+    print(value, file=open("{self.log}", "a"))
+    return True
+""")
+        (self.root / "proc").mkdir(exist_ok=True)
+        return subprocess.Popen([PAD, what], env={"PATH": os.environ["PATH"], "THOR_CONTROLLER_TYPE": str(control),
+                                                  "THOR_PROC": str(self.root / "proc"), "THOR_STEAM_GRACE": "1"})
+
+    def applied(self):
+        return self.log.read_text().split() if self.log.exists() else []
+
+    def test_switches(self):
+        self.assertEqual([self.start("xbox").wait(), self.start("chosen").wait()], [0, 0])
+        self.assertEqual(self.applied(), ["xbox-series", "deck-uhid"])
+
+    def test_leaves_other_types_alone(self):
+        for what in ("xbox", "chosen"):
+            self.assertEqual(self.start(what, "ds5").wait(), 0)
+        self.assertEqual(self.applied(), [])
+
+    def test_while_steam_runs(self):
+        steam = subprocess.Popen(["sleep", "2.5"])
+        entry = self.root / f"proc/{steam.pid}"
+        entry.mkdir(parents=True)
+        (entry / "exe").symlink_to("/home/x/Steam/steamrtarm64/steam")
+        pad = self.start("steam")
+        steam.wait()
+        self.assertEqual(self.applied(), ["deck-uhid"])
+        (entry / "exe").unlink()
+        self.assertEqual(pad.wait(10), 0)
+        self.assertEqual(self.applied(), ["deck-uhid", "xbox-series"])
+
+    def test_steam_that_never_starts(self):
+        self.assertEqual(self.start("steam").wait(10), 0)
+        self.assertEqual(self.applied(), ["deck-uhid", "xbox-series"])
 
 
 class PlasmaScreensTest(Case):

@@ -1,0 +1,9 @@
+[Unit]
+Description=The chosen controller while Steam runs in the desktop
+# Only in the Pond desktop. Stops before thor-desktop-pad does, which then has the last word.
+Requisite=thor-desktop-pad.service
+After=thor-desktop-pad.service
+PartOf=thor-desktop-pad.service
+
+[Service]
+ExecStart=/usr/libexec/thor/desktop-pad steam
