@@ -16,7 +16,8 @@ wait_for() {
     echo "FAIL  $what"
     failed=1
 }
-xbox() { grep -q 'Vendor=045e' /proc/bus/input/devices; }
+# With the product: the test machine has a mouse from Microsoft.
+xbox() { grep -q 'Vendor=045e Product=0b12' /proc/bus/input/devices; }
 deck() { ! xbox && grep -qi '^HID_ID=.*28DE:.*12F0$' /sys/class/hidraw/*/device/uevent 2>/dev/null; }
 managed() { busctl tree org.shadowblip.InputPlumber 2>/dev/null | grep -q CompositeDevice0; }
 
