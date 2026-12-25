@@ -15,11 +15,27 @@ if [[ "${ARMADA_SUSPEND_MODE:-fake}" != s2idle ]] ||
     exec "$dispatch"
 fi
 
-# Closed moments ago and open now. Asleep with the lid open is fine otherwise:
-# that is the power button.
+# Whether a lid that is open now is what asked for sleep. Otherwise it was the
+# power button or a menu, and sleeping with the lid open is right.
 reopened() {
-    journalctl -t systemd-logind --since=-6s -o cat 2>/dev/null | grep -qx 'Lid closed\.'
+    local log
+    log=$(journalctl -t systemd-logind --since=-12s -o cat 2>/dev/null)
+    [[ "$log" == *"Lid closed."* && "$log" != *"Power key pressed"* ]]
 }
+
+uptime() {
+    local seconds
+    read -r seconds _ <"${THOR_UPTIME:-/proc/uptime}" && echo "${seconds%.*}"
+}
+
+# Don't sleep in the middle of starting up.
+while [[ "$(uptime)" -lt 30 ]] && armada_lid_closed; do
+    sleep 1
+    if ! armada_lid_closed; then
+        echo "The lid opened during startup, staying awake"
+        exit 0
+    fi
+done
 
 for _ in 1 2 3; do
     # Read the count before looking at the lid, so that it can't open unseen in
