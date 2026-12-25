@@ -63,7 +63,7 @@ Singleton {
   readonly property var apps: DesktopEntries.applications.values
       // Game Mode is in the action center.
       .filter(app => !app.noDisplay && !app.command.some(word => word.includes("steamos-session-select")))
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
   readonly property var found: Share.search(apps, query, app => app.name)
   // For the palette on the top screen.
   readonly property var commands: [
