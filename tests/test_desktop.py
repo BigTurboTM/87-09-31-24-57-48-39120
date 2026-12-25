@@ -45,6 +45,8 @@ class SessionTest(Case):
         self.put("pond/config/niri/config.kdl", "pond config")
         self.put("pond/config/niri/cfg/display.kdl", "a laptop")
         self.put("pond/config/niri/cfg/misc.kdl", "pond misc")
+        self.put("pond/config/niri/cfg/keybinds.kdl", "pond keys")
+        self.put("pond/config/kitty/kitty.conf", "pond kitty")
         self.niri = self.root / "home/.config/niri"
 
     def start(self, device=THOR, valid=True):
@@ -86,6 +88,19 @@ class SessionTest(Case):
         for name in ("display", "misc"):
             self.assertEqual((self.niri / f"cfg/{name}.kdl").read_text(), "mine")
         self.assertIn("top_touchscreen", (self.niri / "shell/device.kdl").read_text())
+
+    def test_kitty_replaces_konsole(self):
+        self.start()
+        kitty = self.niri.parent / "kitty/kitty.conf"
+        self.assertEqual(kitty.read_text(), "pond kitty")
+        kitty.write_text("mine")
+        line = '    Mod+Return                          hotkey-overlay-title="Open Terminal: {}" {{ spawn "{}"; }}\n'
+        keys = self.niri / "cfg/keybinds.kdl"
+        for before, after in ((("Konsole", "konsole"), ("Kitty", "kitty")), (("Mine", "konsole"), ("Mine", "konsole"))):
+            keys.write_text("binds {\n" + line.format(*before) + "}\n")
+            self.start()
+            self.assertEqual(keys.read_text(), "binds {\n" + line.format(*after) + "}\n")
+        self.assertEqual(kitty.read_text(), "mine")
 
     def test_sets_a_broken_config_aside(self):
         self.start()

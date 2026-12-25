@@ -66,6 +66,8 @@ Apps open on the top screen and sit side by side in a row. Each fills the screen
 
 The screens turn off after 5 idle minutes, and on battery the Thor sleeps after 15. Settings, System, Sleep changes both.
 
+The terminal is [kitty](https://sw.kovidgoyal.net/kitty/), as in Pond, with your settings in `~/.config/kitty/kitty.conf`. Konsole is still installed, because Dolphin's terminal panel is part of it, and stays Plasma's default. To open it with Super+Enter instead, change that line in `~/.config/niri/cfg/keybinds.kdl`, its title too.
+
 Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a change there stops the desktop from starting, the next start sets the settings aside as `~/.config/niri.broken-<date>` and begins with fresh ones.
 
 ## Touch panel
@@ -93,9 +95,9 @@ Off by default: Fedora's crash reporter, network name announcements, company log
 
 ## Apps
 
-These have an icon: Armada Tools, Bazaar, Dolphin, Firefox, Heroic, Konsole, Protontricks, Return to Game Mode, Steam, System Monitor, System Settings, System Update and Waydroid, plus whatever you install.
+These have an icon: Armada Tools, Bazaar, Dolphin, Firefox, Heroic, kitty, Protontricks, Return to Game Mode, Steam, System Monitor, System Settings, System Update and Waydroid, plus whatever you install.
 
-Armada's other 24 don't, such as Emoji Selector, Filelight and KDE Connect. They are still installed, because our layer sits on top of Armada's and deleting them would free no space. Archives, pictures and text files still open in Ark, Gwenview and KWrite, and all of them start from a terminal. Armada's installer does too: `/usr/libexec/armada/armada-installer gui`.
+Armada's other 25 don't, such as Emoji Selector, Filelight, KDE Connect and Konsole. They are still installed, because our layer sits on top of Armada's and deleting them would free no space. Archives, pictures and text files still open in Ark, Gwenview and KWrite, and all of them start from a terminal. Armada's installer does too: `/usr/libexec/armada/armada-installer gui`.
 
 To get an icon back on your Thor, with Filelight as the example:
 

@@ -27,7 +27,7 @@ Singleton {
   function toggle() { appsOpen = !appsOpen; }
 
   function launch(app) {
-    if (app.runInTerminal) Quickshell.execDetached(["konsole", "-e"].concat(app.command));
+    if (app.runInTerminal) Quickshell.execDetached(["kitty"].concat(app.command));
     else app.execute();
     Quickshell.execDetached(["niri", "msg", "action", "close-overview"]);
     close();

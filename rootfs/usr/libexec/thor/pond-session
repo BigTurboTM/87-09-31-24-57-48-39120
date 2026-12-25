@@ -15,6 +15,7 @@ eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}")"
 set +a
 
 config=${XDG_CONFIG_HOME:-$HOME/.config}/niri
+kitty=${config%/niri}/kitty
 
 # This screen's settings follow the image, so they are written on every start.
 # Everything in cfg/ belongs to the user and is only created when missing.
@@ -58,6 +59,14 @@ seed_user_config() {
         [[ ${file##*/} == display.kdl || -e "$config/cfg/${file##*/}" ]] || install -m 0644 "$file" "$config/cfg/"
     done
     [[ -e "$config/config.kdl" ]] || install -m 0644 "$pond/config/niri/config.kdl" "$config/"
+
+    # Our first versions opened Konsole. A line that the user changed stays.
+    sed -i -E 's/^( *Mod\+Return +hotkey-overlay-title="Open Terminal: )Konsole" \{ spawn "konsole"; \}$/\1Kitty" { spawn "kitty"; }/' \
+        "$config/cfg/keybinds.kdl"
+    if [[ ! -e "$kitty/kitty.conf" ]]; then
+        mkdir -p "$kitty"
+        install -m 0644 "$pond/config/kitty/kitty.conf" "$kitty/"
+    fi
 
     [[ ! -e "$config/cfg/display.kdl" ]] || return 0
     {

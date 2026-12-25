@@ -84,6 +84,13 @@ glib-compile-schemas /usr/share/glib-2.0/schemas
 # Offer it beside the two Plasma desktops, and make it the default.
 /usr/bin/python3 -I "$repo/desktop/add-choice.py"
 
+# A new Plasma desktop gets kitty's icon in place of Konsole's.
+for file in /usr/share/kde-settings/kde-profile/default/xdg/kicker-extra-favoritesrc \
+    /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/armada-pins.js; do
+    grep -qF org.kde.konsole.desktop "$file" || die "$file has no Konsole any more"
+    sed -i 's/org\.kde\.konsole\.desktop/kitty.desktop/' "$file"
+done
+
 # --- Small apps ---
 "$repo/build/hide-apps.py" "$repo/build/hidden-apps.txt"
 

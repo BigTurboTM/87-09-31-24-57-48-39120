@@ -17,14 +17,18 @@ done
 [[ -z "${broken:-}" ]] || die "libraries are missing or too old"
 niri --version
 quickshell --version
+kitty --version
 [[ -x /usr/bin/qs ]] || die "quickshell has no qs command"
 [[ -f /usr/lib/systemd/user/niri.service && -x /usr/bin/niri-session ]] || die "niri's session files are gone"
 [[ -d /usr/share/icons/breeze_cursors ]] || die "the cursor theme is gone"
 [[ -f /usr/lib/systemd/user/plasma-kwin_wayland.service ]] || die "Plasma's KWin service is gone, so the top screen would not stay the main one"
 [[ -x /usr/libexec/kf6/polkit-kde-authentication-agent-1 ]] || die "the password prompt is gone"
-for command in konsole dolphin zenity jq gsettings busctl wl-copy steamos-session-select; do
+for command in kitty dolphin zenity jq gsettings busctl wl-copy steamos-session-select; do
     command -v "$command" >/dev/null || die "$command is gone"
 done
+
+[[ $(XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg kreadconfig6 --file kdeglobals --group General --key TerminalService) == kitty.desktop ]] ||
+    die "KDE's apps would not open kitty"
 
 # Pond's helpers are Python: everything they import has to be here.
 python3 -I - /usr/share/pond-interface/shell <<'PY' || die "Pond's helpers miss Python modules"

@@ -210,7 +210,7 @@ def main():
     log = HOME / "typed"
     report = r"printf '\033[?1003h\033[?1006h'; stty raw -echo; "
     for title in ("one", "two", "three"):
-        subprocess.run(["niri", "msg", "action", "spawn", "--", "konsole", "-e", "sh", "-c",
+        subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty", "sh", "-c",
                         f"{report if title == 'three' else ''}cat > {log}-{title}"],
                        check=True, stdout=subprocess.DEVNULL)
         wait(f"terminal {title} opens", lambda n=len(windows()) + 1: len(windows()) >= n, 30)
@@ -263,6 +263,7 @@ def main():
     reported("two fingers scroll", lambda got: "\x1b[<64;" in got or "\x1b[<65;" in got, swipe(0.4, 0.04, 0.4, 0.2, 0.2, 2))
     reported("a tap and a hold drag", lambda got: drag in got and got.endswith("m"),
              lambda: touch("bottom", 0.3, 0.1, pause=0.05), swipe(0.3, 0.1, 0.5, 0.12, 0.4))
+    reported("a finger on the top screen clicks", lambda got: left in got and got.endswith("m"), lambda: touch("top", 0.6, 0.5))
     # Far past the bottom edge. How far a swipe goes depends on how fast the runner
     # is, so come back up in small steps until the click lands in the terminal.
     for _ in range(8):
@@ -325,7 +326,7 @@ def main():
     subprocess.run(["niri", "msg", "output", TOP, "off"], check=False)
     wait("with the top screen off, windows are on the bottom one", lambda: len(on_bottom()) == len(windows()))
     wait("and the keyboard makes room for them", lambda: "pond-deck" not in layers(BOTTOM))
-    subprocess.run(["niri", "msg", "action", "spawn", "--", "konsole", "-e", "sleep", "1000"], check=False)
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty", "sleep", "1000"], check=False)
     wait("an app can start there", lambda: len(on_bottom()) == 5, 30)
     wait("it gets a keyboard that opens for text", lambda: "osk" in layers(BOTTOM))
     picture("4-one-screen")
