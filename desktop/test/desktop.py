@@ -404,7 +404,7 @@ def main():
                     f"sleep 3; stty size > {HOME}/terminal-size"], check=False)
     size = HOME / "terminal-size"
     wait("a terminal has room for the picture and its frame",
-         lambda: size.exists() and (s := size.read_text().split()) and int(s[0]) >= 23 and int(s[1]) >= 75, 20)
+         lambda: size.exists() and (s := size.read_text().split()) and 23 <= int(s[0]) <= 25 and int(s[1]) >= 75, 20)
     print("      terminal:", size.read_text().strip(), "(rows, columns)")
     wait("and that terminal is gone", lambda: len(windows()) == 6, 10)
     # At its prompt, kitty closes without asking.

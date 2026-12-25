@@ -37,10 +37,10 @@ ln -s ../../shell "$pond/xdg/quickshell/pond-shell"
 cp "$theme/kdeglobals" "$pond/xdg/"
 echo kitty.desktop >"$pond/xdg/xdg-terminals.list"
 cat >>"$pond/config/kitty/etc/kitty.conf" <<'END'
-# Its letters are wide and low: this size and height keep 75 by 23 of them on the top screen.
+# Its letters are wide and low: this size and height fit the picture and its frame on the top screen.
 font_family Libertinus Mono
-font_size 10.3
-modify_font cell_height 3pt
+font_size 9.8
+modify_font cell_height 125%
 # A picture and details about the Thor when a terminal opens.
 shell /usr/libexec/thor/terminal-shell
 END
