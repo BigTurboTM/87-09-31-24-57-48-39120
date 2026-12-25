@@ -174,6 +174,12 @@ def game_keyboard():
             touch("top", *args, **more)
         if not wait(what, lambda: expected(seen.read_text()[at:].splitlines()), 5):
             print(f"      it sent {seen.read_text()[at:].splitlines()}", flush=True)
+            show()
+
+    def show():
+        print([w for w in windows() if "game" in str(w["app_id"])], flush=True)
+        subprocess.run("grim -s 0.6 -t jpeg -q 40 -o " + TOP + " - | base64 -w0 | sed 's/^/PICTURE /'; echo", shell=True, check=False)
+    show()
 
     def key(code):
         return [f"keyboard {code} 1", f"keyboard {code} 0"]

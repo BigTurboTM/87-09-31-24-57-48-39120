@@ -5,6 +5,7 @@ find_package(Qt6 6.11 REQUIRED COMPONENTS Gui Qml Quick ShaderTools)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
 pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
+pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb)
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
 qt_standard_project_setup(REQUIRES 6.7)
 
@@ -34,7 +35,7 @@ target_link_libraries(thor_input PRIVATE Qt6::Gui Qt6::Quick PkgConfig::XKBCOMMO
 set_target_properties(thor_inputplugin PROPERTIES INSTALL_RPATH "$ORIGIN")
 
 qt_add_executable(thor-game-keyboard game-keyboard.cpp)
-target_link_libraries(thor-game-keyboard PRIVATE Qt6::Quick)
+target_link_libraries(thor-game-keyboard PRIVATE Qt6::Quick PkgConfig::XCB)
 
 find_package(Qt6 COMPONENTS Test QUIET)
 if(Qt6Test_FOUND)

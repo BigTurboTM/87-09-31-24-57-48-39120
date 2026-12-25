@@ -6,6 +6,28 @@
 #include <QQmlEngine>
 #include <QQuickView>
 #include <QScreen>
+#include <QTimer>
+#include <xcb/xcb.h>
+
+#include <cstdlib>
+
+// Apps that use both screens get this one while they run. gamescope shows a game's window before
+// others, and takes every X11 window for a game until it hears that it isn't one.
+static void giveWay(const QWindow &window) {
+    const auto *x11 = qGuiApp->nativeInterface<QNativeInterface::QX11Application>();
+    if (!x11)
+        return;
+    auto *connection = x11->connection();
+    const char name[] = "STEAM_GAME";
+    auto *reply = xcb_intern_atom_reply(connection, xcb_intern_atom(connection, 0, sizeof name - 1, name), nullptr);
+    if (!reply)
+        return;
+    const uint32_t noGame = 0;
+    xcb_change_property(connection, XCB_PROP_MODE_REPLACE, xcb_window_t(window.winId()), reply->atom,
+                        XCB_ATOM_CARDINAL, 32, 1, &noGame);
+    xcb_flush(connection);
+    std::free(reply);
+}
 
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
@@ -28,5 +50,8 @@ int main(int argc, char **argv) {
     // gamescope does this too, but a little later.
     view.setGeometry(view.screen()->geometry());
     view.showFullScreen();
+    // gamescope only listens once it knows the window, which it has when it makes it active.
+    QObject::connect(&view, &QWindow::activeChanged, &view, [&view] { giveWay(view); });
+    QTimer::singleShot(2000, &view, [&view] { giveWay(view); });
     return app.exec();
 }
