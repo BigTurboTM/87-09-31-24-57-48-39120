@@ -19,9 +19,12 @@ wait_for() {
 # With the product: the test machine has a mouse from Microsoft.
 xbox() { grep -q 'Vendor=045e Product=0b12' /proc/bus/input/devices; }
 deck() { ! xbox && grep -qi '^HID_ID=.*28DE:.*12F0$' /sys/class/hidraw/*/device/uevent 2>/dev/null; }
-managed() { busctl tree org.shadowblip.InputPlumber 2>/dev/null | grep -q CompositeDevice0; }
+sources() { busctl get-property org.shadowblip.InputPlumber /org/shadowblip/InputPlumber/CompositeDevice0 \
+    org.shadowblip.Input.CompositeDevice SourceDevicePaths 2>&1; }
+managed() { [[ $(sources) == "as 2 "* ]]; }
 
-wait_for "InputPlumber takes the AYN button" 20 managed
+wait_for "InputPlumber takes the AYN button and the controller" 20 managed
+sources
 /usr/libexec/armada/controller-type get
 systemctl --user start thor-desktop-pad.service
 wait_for "without Steam, the desktop has an Xbox controller" 5 xbox

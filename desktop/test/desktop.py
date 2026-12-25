@@ -425,7 +425,8 @@ def main():
     time.sleep(2)
     enter()
     wait("but not in a full-screen page that uses it", lambda: web.read_bytes() == b"\r", 1)
-    subprocess.run(["niri", "msg", "action", "close-window", "--id", str(browser)], check=False)
+    # Asked to close, kitty would first ask about the program in it.
+    subprocess.run(["pkill", "-f", "org.mozilla.firefox"], check=False)
     game.kill()
     game.wait()
     wait("the browser closes", lambda: browser not in [w["id"] for w in windows()], 5)
