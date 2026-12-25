@@ -58,6 +58,16 @@ rounds() {
     done
 }
 if rounds; then echo "ok    the controller switches 60 times"; else echo "FAIL  the controller switches 60 times"; failed=1; fi
+# What desktop-pad does then, as the same user.
+restart() { systemctl --no-ask-password restart inputplumber.service armada-controller-type.service; }
+before=$(systemctl show -P MainPID inputplumber.service)
+restart
+restarted() { local pid; pid=$(systemctl show -P MainPID inputplumber.service); ((pid > 0 && pid != before)); }
+wait_for "a restart of InputPlumber is allowed" 5 restarted
+wait_for "after it, the chosen one is back" 10 deck
+systemctl --user start thor-desktop-pad.service
+wait_for "and it switches again" 5 xbox
+systemctl --user stop thor-desktop-pad.service
 echo "      InputPlumber was stuck $(journalctl --user -b -u thor-desktop-pad -u thor-desktop-steam | grep -c 'is stuck') times"
 
 if ((failed)); then
