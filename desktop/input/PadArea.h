@@ -6,10 +6,10 @@
 #include "pad/padkeyboard.h"
 #include "pad/trackpad.h"
 
+#include <QHash>
 #include <QImage>
 #include <QPointer>
 #include <QQuickItem>
-#include <QSet>
 #include <QTimer>
 #include <map>
 #include <memory>
@@ -42,6 +42,8 @@ class PadArea : public QQuickItem, private PadOutput {
     // Counts up when other keys are down.
     Q_PROPERTY(int revision READ revision NOTIFY pressedChanged)
     Q_PROPERTY(bool shift READ shift NOTIFY pressedChanged)
+    // Keys were pressed just now.
+    Q_PROPERTY(bool typing READ typing NOTIFY typingChanged)
     // One map per suggestion: x, y, width, height, label and active.
     Q_PROPERTY(QVariantList suggestions READ suggestions NOTIFY suggestionsChanged)
     // The last suggestion couldn't be used, because there is other text now.
@@ -62,6 +64,7 @@ public:
     QImage shape() const { return m_shape; }
     int revision() const { return m_revision; }
     bool shift() const { return m_keyboard.isShiftActive(); }
+    bool typing() const { return m_typing; }
     QVariantList suggestions() const { return m_suggestions; }
     bool refused() const { return m_suggestions.isEmpty() && m_corrections && m_corrections->wasRefused(); }
 
@@ -73,6 +76,7 @@ public:
 signals:
     void arranged();
     void pressedChanged();
+    void typingChanged();
     void suggestionsChanged();
     // One of the keys that do something here instead of typing.
     void action(const QString &name);
@@ -98,6 +102,11 @@ private:
         const PadKey *key;
         // Runs out when the key counts as held.
         std::unique_ptr<QTimer> held;
+        // Runs out when the finger is probably gone.
+        std::unique_ptr<QTimer> still;
+    };
+    struct Resting {
+        QPointF landed, at;
     };
 
     void key(int vk, bool down) override;
@@ -117,14 +126,17 @@ private:
     void fingerDown(int id, QPointF at, qint64 time);
     void fingerMoved(int id, QPointF at, qint64 time);
     void fingerUp(int id, QPointF at, qint64 time);
+    void letGo(int id);
     void releaseAll();
+    void setTyping(bool typing);
     void showPressed();
 
     QPointer<VirtualInput> m_output;
     qreal m_scale = 1, m_topScale = 1;
     QString m_words;
     QFont m_suggestionFont;
-    bool m_readsText = false, m_lettersHidden = false, m_symbols = false;
+    bool m_readsText = false, m_lettersHidden = false, m_symbols = false, m_typing = false;
+    QTimer m_typingEnds;
 
     QList<Slot> m_slots;
     QVariantList m_keyMaps, m_suggestions;
@@ -136,9 +148,11 @@ private:
     Trackpad m_trackpad;
     TextField m_field;
     std::unique_ptr<Corrections> m_corrections;
-    // All fingers, and those of them on keys.
-    QSet<int> m_down;
+    // All fingers with the time they landed, and those of them on keys.
+    QHash<int, qint64> m_down;
     std::map<int, Finger> m_fingers;
+    // The fingers that haven't slid away from where they landed on a key.
+    QHash<int, Resting> m_resting;
 
     // The suggestion that a finger is on, or empty.
     QString m_touchedSuggestion;

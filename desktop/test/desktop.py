@@ -52,6 +52,23 @@ def touch(screen, x0, y0, x1=None, y1=None, seconds=0.08, fingers=1, pause=0.6):
     time.sleep(seconds + pause)
 
 
+ROWS = ("qwertyuiop", 0.466, 0.06), ("asdfghjkl", 0.616, 0.113), ("zxcvbnm", 0.764, 0.205)
+KEYS = {letter: (x + 0.0978 * i, y) for row, y, x in ROWS for i, letter in enumerate(row)} | {" ": (0.59, 0.912)}
+
+
+def type_fast(text, apart, held, interval=8):
+    """Type with two thumbs, the next key going down before the last one is up if held is longer than apart."""
+    taps, down = [], 0
+    for i, letter in enumerate(text):
+        x, y = KEYS[letter]
+        taps.append(f"{x:.4f},{y},{down:.1f},{down + held:.1f}")
+        # Thumbs aren't regular.
+        down += apart * (0.7, 1.2, 0.9, 1.3)[i % 4]
+    with open("/pipes/touch", "w", encoding="ascii") as pipe:
+        pipe.write(f"type {interval} {' '.join(taps)}\n")
+    time.sleep(down / 1000 + 1.5)
+
+
 def mouse(*moves):
     for dx, dy in moves:
         with open("/pipes/touch", "w", encoding="ascii") as pipe:
@@ -221,6 +238,16 @@ def main():
     reported("Shift applies to one letter", lambda got: got == "Aa", tap(*shift), tap(*a), tap(*a))
     reported("Ctrl makes a shortcut", lambda got: got == "\x05e", tap(*ctrl), tap(*e), tap(*e))
     reported("the second page has symbols", lambda got: got == "!a", tap(*page), tap(0.06, 0.466), tap(*page), tap(*a))
+    pangram = "the quick brown fox jumps over the lazy dog "
+    # The last ones with a panel that is read slowly, like the Thor's.
+    for apart, held, interval in ((130, 70, 8), (70, 100, 8), (45, 80, 8), (90, 62, 20), (70, 48, 20)):
+        reported(f"fast typing: a key every {apart} ms for {held} ms, read every {interval} ms",
+                 lambda got: got == pangram * 2, lambda: type_fast(pangram * 2, apart, held, interval))
+    reported("double letters with two thumbs", lambda got: got == "balloon sleep little " * 2,
+             lambda: type_fast("balloon sleep little " * 2, 70, 100))
+    # Programs repeat it about 25 times a second until then.
+    reported("a key whose finger doesn't move goes up by itself", lambda got: 1 < len(got) < 80 and set(got) == {"e"},
+             lambda: touch("bottom", *e, seconds=6))
     # "teh" as a new word, with the suggestion at the lower left of the trackpad. It goes back over "eh ".
     h, space = (0.597, 0.616), (0.59, 0.912)
     reported("a word with a mistake can be fixed", lambda got: got == " teh \x7f\x7f\x7fhe ",
@@ -259,6 +286,24 @@ def main():
          lambda: niri("focused-window")["id"] == focused["id"] and niri("focused-output")["name"] == TOP)
 
     reported("the Apps key brings the letters back too", lambda got: got == "e", tap(*apps), tap(*apps), tap(*e))
+
+    # niri starts the shell again when it's gone.
+    x, y = KEYS["e"]
+    with open("/pipes/touch", "w", encoding="ascii") as pipe:
+        pipe.write(f"type 8 {x},{y},0,1500\n")
+    time.sleep(1)
+    subprocess.run(["pkill", "-KILL", "-x", "qs|quickshell"], check=False)
+
+    def quiet():
+        size = len(log.read_bytes())
+        time.sleep(1)
+        return len(log.read_bytes()) == size
+
+    time.sleep(1)
+    print(f"      the key still repeats without the shell: {not quiet()}", flush=True)
+    wait("a key that was down when the shell crashed goes up", quiet)
+    time.sleep(3)
+    reported("and the keyboard is back", lambda got: got == "e", tap(*e))
 
     def on_bottom():
         spaces = [w["id"] for w in niri("workspaces") if w["output"] == BOTTOM]

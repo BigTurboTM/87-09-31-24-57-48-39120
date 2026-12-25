@@ -34,6 +34,8 @@ Item {
     id: light
     source: view.hasContent ? top : null
     units: Qt.size(area.width / area.unit, area.height / area.unit)
+    // Fast typing comes first.
+    paused: area.typing
     // Comes once something has changed there.
     onLooked: if (view.hasContent) view.captureFrame()
   }
