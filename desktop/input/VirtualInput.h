@@ -1,7 +1,8 @@
 #pragma once
 
+#include "InputSink.h"
+
 #include <QElapsedTimer>
-#include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
 #include <xkbcommon/xkbcommon.h>
@@ -17,7 +18,7 @@ struct zwp_virtual_keyboard_v1;
 //
 // Keys are Linux key codes on a US layout, whatever layout the desktop uses, so
 // that each key types what is written on it.
-class VirtualInput : public QObject {
+class VirtualInput : public InputSink {
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
@@ -34,10 +35,10 @@ public:
     void setScreen(const QString &screen);
     bool available() const { return m_keyboard && m_pointerManager; }
 
-    Q_INVOKABLE void key(int code, bool pressed);
-    Q_INVOKABLE void move(qreal dx, qreal dy);
-    Q_INVOKABLE void button(int code, bool pressed);
-    Q_INVOKABLE void scroll(qreal dx, qreal dy);
+    void key(int code, bool pressed) override;
+    void move(qreal dx, qreal dy) override;
+    void button(int code, bool pressed) override;
+    void scroll(qreal dx, qreal dy) override;
 
 signals:
     void screenChanged();

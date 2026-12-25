@@ -1,0 +1,18 @@
+#!/usr/bin/bash
+# Show the keyboard and trackpad on the bottom screen in Game Mode.
+# armada-bottom-screen.service runs this through armada-run-bottom.
+set -euo pipefail
+
+[[ -n "${DISPLAY:-}" ]] || { echo "${0##*/}: the bottom screen is not running" >&2; exit 1; }
+
+# Steam's settings for its own programs don't suit ours, so start clean.
+keep=()
+for name in HOME USER LANG XDG_RUNTIME_DIR DISPLAY XAUTHORITY; do
+    [[ -z "${!name:-}" ]] || keep+=("$name=${!name}")
+done
+# As an X11 window that isn't a game (see desktop/input/game-keyboard.cpp) it is
+# behind every other window here. gamescope has no order for two Wayland ones.
+# Everything in it is sized by the window. Qt's scaling would only add a chance
+# that touches land beside the keys, as it does when there are two screens.
+exec /usr/bin/env -i "${keep[@]}" PATH=/usr/bin QT_QPA_PLATFORM=xcb QT_ENABLE_HIGHDPI_SCALING=0 \
+    "${THOR_GAME_KEYBOARD:-/usr/libexec/thor/game-keyboard}"

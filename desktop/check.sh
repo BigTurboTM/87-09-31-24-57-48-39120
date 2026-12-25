@@ -8,7 +8,7 @@ export HOME XDG_RUNTIME_DIR
 HOME=$(mktemp -d)
 XDG_RUNTIME_DIR=$HOME
 
-for file in /usr/bin/{niri,quickshell,xwayland-satellite,wheekboard,fastfetch} \
+for file in /usr/bin/{niri,quickshell,xwayland-satellite,wheekboard,fastfetch} /usr/libexec/thor/game-keyboard \
     /usr/lib64/qt6/qml/Thor/Input/*.so /usr/lib64/qt6/qml/Pond/System/*.so /usr/lib64/qt6/qml/Pond/Screenshot/Native/*.so; do
     # A missing library or a newer symbol version than the image has.
     problems=$(ldd -r "$file" 2>&1 | grep -E 'not found|undefined symbol' || true)
@@ -22,6 +22,10 @@ quickshell --version
 [[ -d /usr/share/icons/breeze_cursors ]] || die "the cursor theme is gone"
 [[ -f /usr/lib/systemd/user/plasma-kwin_wayland.service ]] || die "Plasma's KWin service is gone, so the top screen would not stay the main one"
 [[ -x /usr/libexec/kf6/polkit-kde-authentication-agent-1 ]] || die "the password prompt is gone"
+# Our keyboard takes the place of Plasma in Game Mode.
+grep -qx 'ExecStart=/usr/bin/armada-run-bottom -- /usr/libexec/armada/armada-plasma-session bottom' \
+    /usr/lib/systemd/user/armada-bottom-screen.service || die "Armada changed what it shows on the bottom screen in Game Mode"
+[[ -f /usr/lib64/qt6/plugins/platforms/libqxcb.so ]] || die "Qt can't open X11 windows, which Game Mode's keyboard is"
 for command in konsole dolphin zenity jq gsettings busctl wl-copy steamos-session-select; do
     command -v "$command" >/dev/null || die "$command is gone"
 done
