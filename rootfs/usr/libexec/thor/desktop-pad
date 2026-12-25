@@ -42,6 +42,10 @@ def become(kind):
     # The other types work everywhere, so then there is nothing to do.
     if chosen != "deck-uhid":
         return True
+    # Armada adds a touchpad to the Xbox one, which nothing on the Thor moves. When
+    # InputPlumber creates two devices at once, one can be attached before it is
+    # waited for. From then on it puts off every change, also Game Mode's.
+    control.target_devices = lambda value: [value, "keyboard", "mouse"]
     return control.apply_with_retry(XBOX if kind == "xbox" else chosen)
 
 
