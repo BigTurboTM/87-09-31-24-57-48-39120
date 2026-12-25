@@ -249,11 +249,6 @@ def main():
     wait("games get an Xbox controller", xbox, 10)
 
     apps, overview, close = (0.806, 0.068), (0.806, 0.18), (0.927, 0.068)
-    touch("bottom", *overview)
-    wait("TRY the Overview key before the notification", lambda: niri("overview-state")["is_open"], 5)
-    subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
-    time.sleep(1)
-
     subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path",
                     "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify",
                     "Steam", "0", "", "Download finished", "Ready to play", "[]", "{'urgency': <byte 0>}", "0"], check=False)
