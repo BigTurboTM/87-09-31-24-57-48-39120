@@ -94,6 +94,8 @@ for file in /usr/share/kde-settings/kde-profile/default/xdg/kicker-extra-favorit
     /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/armada-pins.js; do
     grep -qF org.kde.konsole.desktop "$file" || die "$file has no Konsole any more"
     sed -i 's/org\.kde\.konsole\.desktop/kitty.desktop/' "$file"
+    # Bazaar is deleted below. It has a line of its own in one, and a place in a list in the other.
+    sed -i -e '/^ *"applications:io\.github\.kolunmi\.Bazaar\.desktop",$/d' -e 's/io\.github\.kolunmi\.Bazaar\.desktop;//' "$file"
 done
 
 # --- Default apps ---

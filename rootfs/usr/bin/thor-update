@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Update the system without Steam, from a terminal or in a window."""
+"""Update the system without Steam, from a terminal."""
 
 import argparse
 import os
@@ -73,122 +73,14 @@ def terminal(args):
     return 0
 
 
-def window():
-    import threading
-
-    import gi
-    gi.require_version("Gtk", "4.0")
-    gi.require_version("Adw", "1")
-    from gi.repository import Adw, GLib, Gtk
-
-    class Window(Adw.ApplicationWindow):
-        def __init__(self, app):
-            super().__init__(application=app, title="System Update", default_width=560, default_height=480)
-            self.job = None
-            self.page = Adw.StatusPage(icon_name="software-update-available-symbolic", vexpand=True)
-            self.progress = Gtk.ProgressBar(visible=False)
-            self.button = Gtk.Button(halign=Gtk.Align.CENTER, visible=False)
-            self.button.add_css_class("pill")
-            self.button.add_css_class("suggested-action")
-            self.button.connect("clicked", lambda *_: self.action())
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
-            box.append(self.progress)
-            box.append(self.button)
-            self.page.set_child(box)
-            view = Adw.ToolbarView(content=self.page)
-            view.add_top_bar(Adw.HeaderBar())
-            self.set_content(view)
-            # Closing the window would not stop an update, only hide it.
-            self.connect("close-request", lambda *_: self.job is not None)
-            self.look()
-
-        def show_step(self, title, text="", label=None, action=None):
-            self.page.set_title(title)
-            self.page.set_description(GLib.markup_escape_text(text))
-            self.button.set_visible(label is not None)
-            self.button.set_label(label or "")
-            self.action = action
-
-        def background(self, work, done):
-            def run():
-                try:
-                    result, error = work(), None
-                except Exception as problem:  # shown to the person, whatever it is
-                    result, error = None, str(problem)
-                GLib.idle_add(lambda: done(result, error) and False)
-            threading.Thread(target=run, daemon=True).start()
-
-        def look(self):
-            self.show_step("Looking for updates…")
-            self.background(check, self.found)
-
-        def found(self, state, error):
-            if error:
-                self.show_step("Could not check", error, "Try Again", self.look)
-            elif state["available"]:
-                self.show_step("Update available",
-                               f"Installed: {state['version']}\nNew: {state['latest']}", "Update", self.install)
-            elif state["waiting"]:
-                self.ready(state["waiting"], None)
-            else:
-                self.show_step("Up to date", state["version"], "Check Again", self.look)
-
-        def install(self):
-            self.show_step("Installing…", "You can keep using the Thor. Keep it charged and online.")
-            self.progress.set_fraction(0)
-            self.progress.set_visible(True)
-            self.job = armada_tools.CommandJob()
-            try:
-                self.job.start(armada_tools.privileged_command("update-os"), "thor-update.log")
-            except (OSError, RuntimeError) as error:
-                self.ended(str(error))
-                return
-            GLib.timeout_add(500, self.poll)
-
-        def poll(self):
-            status = self.job.status()
-            if status["code"] is None:
-                percent = re.findall(r"(?m)^(\d{1,3})%$", status["output"])
-                if percent:
-                    self.progress.set_fraction(min(100, int(percent[-1])) / 100)
-                else:
-                    self.progress.pulse()
-                return GLib.SOURCE_CONTINUE
-            self.ended(None if status["code"] == 0 else status["message"])
-            return GLib.SOURCE_REMOVE
-
-        def ended(self, error):
-            self.job = None
-            self.progress.set_visible(False)
-            if error:
-                self.ready(None, error)
-            else:
-                self.background(confirm_result, self.ready)
-
-        def ready(self, version, error):
-            if error:
-                self.show_step("Update failed", error, "Try Again", self.look)
-            else:
-                self.show_step("Restart to finish", f"{version} is installed.", "Restart", self.restart)
-
-        def restart(self):
-            self.show_step("Restarting…")
-            self.background(lambda: armada_tools.privileged_request("restart-os"),
-                            lambda _result, error: error and self.ready(None, error))
-
-    app = Adw.Application(application_id="org.thor.Update")
-    app.connect("activate", lambda a: (a.get_active_window() or Window(a)).present())
-    return app.run([])
-
-
 def main():
     parser = argparse.ArgumentParser(prog="thor-update", description="Update the system. Games and settings stay.")
-    parser.add_argument("action", nargs="?", choices=("status", "window"),
-                        help="status: only look. window: open the update window. Nothing: look and install")
+    parser.add_argument("action", nargs="?", choices=("status",),
+                        help="status: only look. Nothing: look and install")
     parser.add_argument("--yes", "-y", action="store_true", help="install without asking")
     args = parser.parse_args()
     try:
-        return window() if args.action == "window" else terminal(args)
+        return terminal(args)
     except subprocess.CalledProcessError as error:
         print("thor-update: the update did not finish. Nothing changed.", file=sys.stderr)
         return error.returncode
