@@ -40,7 +40,8 @@ printf '[Colors:View]\nBackgroundNormal=255,255,255\n' >"$HOME/.config/kdeglobal
     die "KDE's apps would not be dark"
 [[ $(XDG_CURRENT_DESKTOP=niri GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.interface color-scheme) == "'prefer-dark'" ]] ||
     die "GTK's apps would not be dark"
-fc-list | grep -q '/pond/inter/' || die "the theme's font is missing"
+# Not grep -q: fc-list fails when nobody reads the rest of its list.
+fc-list | grep '/pond/inter/' >/dev/null || die "the theme's font is missing"
 
 # Pond's helpers are Python: everything they import has to be here.
 python3 -I - /usr/share/pond-interface/shell <<'PY' || die "Pond's helpers miss Python modules"
