@@ -2,7 +2,13 @@
 
 #include <cmath>
 
-static constexpr int k_TapDistance = 30;
+// A finger that gets this far from where it landed isn't tapping: 1.3 mm on the Thor, as in Android and libinput
+static constexpr int k_TapDistance = 21;
+// Including the way back, because fingers wobble
+static constexpr int k_TapPath = 30;
+// A quick swipe can be shorter than that. Thumbs roll less, or more slowly, while they tap.
+static constexpr int k_FlickDistance = 15;
+static constexpr double k_FlickSpeed = 0.3; // Pixels per millisecond, from landing to lifting
 static constexpr int k_TapTimeMs = 230;
 static constexpr int k_ScrollFactorX = 2, k_ScrollFactorY = 3;
 static constexpr double k_AccelerationThreshold = 8.0;
@@ -42,13 +48,19 @@ void TrackpadFinger::stopTimers()
 
 bool TrackpadFinger::isWithinTap(QPoint at) const
 {
-    return std::abs(at.x() - m_Original.x()) <= k_TapDistance && std::abs(at.y() - m_Original.y()) <= k_TapDistance;
+    return std::hypot(at.x() - m_Original.x(), at.y() - m_Original.y()) <= k_TapDistance;
 }
 
 bool TrackpadFinger::isTap(qint64 time) const
 {
     return !m_ConfirmedDrag && !m_ConfirmedMove && !m_ConfirmedScroll && m_Index + 1 == m_MostFingers &&
            isWithinTap(m_Last) && time - m_OriginalTime <= k_TapTimeMs;
+}
+
+bool TrackpadFinger::isFlick(qint64 time) const
+{
+    double distance = std::hypot(m_Last.x() - m_Original.x(), m_Last.y() - m_Original.y());
+    return time > m_OriginalTime && distance >= k_FlickDistance && distance >= k_FlickSpeed * (time - m_OriginalTime);
 }
 
 double TrackpadFinger::speed() const
@@ -122,6 +134,13 @@ void TrackpadFinger::up(qint64 time)
         double decay = qMax(0.0, 1.0 - (double)sinceMove / k_VelocityDecayMs);
         m_VelocityX *= decay;
         m_VelocityY *= decay;
+    }
+
+    if (!m_ConfirmedMove && !m_ConfirmedDrag && isFlick(time)) {
+        m_ConfirmedMove = true;
+        QPoint way = m_Last - m_Original;
+        m_VelocityX = (double)way.x() / (time - m_OriginalTime);
+        m_VelocityY = (double)way.y() / (time - m_OriginalTime);
     }
 
     PadOutput::Button pressed = button();
@@ -225,7 +244,7 @@ void TrackpadFinger::move(QPoint at, qint64 time)
 
     if (!m_ConfirmedMove && !m_ConfirmedDrag) {
         m_DistanceMoved += std::hypot(at.x() - m_Last.x(), at.y() - m_Last.y());
-        m_ConfirmedMove = !isWithinTap(at) || m_DistanceMoved >= k_TapDistance;
+        m_ConfirmedMove = !isWithinTap(at) || m_DistanceMoved >= k_TapPath;
     }
     if (m_DoubleClickPending) {
         m_DoubleClickPending = false;

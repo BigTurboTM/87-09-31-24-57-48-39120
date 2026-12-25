@@ -709,6 +709,75 @@ private slots:
         QCOMPARE(m_Output.moved, QPoint());
     }
 
+    void quickFlick_data()
+    {
+        QTest::addColumn<QList<QPoint>>("steps");
+        QTest::addColumn<int>("stepMs");
+        QTest::addColumn<bool>("clicks");
+        // Places after landing, one per report of the panel
+        QTest::newRow("short") << QList<QPoint> { { 6, 0 }, { 15, 1 }, { 24, 2 } } << 12 << false;
+        QTest::newRow("tiny") << QList<QPoint> { { 7, 2 }, { 16, 4 } } << 12 << false;
+        QTest::newRow("one report") << QList<QPoint> { { 0, 28 } } << 16 << false;
+        QTest::newRow("diagonal") << QList<QPoint> { { 8, 8 }, { 18, 18 } } << 30 << false;
+        QTest::newRow("slower") << QList<QPoint> { { 8, 0 }, { 16, 0 }, { 25, 0 } } << 40 << false;
+        // Thumbs roll while they tap
+        QTest::newRow("still") << QList<QPoint> {} << 16 << true;
+        QTest::newRow("brief tap") << QList<QPoint> { { 5, 9 } } << 12 << true;
+        QTest::newRow("rolling tap") << QList<QPoint> { { 4, 5 }, { 8, 11 }, { 9, 14 } } << 18 << true;
+        QTest::newRow("wobbling tap") << QList<QPoint> { { 6, 0 }, { 0, 4 }, { 6, 2 } } << 25 << true;
+    }
+
+    void quickFlick()
+    {
+        QFETCH(QList<QPoint>, steps);
+        QFETCH(int, stepMs);
+        QFETCH(bool, clicks);
+        Trackpad pad(&m_Output);
+        qint64 time = 0;
+        pad.fingerDown(1, QPoint(100, 100), time);
+        for (QPoint step : steps) {
+            pad.fingerMoved(1, QPoint(100, 100) + step, time += stepMs);
+        }
+        pad.fingerUp(1, time + stepMs);
+        QTest::qWait(300);
+        QCOMPARE(m_Output.sent, clicks ? QStringList({ "+button0", "-button0" }) : QStringList());
+        QCOMPARE(m_Output.moved.isNull(), steps.isEmpty());
+    }
+
+    void quickFlickGoesOn()
+    {
+        Trackpad pad(&m_Output);
+        pad.fingerDown(1, QPoint(100, 100), 0);
+        pad.fingerMoved(1, QPoint(128, 100), 16);
+        const int before = m_Output.moved.x();
+        pad.fingerUp(1, 24);
+        QTRY_VERIFY(m_Output.moved.x() > before + 20);
+        QCOMPARE(m_Output.sent, QStringList());
+    }
+
+    void quickFlickWithTwoFingersClicksNothing_data()
+    {
+        QTest::addColumn<int>("firstUp");
+        QTest::newRow("first lifts first") << 1;
+        QTest::newRow("second lifts first") << 2;
+    }
+
+    void quickFlickWithTwoFingersClicksNothing()
+    {
+        QFETCH(int, firstUp);
+        Trackpad pad(&m_Output);
+        pad.fingerDown(1, QPoint(100, 100), 0);
+        pad.fingerDown(2, QPoint(300, 100), 2);
+        for (int i = 1; i <= 3; i++) {
+            pad.fingerMoved(1, QPoint(100, 100 + 7 * i), 12 * i);
+            pad.fingerMoved(2, QPoint(300, 100 + 7 * i), 12 * i);
+        }
+        pad.fingerUp(firstUp, 48);
+        pad.fingerUp(3 - firstUp, 50);
+        QTest::qWait(300);
+        QCOMPARE(m_Output.sent, QStringList());
+    }
+
     void tapWithTwoFingersClicksRight()
     {
         Trackpad pad(&m_Output);
