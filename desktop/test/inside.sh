@@ -51,6 +51,8 @@ printf '[Service]\nEnvironment=LOG_LEVEL=debug\n' >/run/systemd/system/inputplum
 systemctl daemon-reload
 systemctl start inputplumber.service || true
 
+cat /pipes/core_pattern >/proc/sys/kernel/core_pattern
+
 status=0
 run /test/pad.sh || { status=$?; journalctl -b -u inputplumber --no-pager | tail -60; }
 run /test/default.sh || status=$?

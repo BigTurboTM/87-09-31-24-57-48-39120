@@ -79,6 +79,7 @@ install_tools "${tools[@]}" || install_tools "${tools[@]}" || install_tools "${t
 # --- Quickshell, which runs Pond's shell ---
 build_quickshell() {
     fetch https://github.com/quickshell-mirror/quickshell "$QUICKSHELL_COMMIT" "$work/quickshell"
+    patch -sp1 -d "$work/quickshell" <"$repo/desktop/patches/quickshell.patch"
     cmake -G Ninja -S "$work/quickshell" -B "$work/qs" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
         -DDISTRIBUTOR="Thor" -DGIT_REVISION="$QUICKSHELL_COMMIT" -DINSTALL_QML_PREFIX=lib64/qt6/qml \
         -DCRASH_HANDLER=OFF -DSERVICE_POLKIT=OFF -DHYPRLAND=OFF -DI3=OFF >"$work/qs.log" 2>&1 &&

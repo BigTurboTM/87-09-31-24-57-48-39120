@@ -50,7 +50,24 @@ trap 'kill "$touch" "$watch"; chmod -R a+rX "$results"; podman rm -f thor-test >
 for _ in {1..50}; do [[ -p $pipes/touch ]] && break; sleep 0.1; done
 udevadm settle
 
+# Write down where programs crash. systemd in the container sets its own way, so inside.sh sets this one.
+command -v gdb >/dev/null || { apt-get update -q && apt-get install -yq gdb; } >"$results/apt.log" 2>&1
+install -m 0755 "$here/crash.sh" /usr/local/bin/thor-crash
+echo 4 >/proc/sys/kernel/core_pipe_limit
+crashes=$(mktemp -d)
+echo "|/usr/local/bin/thor-crash $crashes %P %e %s" >"$pipes/core_pattern"
+
 podman run -d --name thor-test --privileged --systemd=always --pids-limit=-1 \
     -v /run/udev:/run/udev:ro -v "$here:/test:ro" -v "$results:/results" -v "$pipes:/pipes" \
     --entrypoint /test/boot.sh "$image" >/dev/null
-podman exec thor-test /test/inside.sh
+podman exec thor-test /test/inside.sh && status=0 || status=$?
+
+for _ in {1..60}; do [[ -z $(find "$crashes" -name '*.core') ]] && break; sleep 1; done
+for crash in "$crashes"/*.txt; do
+    [[ -f $crash ]] || continue
+    cp "$crash" "$results/"
+    echo "CRASH $(cut -c1-260 "$crash" | head -120)"
+    # The desktop itself has to keep running.
+    [[ $(head -1 "$crash") != *': '@(qs|*niri)' '* ]] || status=1
+done
+exit "$status"
