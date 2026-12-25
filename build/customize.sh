@@ -84,7 +84,20 @@ glib-compile-schemas /usr/share/glib-2.0/schemas
 # Offer it beside the two Plasma desktops, and make it the default.
 /usr/bin/python3 -I "$repo/desktop/add-choice.py"
 
-# --- Small apps ---
+# --- Default apps ---
+"$repo/build/remove-apps.sh" "$repo/build/removed-apps.txt" /tmp/thor-deleted
+# Armada Store lists Heroic as part of the system.
+/usr/bin/python3 -I - /usr/share/decky-plugins/armada-store/catalog.json <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    catalog = json.load(f)
+kept = [app for app in catalog["apps"] if app["id"] != "heroic"]
+if len(kept) == len(catalog["apps"]):
+    print("::warning::Armada Store no longer lists Heroic: remove this step")
+catalog["apps"] = kept
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    json.dump(catalog, f, indent=2, ensure_ascii=False)
+PY
 "$repo/build/hide-apps.py" "$repo/build/hidden-apps.txt"
 
 # --- Background programs ---

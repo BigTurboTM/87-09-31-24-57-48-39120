@@ -1,7 +1,10 @@
 #!/usr/bin/python3 -I
 """Pack what customize.sh changed in a container into one image layer.
 
-Usage: make-layer.py <mounted container> <podman diff --format json> <layer.tar.gz>
+Usage: make-layer.py <mounted container> <podman diff --format json> <layer.tar.gz> [list of deleted files]
+
+Only files on that list, from remove-apps.sh, may be missing. The layer hides
+each with an empty .wh. file, which is how image layers delete.
 
 Only our changes go in the layer. Armada's own layers are reused untouched, so
 a Thor that already has them downloads just this one.
@@ -16,7 +19,9 @@ import tarfile
 # podman and dnf-style tools leave these behind; none of them belong in the image.
 IGNORED = ("/run", "/tmp", "/var", "/dev", "/proc", "/sys", "/root",
            "/etc/hosts", "/etc/hostname", "/etc/resolv.conf", "/etc/mtab",
-           "/etc/.pwd.lock", "/etc/ld.so.cache", "/usr/share/containers")
+           "/etc/.pwd.lock", "/etc/ld.so.cache", "/usr/share/containers",
+           # One 100 MB file. It still lists the apps we delete, which harms nothing.
+           "/usr/share/rpm")
 
 
 def ignored(path):
@@ -30,12 +35,24 @@ def clean(info):
     return info
 
 
-def main(root, diff_path, output):
+def whiteouts(root, deleted):
+    """The .wh. files for what is gone. One for a directory covers all of it."""
+    for path in deleted:
+        parent, name = os.path.split(path)
+        if os.path.isdir(os.path.join(root, parent.lstrip("/"))):
+            yield f"{parent}/.wh.{name}"
+
+
+def main(root, diff_path, output, expected=None):
     with open(diff_path, encoding="utf-8") as f:
         diff = json.load(f)
     deleted = [p for p in diff.get("deleted") or [] if not ignored(p)]
-    if deleted:
-        sys.exit(f"ERROR: the layer cannot delete files: {deleted}")
+    allowed = set()
+    if expected:
+        with open(expected, encoding="utf-8") as f:
+            allowed = set(f.read().splitlines())
+    if unexpected := sorted(set(deleted) - allowed):
+        sys.exit(f"ERROR: these files are gone but were not meant to be: {unexpected}")
     added = {p for p in diff.get("added") or [] if not ignored(p)}
     changed = {p for p in diff.get("changed") or [] if not ignored(p)}
     packed = []
@@ -50,6 +67,9 @@ def main(root, diff_path, output):
             if not path.startswith("/usr/"):
                 sys.exit(f"ERROR: unexpected change outside /usr: {path}")
             tar.add(source, arcname=path.lstrip("/"), recursive=False, filter=clean)
+            packed.append(path)
+        for path in sorted(whiteouts(root, deleted)):
+            tar.addfile(tarfile.TarInfo(path.lstrip("/")))
             packed.append(path)
     if not packed:
         sys.exit("ERROR: nothing changed")

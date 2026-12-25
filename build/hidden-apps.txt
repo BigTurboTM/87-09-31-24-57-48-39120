@@ -1,48 +1,21 @@
-# Armada's apps that get no icon in our app grid and menus, by the name of their
-# file in /usr/share/applications. build/hide-apps.py reads this list.
-# They still open the files they are for, and still work from a terminal.
+# Apps that stay installed but get no icon in our app grid and menus, by the name
+# of their file in /usr/share/applications. build/hide-apps.py reads this list.
+# What nothing needs is deleted instead: see removed-apps.txt.
 
-# Needed once, or a second copy of something that stays
-armada-installer.desktop
-kdesystemsettings.desktop
-org.kde.mobile.plasmasettings.desktop
-org.kde.qmlkonsole.desktop
-
-# Not needed day to day. `armada-tools`, `heroic`, `protontricks` and `waydroid`
-# still work, and so do games they installed.
-Waydroid.desktop
-com.heroicgameslauncher.hgl.desktop
-org.armada.Tools.desktop
-org.kde.plasma-systemmonitor.desktop
-protontricks.desktop
-
-# Small utilities
-btop.desktop
-htop.desktop
-org.kde.filelight.desktop
-org.kde.kfind.desktop
-org.kde.khelpcenter.desktop
-org.kde.kinfocenter.desktop
-org.kde.kmenuedit.desktop
-org.kde.krfb.desktop
-org.kde.kwalletmanager.desktop
-org.kde.plasma.emojier.desktop
-org.kde.spectacle.desktop
-
-# KDE Connect, which thor-background keeps off
-org.kde.kdeconnect.app.desktop
-org.kde.kdeconnect.nonplasma.desktop
-org.kde.kdeconnect.sms.desktop
-
-# Developers' tools
-org.freedesktop.GnomeAbrt.desktop
-org.kde.kdebugsettings.desktop
-org.kde.kjournaldbrowser.desktop
-
-# Open by themselves: archives, pictures and text files
+# Dolphin opens archives, pictures and text files with these
 org.kde.ark.desktop
 org.kde.gwenview.desktop
 org.kde.kwrite.desktop
+
+# Parts of Plasma, which can only go together with it
+kdesystemsettings.desktop
+org.kde.kmenuedit.desktop
+org.kde.mobile.plasmasettings.desktop
+org.kde.plasma.emojier.desktop
+systemsettings.desktop
+
+# System Update runs on this one's code, and `armada-tools` can repair Steam
+org.armada.Tools.desktop
 
 # Ours, not Armada's: the on-screen keyboard, which the desktop starts itself
 wheekboard-uinput.desktop

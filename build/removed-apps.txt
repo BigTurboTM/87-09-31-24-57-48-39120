@@ -1,0 +1,59 @@
+# Armada's apps that build/remove-apps.sh deletes from the image.
+#
+# A plain word is a package. It may only be one that no package we keep needs, or
+# the build stops. A path is a file or directory that belongs to no package.
+
+# Game launchers and Android apps
+heroic-games-launcher
+protontricks
+waydroid
+waydroid-selinux
+/etc/systemd/system/waydroid-container.service.wants
+/usr/lib/systemd/system/armada-waydroid-input.service
+/usr/lib/systemd/system/waydroid-container.service.d
+/usr/libexec/armada/waydroid-input-setup
+/usr/libexec/armada/waydroid-mesa-overlay
+/usr/share/armada/waydroid
+
+# Small utilities
+btop
+filelight
+htop
+kfind
+khelpcenter
+kinfocenter
+krfb
+krfb-libs
+kwalletmanager5
+plasma-systemmonitor
+qmlkonsole
+spectacle
+
+# KDE Connect
+kde-connect
+kde-connect-libs
+kdeconnectd
+
+# Crash reports to Fedora, and developers' tools
+abrt
+abrt-addon-kerneloops
+abrt-addon-pstoreoops
+abrt-addon-vmcore
+abrt-addon-xorg
+abrt-dbus
+abrt-gui
+abrt-gui-libs
+abrt-libs
+abrt-plugin-bodhi
+gnome-abrt
+kdebugsettings
+kjournald
+python3-abrt
+python3-abrt-addon
+
+# Installs Armada from an SD card, which is done by now
+/etc/systemd/system/multi-user.target.wants/armada-installer-visibility.service
+/usr/lib/systemd/system/armada-installer-visibility.service
+/usr/libexec/armada/armada-installer
+/usr/libexec/armada/installer-visibility
+/usr/share/applications/armada-installer.desktop

@@ -1,8 +1,7 @@
 #!/usr/bin/python3 -I
-"""Take the icons of Armada's small apps out of the app grid and menus.
+"""Take the icons of apps that have to stay out of the app grid and menus.
 
-The apps stay installed: our layer sits on top of Armada's, so deleting them
-would free no space, and NoDisplay keeps them able to open files.
+NoDisplay keeps them able to open files. remove-apps.sh deletes the others.
 Usage: hide-apps.py <list> [root]
 """
 

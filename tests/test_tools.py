@@ -199,11 +199,11 @@ class BackgroundTest(Case):
 
     def test_everything_is_off_until_turned_on(self):
         self.assertNotIn(" on ", self.run_tool(BACKGROUND).stdout)
-        self.assertEqual(self.run_tool(BACKGROUND, "on", "phone-link").returncode, 0)
-        self.assertTrue((self.root / "etc/thor/background/phone-link").exists())
-        self.assertRegex(self.run_tool(BACKGROUND).stdout, r"(?m)^phone-link +on ")
+        self.assertEqual(self.run_tool(BACKGROUND, "on", "file-index").returncode, 0)
+        self.assertTrue((self.root / "etc/thor/background/file-index").exists())
+        self.assertRegex(self.run_tool(BACKGROUND).stdout, r"(?m)^file-index +on ")
         for _ in range(2):
-            self.assertEqual(self.run_tool(BACKGROUND, "off", "phone-link").returncode, 0)
+            self.assertEqual(self.run_tool(BACKGROUND, "off", "file-index").returncode, 0)
         self.assertNotIn(" on ", self.run_tool(BACKGROUND).stdout)
 
     def test_refuses_unknown_and_missing_names(self):
@@ -352,9 +352,9 @@ def confirm(message, yes):
 
 
 class LayerTest(Case):
-    def pack(self, **diff):
+    def pack(self, *expected, **diff):
         self.put("diff.json", json.dumps(diff))
-        return self.run_tool(LAYER, self.root / "c", self.root / "diff.json", self.root / "l.tar.gz")
+        return self.run_tool(LAYER, self.root / "c", self.root / "diff.json", self.root / "l.tar.gz", *expected)
 
     def test_packs_only_our_changes(self):
         self.put("c/usr/bin/tool", "x", 0o755)
@@ -367,6 +367,18 @@ class LayerTest(Case):
             self.assertEqual(tar.getnames(), ["usr/bin/tool", "usr/lib/new", "usr/lib/new/file"])
             tool = tar.getmember("usr/bin/tool")
         self.assertEqual((tool.mode, tool.uid, tool.mtime), (0o755, 0, 0))
+
+    def test_deletes_what_is_on_the_list(self):
+        self.put("c/usr/bin/kept", "x")
+        self.put("c/etc/kept", "x")
+        gone = ["/usr/bin/app", "/usr/share/app", "/usr/share/app/data", "/etc/app.conf"]
+        (self.root / "c/usr/share").mkdir()
+        listed = self.put("deleted", "\n".join(gone) + "\n")
+        result = self.pack(listed, added=[], changed=["/usr/bin", "/usr/share/rpm/rpmdb.sqlite"], deleted=gone)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(self.root / "l.tar.gz") as tar:
+            self.assertEqual(tar.getnames(), ["etc/.wh.app.conf", "usr/bin/.wh.app", "usr/share/.wh.app"])
+        self.assertNotEqual(self.pack(listed, added=[], changed=[], deleted=["/usr/bin/bash"]).returncode, 0)
 
     def test_refuses_deletions_and_stray_changes(self):
         self.put("c/etc/passwd", "x")
