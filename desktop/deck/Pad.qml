@@ -15,19 +15,17 @@ Item {
   readonly property bool finding: Deck.State.view === "find"
   readonly property var topScreen: Quickshell.screens.find(screen => screen.name === Deck.State.targetName) ?? null
 
-  // Under the ground, which covers it.
-  Item {
-    id: top
+  ScreencopyView {
+    id: view
     width: 480
     height: 270
-    layer.enabled: true
-    layer.mipmap: true
-    layer.smooth: true
-    ScreencopyView {
-      id: view
-      anchors.fill: parent
-      captureSource: Deck.State.hasOwnScreen && root.visible ? root.topScreen : null
-    }
+    captureSource: Deck.State.hasOwnScreen && root.visible ? root.topScreen : null
+  }
+  FramePace {
+    // 30 a second look like a mirror and cost half as much as 60. Fast typing comes first.
+    interval: pad.typing ? 100 : 33
+    // The picture comes once something has changed there.
+    onDue: if (view.hasContent) view.captureFrame()
   }
 
   PadView {
@@ -41,9 +39,7 @@ Item {
     lettersHidden: Deck.State.view !== "" && !root.finding
     litKey: Deck.State.appsOpen ? "Apps" : ""
     fontFamily: Shell.Theme.fontFamily
-    picture: view.hasContent ? top : null
-    // Comes once something has changed there.
-    onLooked: if (view.hasContent) view.captureFrame()
+    picture: view.hasContent ? view : null
     onAction: name => {
       if (name === "Apps") Deck.State.toggle();
       else if (name === "Overview") Quickshell.execDetached(["niri", "msg", "action", "toggle-overview"]);

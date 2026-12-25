@@ -1,5 +1,6 @@
 #include "PadArea.h"
 #include "pad/glassshape.h"
+#include "pad/reflection.h"
 
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -292,6 +293,8 @@ void PadArea::arrange() {
                        slot.key->isNamed() ? namedKeyStrength : keyStrength});
     }
     m_shape = GlassShape::render((size() * m_scale).toSize(), shapes, u * m_scale, keyRadius * u * m_scale, true);
+    // As large as what the light on it is worked out at.
+    m_bend = Reflection::bend(QSize(96, qBound(8, qRound(96 * height() / width()), 240)), size() / u, topShare());
 
     emit arranged();
     showPressed();

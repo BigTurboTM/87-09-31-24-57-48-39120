@@ -163,6 +163,39 @@ def start():
     return subprocess.Popen(["/usr/libexec/thor/pond-session"], env=env, stdout=log, stderr=log)
 
 
+def reflection():
+    """The keys show the light of the top screen, also of the last thing that changed there."""
+    page = ["qs", "-p", "/test/page.qml"]
+    window = lambda: [w for w in windows() if w["title"] == "Page"]
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "env", f"TEST_TOP={TOP}", *page], check=False, stdout=subprocess.DEVNULL)
+    wait("a page fills the top screen", window, 30)
+    time.sleep(3)
+
+    def light():
+        """The average color of the trackpad, which shows the reflection clearly."""
+        shot = subprocess.run(["grim", "-s", "0.1", "-t", "ppm", "-o", BOTTOM, "-"], capture_output=True, check=True).stdout
+        size, pixels = shot.split(b"\n", 3)[1], shot.split(b"\n", 3)[3]
+        width, height = map(int, size.split())
+        middle = [pixels[3 * (y * width + x):][:3] for y in range(height // 25, height // 6)
+                  for x in range(width // 3, width * 2 // 3)]
+        return [sum(pixel[i] for pixel in middle) / len(middle) for i in range(3)]
+
+    took = []
+    for color, strong, weak in (("#e02020", 0, 2), ("#2020e0", 2, 0)) * 4:
+        subprocess.run([*page, "ipc", "call", "page", "paint", color], check=False)
+        start = time.monotonic()
+        while (now := light())[strong] < 2.5 * now[weak] and time.monotonic() < start + 4:
+            time.sleep(0.02)
+        took.append(time.monotonic() - start)
+        # Nothing moves until the next one.
+        time.sleep(1)
+    print(f"      seconds until the light of a new color: {[round(t, 2) for t in took]}", flush=True)
+    picture("9-reflection")
+    wait("the keys reflect every change of the top screen", lambda: max(took) < 2, 1)
+    subprocess.run(["niri", "msg", "action", "close-window", "--id", str(window()[0]["id"])], check=False)
+    wait("the page closes", lambda: not window(), 10)
+
+
 def open_files():
     """Apps without an icon still open their files."""
     (HOME / "note.txt").write_text("hello\n")
@@ -605,12 +638,14 @@ def main():
 
     shell("settings", "open", "")
     picture("7-settings")
-    shell("settings", "open", "system")
-    picture("8-system")
+    for page in ("display", "bluetooth", "system", "information", "lock", "keybinds"):
+        shell("settings", "open", page)
+        picture(f"8-{page}")
     wait("the shell is still running", lambda: "pond-sidebar" in layers(TOP), 1)
     shell("settings", "close")
     wait("the settings close", lambda: f"pond-settings-{TOP}" not in layers(TOP), 10)
 
+    reflection()
     open_files()
     game_keyboard()
 

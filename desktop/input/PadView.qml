@@ -22,24 +22,74 @@ Item {
   readonly property color softInk: Qt.rgba(1, 1, 1, 0.7)
   readonly property color inkContrast: "#1D1D1F"
 
-  // What the ground reflects, or null.
+  // What the ground reflects, or null for a plain grey. It is only shown there.
   property Item picture: null
-  // The picture was used, and a newer one is welcome.
-  signal looked()
+  // Keys were pressed just now.
+  readonly property alias typing: area.typing
   signal action(name: string)
   function forgetText() { area.forgetText(); }
 
-  ScreenLight {
-    id: light
-    source: root.picture
-    units: Qt.size(area.width / area.unit, area.height / area.unit)
-    // Fast typing comes first.
-    paused: area.typing
-    onLooked: root.looked()
+  // The light on the ground is worked out on the graphics chip, from the picture to the
+  // glass in one go, and only again when the picture changes. See Reflection.
+  Rectangle { id: grey; width: 16; height: 9; color: "#3A3D44" }
+  ShaderEffectSource {
+    id: above
+    visible: false
+    sourceItem: root.picture ?? grey
+    hideSource: true
+    // Half of the top screen's own, so that halving it again and again takes every pixel in.
+    textureSize: Qt.size(960, 540)
+    mipmap: true
+  }
+  component Light: ShaderEffect {
+    id: step
+    width: 96
+    height: Math.max(8, Math.min(240, Math.round(96 * area.height / Math.max(1, area.width))))
+    visible: false
+    blending: false
+    layer.enabled: true
+    layer.smooth: true
+    layer.textureSize: Qt.size(step.width, step.height)
+  }
+  component Gather: Light {
+    readonly property var picture: above
+    property real reach
+    property real nearBlur
+    property real farBlur
+    fragmentShader: "qrc:/thor/input/gather.frag.qsb"
+  }
+  component Fall: Light {
+    property var rows
+    readonly property var bend: bendTexture
+    readonly property real share: area.topShare
+    property vector2d blur
+    property vector3d strength
+    property real saturation
+    property real wet: 0
+    fragmentShader: "qrc:/thor/input/fall.frag.qsb"
+  }
+  Gather { id: streakRows; reach: 0.94; nearBlur: 0.065; farBlur: 0.16 }
+  Fall {
+    id: streakLight
+    rows: streakRows
+    // Softer than a pixel of these 96 first, and one and a half at the end.
+    blur: Qt.vector2d(0.4 / 96 / 96, 2.4 / 96 / 96)
+    strength: Qt.vector3d(1.5, 0.42, 0.7)
+    saturation: 1.4
+    wet: 1
+  }
+  Gather { id: glowRows; height: 48; reach: 0.75; nearBlur: 0.2; farBlur: 0.2 }
+  Fall {
+    id: glowLight
+    width: 32
+    height: 48
+    rows: glowRows
+    blur: Qt.vector2d(0.0072, 0.0072)
+    strength: Qt.vector3d(2.6, 0.3, 0.5)
+    saturation: 1.6
   }
 
-  ImageTexture { id: streaksTexture; image: light.streaks }
-  ImageTexture { id: glowTexture; image: light.glow }
+  ImageTexture { id: bendTexture; image: area.bend }
   ImageTexture { id: shapeTexture; image: area.shape }
   ShaderEffect {
     anchors.fill: parent
@@ -49,8 +99,8 @@ Item {
     readonly property real shade: 1
     readonly property vector4d pane: Qt.vector4d(area.trackpad.x, area.trackpad.y, area.trackpad.width, area.trackpad.height)
     readonly property real paneRadius: 3.2 * unit
-    readonly property var streaks: streaksTexture
-    readonly property var glow: glowTexture
+    readonly property var streaks: streakLight
+    readonly property var glow: glowLight
     readonly property var shape: shapeTexture
     blending: false
     fragmentShader: "qrc:/thor/input/glass.frag.qsb"
