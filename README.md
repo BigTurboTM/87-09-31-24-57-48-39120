@@ -10,7 +10,7 @@
 - **Game Mode:** the bottom screen shows the same keyboard and trackpad (see below).
 - **Main screen:** the top screen is the main one in every desktop (see below).
 - **Background programs:** desktop and office leftovers no longer start (see below), and battery readings for Steam no longer start five new processes every two seconds.
-- **Apps:** Armada's small utilities have no icons (see below).
+- **Apps:** most of Armada's default apps are gone (see below).
 - **Sleep:** Bluetooth is switched off while the Thor sleeps, and back on when it wakes. Ten power converters are no longer held in high-power mode, asleep or awake, which is how Android runs them. The press that wakes it no longer sends it back to sleep, and opening the lid while it is still going to sleep keeps it awake.
 
 ## Install
@@ -98,26 +98,25 @@ In Pond, X11 programs and games now see the top screen first too.
 
 ```
 thor-background                      list them, with what each one does
-sudo thor-background on phone-link   let one run again (then restart)
-sudo thor-background off phone-link
+sudo thor-background on file-index   let one run again (then restart)
+sudo thor-background off file-index
 ```
 
-Off by default: Fedora's crash reporter, network name announcements, company logins, hard disk monitoring, KDE push messages, KDE Connect and the file search index. `tuned` is off for good, because it changes the CPU governor behind Armada's power profiles; Armada has since removed it too. Desktop Mode's power slider now sets Armada's own Eco, Balanced and Performance profiles.
+Off by default: network name announcements, company logins, hard disk monitoring, KDE push messages and the file search index. `tuned` is off for good, because it changes the CPU governor behind Armada's power profiles; Armada has since removed it too. Desktop Mode's power slider now sets Armada's own Eco, Balanced and Performance profiles.
 
 ## Apps
 
-These have an icon: Armada Tools, Bazaar, Dolphin, Firefox, Heroic, kitty, Protontricks, Return to Game Mode, Steam, System Monitor, System Settings, System Update and Waydroid, plus whatever you install.
+What's left: Bazaar, Dolphin, Firefox, kitty, Return to Game Mode, Steam and System Update, plus whatever you install.
 
-Armada's other 25 don't, such as Emoji Selector, Filelight, KDE Connect and Konsole. They are still installed, because our layer sits on top of Armada's and deleting them would free no space. Archives, pictures and text files still open in Ark, Gwenview and KWrite, and all of them start from a terminal. Armada's installer does too: `/usr/libexec/armada/armada-installer gui`.
+**Deleted:** Heroic, Protontricks, Waydroid, KDE Connect, Konsole, Fedora's crash reporter, Armada's installer, and small utilities like Filelight and Help Center. The list is `build/removed-apps.txt`. The build stops if something we keep needs one of them. Bazaar can install many of them again.
 
-To get an icon back on your Thor, with Filelight as the example:
+**Hidden**, because something needs them:
 
-```
-mkdir -p ~/.local/share/applications
-sed '/^NoDisplay=/d' /usr/share/applications/org.kde.filelight.desktop > ~/.local/share/applications/org.kde.filelight.desktop
-```
+- Ark, Gwenview and KWrite open archives, pictures and text files from Dolphin.
+- System Settings, Menu Editor and Emoji Selector are part of Plasma.
+- Armada Tools has the code that System Update runs on. `armada-tools` in a terminal can also repair Steam.
 
-The list is `build/hidden-apps.txt`.
+That list is `build/hidden-apps.txt`.
 
 ## How it is built
 

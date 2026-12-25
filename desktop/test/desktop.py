@@ -259,10 +259,10 @@ def main():
     subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
     time.sleep(1)
 
-    # Dolphin, in the middle of the first row.
+    # Dolphin, second in the first row.
     touch("bottom", *apps)
     picture("2-apps")
-    touch("bottom", 0.5, 0.35)
+    touch("bottom", 0.31, 0.35)
     wait("tapping an app opens it", lambda: len(windows()) == 1, 40)
     wait("it opens on the top screen", lambda: niri("focused-output")["name"] == TOP and windows()[0]["is_focused"])
     picture("2-opened")

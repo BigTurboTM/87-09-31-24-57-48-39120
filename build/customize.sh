@@ -96,6 +96,22 @@ for file in /usr/share/kde-settings/kde-profile/default/xdg/kicker-extra-favorit
     sed -i 's/org\.kde\.konsole\.desktop/kitty.desktop/' "$file"
 done
 
+# --- Default apps ---
+"$repo/build/remove-apps.sh" "$repo/build/removed-apps.txt" /tmp/thor-deleted
+# Armada Store lists Heroic as part of the system.
+/usr/bin/python3 -I - /usr/share/decky-plugins/armada-store/catalog.json <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    catalog = json.load(f)
+kept = [app for app in catalog["apps"] if app["id"] != "heroic"]
+if len(kept) == len(catalog["apps"]):
+    print("::warning::Armada Store no longer lists Heroic: remove this step")
+catalog["apps"] = kept
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    json.dump(catalog, f, indent=2, ensure_ascii=False)
+PY
+"$repo/build/hide-apps.py" "$repo/build/hidden-apps.txt"
+
 # --- Keyboard in Game Mode ---
 # Armada Control's switch for the bottom screen now shows ours. Only a label, so not worth stopping for.
 label="Run Plasma Mobile on the second display"
@@ -105,9 +121,6 @@ if grep -qF "$label" "$control"; then
 else
     echo "::warning::Armada Control describes its bottom screen switch differently now"
 fi
-
-# --- Small apps ---
-"$repo/build/hide-apps.py" "$repo/build/hidden-apps.txt"
 
 # --- Background programs ---
 # tuned sets its own CPU governor over the chosen power profile. Armada dropped

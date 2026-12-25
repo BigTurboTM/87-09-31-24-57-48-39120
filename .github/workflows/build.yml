@@ -181,7 +181,7 @@ jobs:
           sudo podman exec thor cat /usr/lib/os-release
           root=$(sudo podman mount thor)
           sudo podman diff --format json thor >"$RUNNER_TEMP/diff.json"
-          sudo build/make-layer.py "$root" "$RUNNER_TEMP/diff.json" "$RUNNER_TEMP/layer.tar.gz"
+          sudo build/make-layer.py "$root" "$RUNNER_TEMP/diff.json" "$RUNNER_TEMP/layer.tar.gz" "$root/tmp/thor-deleted"
           ls -l "$RUNNER_TEMP/layer.tar.gz"
 
       - name: Try Steam's updater
