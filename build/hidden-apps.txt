@@ -8,6 +8,14 @@ kdesystemsettings.desktop
 org.kde.mobile.plasmasettings.desktop
 org.kde.qmlkonsole.desktop
 
+# Not needed day to day. `armada-tools`, `heroic`, `protontricks` and `waydroid`
+# still work, and so do games they installed.
+Waydroid.desktop
+com.heroicgameslauncher.hgl.desktop
+org.armada.Tools.desktop
+org.kde.plasma-systemmonitor.desktop
+protontricks.desktop
+
 # Small utilities
 btop.desktop
 htop.desktop

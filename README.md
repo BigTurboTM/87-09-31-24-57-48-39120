@@ -93,9 +93,9 @@ Off by default: Fedora's crash reporter, network name announcements, company log
 
 ## Apps
 
-These have an icon: Armada Tools, Bazaar, Dolphin, Firefox, Heroic, Konsole, Protontricks, Return to Game Mode, Steam, System Monitor, System Settings, System Update and Waydroid, plus whatever you install.
+These have an icon: Bazaar, Dolphin, Firefox, Konsole, Return to Game Mode, Steam, System Settings and System Update, plus whatever you install.
 
-Armada's other 24 don't, such as Emoji Selector, Filelight and KDE Connect. They are still installed, because our layer sits on top of Armada's and deleting them would free no space. Archives, pictures and text files still open in Ark, Gwenview and KWrite, and all of them start from a terminal. Armada's installer does too: `/usr/libexec/armada/armada-installer gui`.
+Armada's other 29 don't, such as Emoji Selector, Heroic, Waydroid and Armada Tools. They are still installed, because our layer sits on top of Armada's and deleting them would free no space. Archives, pictures and text files still open in Ark, Gwenview and KWrite, and all of them start from a terminal. Armada's installer does too: `/usr/libexec/armada/armada-installer gui`.
 
 To get an icon back on your Thor, with Filelight as the example:
 
