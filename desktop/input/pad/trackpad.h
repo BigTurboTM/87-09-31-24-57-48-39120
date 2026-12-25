@@ -26,6 +26,7 @@ public:
 private:
     bool isWithinTap(QPoint at) const;
     bool isTap(qint64 time) const;
+    bool isFlick(qint64 time) const;
     double speed() const;
     PadOutput::Button button();
     void click(PadOutput::Button button);
