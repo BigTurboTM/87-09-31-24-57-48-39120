@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """Start the Pond desktop as SDDM would and use it by touch."""
 
+import base64
 import json
 import os
 import pathlib
@@ -36,7 +37,23 @@ def wait(what, check, seconds=20):
         time.sleep(0.25)
     print(f"FAIL  {what}", flush=True)
     failures.append(what)
+    explain(seconds)
     return None
+
+
+def explain(seconds):
+    """What niri said and what the screens show, in the log itself."""
+    if not (RESULTS / "events").exists() or len(failures) > 6:
+        return
+    since = time.time() - seconds - 3
+    for line in (RESULTS / "events").read_text().splitlines():
+        when, event = line.split(" ", 1)
+        if float(when) > since:
+            print(f"      {float(when) - time.time():.2f} {event[:260]}", flush=True)
+    subprocess.run(["journalctl", "--user", "-t", "pond-shell", "--since", f"@{since:.0f}", "--no-pager", "-o", "cat"], check=False)
+    for output in (TOP, BOTTOM):
+        subprocess.run(["grim", "-c", "-s", "0.6", "-t", "jpeg", "-q", "40", "-o", output, "/tmp/now.jpg"], check=False)
+        print(f"PICTURE {output} {base64.b64encode(pathlib.Path('/tmp/now.jpg').read_bytes()).decode()}", flush=True)
 
 
 def picture(name):
@@ -215,6 +232,9 @@ def main():
     os.environ["NIRI_SOCKET"] = str(socket)
     os.environ["WAYLAND_DISPLAY"] = socket.name.split(".")[1]
 
+    with open(RESULTS / "events", "w", encoding="utf-8") as events:
+        subprocess.Popen(["sh", "-c", "niri msg -j event-stream | while read -r line; do echo \"$(date +%s.%N) $line\"; done"], stdout=events)
+
     wait("the top screen is upright", lambda: niri("outputs")[TOP]["logical"]["width"] == 853)
     wait("the bottom screen is upright", lambda: niri("outputs")[BOTTOM]["logical"]["width"] == 496)
     wait("the sidebar is on the top screen", lambda: "pond-sidebar" in layers(TOP))
@@ -228,6 +248,12 @@ def main():
 
     wait("games get an Xbox controller", xbox, 10)
 
+    apps, overview, close = (0.806, 0.068), (0.806, 0.18), (0.927, 0.068)
+    touch("bottom", *overview)
+    wait("TRY the Overview key before the notification", lambda: niri("overview-state")["is_open"], 5)
+    subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
+    time.sleep(1)
+
     subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path",
                     "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify",
                     "Steam", "0", "", "Download finished", "Ready to play", "[]", "{'urgency': <byte 0>}", "0"], check=False)
@@ -239,7 +265,6 @@ def main():
                             capture_output=True, text=True, check=False).stdout
     wait("the system settings can be read", lambda: "timezones" in json.loads(helper), 1)
 
-    apps, overview, close = (0.806, 0.068), (0.806, 0.18), (0.927, 0.068)
     touch("bottom", *overview)
     wait("the Overview key opens the overview", lambda: niri("overview-state")["is_open"], 5)
     time.sleep(0.5)
@@ -470,7 +495,7 @@ def main():
     touch("top", 0.6, 0.5)
     wait("only the other one comes back", lambda: lit(TOP) and not lit(BOTTOM), 3)
     # The header of the open apps, in the sidebar.
-    touch("top", 0.1, 0.195)
+    touch("top", 0.07, 0.165)
     wait("apps open over the top screen without the bottom one", lambda: "pond-palette" in layers(TOP), 5)
     picture("4-bottom-off")
     shell("deck", "close")
