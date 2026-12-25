@@ -1,6 +1,7 @@
 # KDE's apps, like Dolphin, in the greys of our Glass theme. [$i] keeps colors
 # that Plasma once saved for the user from replacing them.
 [General]
+# Folders take the color of the selection. Dolphin always writes white on it.
 AccentColor[$i]=185,187,191
 ColorScheme[$i]=ThorGlass
 Name=Glass
@@ -87,18 +88,18 @@ ForegroundPositive=150,215,150
 ForegroundVisited=205,180,235
 
 [Colors:Selection][$i]
-BackgroundAlternate=160,162,166
-BackgroundNormal=185,187,191
+BackgroundAlternate=104,105,108
+BackgroundNormal=116,117,121
 DecorationFocus=185,187,191
 DecorationHover=140,142,146
-ForegroundActive=28,28,29
-ForegroundInactive=70,70,73
-ForegroundLink=20,60,120
-ForegroundNegative=130,20,20
-ForegroundNeutral=110,60,0
-ForegroundNormal=28,28,29
-ForegroundPositive=20,80,30
-ForegroundVisited=80,40,120
+ForegroundActive=255,255,255
+ForegroundInactive=225,226,228
+ForegroundLink=205,222,250
+ForegroundNegative=255,200,195
+ForegroundNeutral=255,220,170
+ForegroundNormal=255,255,255
+ForegroundPositive=190,240,190
+ForegroundVisited=225,208,245
 
 [Colors:Tooltip][$i]
 BackgroundAlternate=52,52,55
