@@ -73,7 +73,7 @@ Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a c
 
 The bottom screen is the same keyboard and trackpad, in place of Armada's Plasma. Games and Steam see an ordinary keyboard and mouse. It appears while Bottom Screen is on in Armada Control, under Settings; its brightness is there too.
 
-- **Games that use both screens** get the bottom one while they run, and the keyboard returns afterwards. This works for the DS and 3DS emulators (melonDS and Azahar) from Armada's store, and for Android games that use a second screen.
+- **Games that use both screens** get the bottom one while they run, and the keyboard returns afterwards. This works for the DS and 3DS emulators (melonDS and Azahar) from Armada's store, and for anything else that opens its own window there, such as Android games and streaming apps.
 - **Suggestions** can't tell a password from other text here, so a word in one could get a suggestion.
 - The keys don't reflect the top screen, as they do on the desktop.
 

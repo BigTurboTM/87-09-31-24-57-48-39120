@@ -10,7 +10,7 @@ keep=()
 for name in HOME USER LANG XDG_RUNTIME_DIR DISPLAY XAUTHORITY; do
     [[ -z "${!name:-}" ]] || keep+=("$name=${!name}")
 done
-# As an X11 window it is always behind an Android app's second screen, which is
-# a Wayland one. gamescope has no order for two of those.
+# As an X11 window that isn't a game (see desktop/input/game-keyboard.cpp) it is
+# behind every other window here. gamescope has no order for two Wayland ones.
 exec /usr/bin/env -i "${keep[@]}" PATH=/usr/bin QT_QPA_PLATFORM=xcb \
     "${THOR_GAME_KEYBOARD:-/usr/libexec/thor/game-keyboard}"
