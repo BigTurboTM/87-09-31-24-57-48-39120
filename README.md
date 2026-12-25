@@ -80,6 +80,8 @@ A screen that is off ignores touches, and its windows stay open. The last one ca
 
 **The controller** is an Xbox controller to every program while Steam isn't running. Armada's usual one is a virtual Steam Deck controller, which only Steam understands. When you start Steam, that one comes back, and goes again some seconds after Steam ends. Programs that are open at that moment see the controller being swapped. If you chose another type in Armada Control, that one is used all the time. Game Mode always has the one you chose.
 
+The look is ours: grey glass, white line icons and the Inter font, with dark apps and grey folders to match. It is the theme "Glass" in Settings, Appearance, next to Pond's own. The last button in the sidebar hides it, and the white handle at the left edge brings it back. The theme is in `desktop/theme/`; the changes to Pond's own files are in `desktop/patches/pond-glass.patch`.
+
 The screens turn off after 5 idle minutes, and on battery the Thor sleeps after 15. Settings, System, Sleep changes both.
 
 The terminal is [kitty](https://sw.kovidgoyal.net/kitty/), as in Pond, with your settings in `~/.config/kitty/kitty.conf`. Plasma uses it too. To open something else with Super+Enter, change that line in `~/.config/niri/cfg/keybinds.kdl`, its title too.

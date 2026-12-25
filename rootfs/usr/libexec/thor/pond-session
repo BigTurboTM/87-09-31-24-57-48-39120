@@ -63,6 +63,8 @@ seed_user_config() {
     # Our first versions opened Konsole. A line that the user changed stays.
     sed -i -E 's/^( *Mod\+Return +hotkey-overlay-title="Open Terminal: )Konsole" \{ spawn "konsole"; \}$/\1Kitty" { spawn "kitty"; }/' \
         "$config/cfg/keybinds.kdl"
+    # The corners of our theme are rounder. Any other number stays.
+    sed -i -E 's/^( *geometry-corner-radius )12$/\116/' "$config/cfg/rules.kdl"
     if [[ ! -e "$kitty/kitty.conf" ]]; then
         mkdir -p "$kitty"
         install -m 0644 "$pond/config/kitty/kitty.conf" "$kitty/"
