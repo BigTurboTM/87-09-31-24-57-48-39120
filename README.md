@@ -77,6 +77,10 @@ The bottom screen is the same keyboard and trackpad, in place of Armada's Plasma
 - **Suggestions** can't tell a password from other text here, so a word in one could get a suggestion.
 - The keys don't reflect the top screen, as they do on the desktop.
 
+## Touch panel
+
+Linux's driver reads the bottom touch panel so slowly that it loses quick taps, and sometimes misses that a finger lifts. `thor-touch` reads only what is needed and takes over while the Thor starts. If it can't, Linux's own driver keeps working. To go back to that one yourself: `sudo systemctl disable thor-touch`, then restart. `journalctl -b -u thor-touch` says which one is in use.
+
 ## Main screen
 
 Game Mode always uses the top screen. Armada's Plasma desktops could end up on the bottom one, so there:
@@ -113,13 +117,13 @@ The list is `build/hidden-apps.txt`.
 
 ## How it is built
 
-`.github/workflows/build.yml` runs on every change here and checks for a new stable Armada release once a day. It takes Armada's published image, rebuilds only the stick driver from the exact source of that release, and adds one layer with our files. If Armada changes something we depend on, the build stops and the last good version stays published.
+`.github/workflows/build.yml` runs on every change here and checks for a new stable Armada release once a day. It takes Armada's published image, rebuilds only the stick driver from the exact source of that release, builds our driver for the bottom touch panel against it, and adds one layer with our files. If Armada changes something we depend on, the build stops and the last good version stays published.
 
-- `driver/`: the curve, the driver patch, and the check that the driver fits Armada's kernel
+- `driver/`: the stick curve with its driver patch, the touch driver, and the check that both fit Armada's kernel
 - `desktop/`: how Pond's desktop is built, our changes to it and to [niri](https://github.com/niri-wm/niri), the window manager under it, and the bottom screen's controls (`deck/`) with their way to type and move the mouse (`input/`), which Game Mode's keyboard shares. `desktop/test/` runs the result on two virtual screens with virtual touchscreens and keeps pictures of it.
 - `rootfs/`: files added to the system
 - `backports/`: things a later Armada release already has, used until it arrives
 - `build/`: how the changes (and the early boot image, which has its own copy of the stick driver) are applied and packed
-- `tests/`: `cc -o /tmp/t tests/test_curve.c && /tmp/t` and `python3 -m unittest discover tests`
+- `tests/`: `cc -o /tmp/t tests/test_curve.c && /tmp/t`, the same with `test_touch.c`, and `python3 -m unittest discover tests`
 
-The driver patch is GPL-2.0-only, like the driver it changes. The niri patch is GPL-3.0-or-later, like niri. Pond is BSD-3-Clause, Quickshell is LGPL-3.0-only and its fonts are OFL-1.1. The keyboard and trackpad in `desktop/input/pad` are GPL-3.0-only; its list of words has its own [license](desktop/input/pad/words-en.LICENSE.txt). Images are not signed yet.
+The driver patch and the touch driver are GPL-2.0-only, like the drivers they come from. The niri patch is GPL-3.0-or-later, like niri. Pond is BSD-3-Clause, Quickshell is LGPL-3.0-only and its fonts are OFL-1.1. The keyboard and trackpad in `desktop/input/pad` are GPL-3.0-only; its list of words has its own [license](desktop/input/pad/words-en.LICENSE.txt). Images are not signed yet.

@@ -16,6 +16,7 @@ HOOK = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-bluetooth"
 POWER_KEY = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-power-key"
 SUSPEND = REPO / "rootfs/usr/libexec/thor/suspend"
 INTERCEPT = REPO / "rootfs/usr/libexec/armada/inputplumber-intercept"
+TOUCH = REPO / "rootfs/usr/libexec/thor/use-touch-driver"
 SCHEDUTIL = REPO / "rootfs/usr/libexec/thor/use-schedutil"
 LAYER = REPO / "build/make-layer.py"
 CONVERTERS = REPO / "build/free-converters.py"
@@ -481,6 +482,52 @@ fi
     def test_sleeps_when_the_wake_count_cannot_be_read(self):
         (self.root / "wakeup_count").unlink()
         self.assertEqual(self.sleep(0)[0], 0)
+
+
+class TouchTest(Case):
+    def swap(self, ours_works, compatible="focaltech,ft5452\0"):
+        """Run the script on a made-up /sys where drivers are bound by a stand-in for the kernel."""
+        panel = "devices/1-0038"
+        self.put(f"{panel}/of_node/compatible", compatible)
+        self.put(f"{panel}/input/input5/name", "bottom_touchscreen\n")
+        for driver in ("edt_ft5x06", "thor-touch"):
+            (self.root / "drivers" / driver).mkdir(parents=True)
+        (self.root / panel / "driver").symlink_to(self.root / "drivers/edt_ft5x06")
+        os.mkfifo(self.root / "drivers/edt_ft5x06/unbind")
+        os.mkfifo(self.root / "drivers/edt_ft5x06/bind")
+        self.put("kernel", f"""#!/bin/bash
+            cd {self.root}/{panel}
+            read -r name <../../drivers/edt_ft5x06/unbind
+            echo "unbind $name" >>{self.root}/log
+            rm -r input driver
+            read -r name <../../drivers/edt_ft5x06/bind
+            echo "bind $name" >>{self.root}/log
+            mkdir -p input/input7
+            """, 0o755)
+        self.put("bin/modprobe", f"""#!/bin/bash
+            echo "modprobe $*" >>{self.root}/log
+            [[ $1 != -r ]] || exit 0
+            # The panel has to be free by now.
+            for _ in {{1..50}}; do [[ ! -e {self.root}/{panel}/driver ]] && break; sleep 0.02; done
+            {"mkdir -p" if ours_works else ": "} {self.root}/{panel}/input/input6
+            """, 0o755)
+        kernel = subprocess.Popen([self.root / "kernel"])
+        self.addCleanup(kernel.wait)
+        self.addCleanup(kernel.kill)
+        result = subprocess.run([TOUCH], env={"PATH": f"{self.root}/bin:{os.environ['PATH']}", "THOR_I2C": str(self.root)},
+                                capture_output=True, text=True, timeout=20)
+        log = self.root / "log"
+        return result.returncode, log.read_text().splitlines() if log.exists() else []
+
+    def test_ours_takes_over(self):
+        self.assertEqual(self.swap(True), (0, ["unbind 1-0038", "modprobe thor-touch"]))
+
+    def test_goes_back(self):
+        self.assertEqual(self.swap(False), (0, ["unbind 1-0038", "modprobe thor-touch", "modprobe -r thor-touch",
+                                                "bind 1-0038"]))
+
+    def test_leaves_other_panels(self):
+        self.assertEqual(self.swap(True, "focaltech,ft5426\0"), (0, []))
 
 
 class ConvertersTest(Case):

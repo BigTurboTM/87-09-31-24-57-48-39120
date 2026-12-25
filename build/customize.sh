@@ -1,7 +1,7 @@
 #!/bin/bash
 # Turn a running Armada container into our image. Runs inside the container.
 # THOR_IMAGE and THOR_VERSION name the image being built.
-# Usage: customize.sh <repo> <dir holding the built rsinput.ko> <armada source> <dir from desktop/install-pond.sh>
+# Usage: customize.sh <repo> <dir holding the built drivers> <armada source> <dir from desktop/install-pond.sh>
 #
 # Every edit to one of Armada's files checks what it replaces, so an Armada
 # release that changes it stops the build instead of shipping half a change.
@@ -26,7 +26,14 @@ case ${shipped[0]} in
     *.ko.xz) xz --check=crc32 --lzma2=dict=2MiB -c "$module" >"${shipped[0]}" ;;
     *) die "unknown module compression: ${shipped[0]}" ;;
 esac
+
+# --- Touch driver ---
+# Linux's own is part of the kernel. Ours takes the panel over from it while the
+# Thor starts, see use-touch-driver.
+mkdir -p "/usr/lib/modules/$kver/extra"
+install -m 0644 "$2/thor-touch.ko" "/usr/lib/modules/$kver/extra/"
 depmod -a "$kver"
+modinfo -k "$kver" thor-touch >/dev/null || die "the touch driver isn't installed"
 modinfo -k "$kver" -F parm rsinput | grep -q '^curve_left:' || die "the installed driver has no curve"
 
 # --- Power converters may idle ---
@@ -63,9 +70,9 @@ while IFS= read -r file; do
     install -D -m "$mode" "$repo/rootfs/$file" "/$file"
 done < <(cd "$repo/rootfs" && find . -type f -printf '%P\n')
 mkdir -p /usr/lib/systemd/system/multi-user.target.wants
-ln -sf ../thor-schedutil.service /usr/lib/systemd/system/multi-user.target.wants/
+ln -sf ../thor-schedutil.service ../thor-touch.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
-systemd-analyze verify /usr/lib/systemd/system/thor-schedutil.service
+systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch}.service
 
 # --- Updates ---
 "$repo/build/own-updates.py" "$THOR_IMAGE" "$THOR_VERSION"
