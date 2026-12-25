@@ -87,7 +87,7 @@ build_quickshell() {
 build_niri() {
     fetch https://github.com/niri-wm/niri "$NIRI_COMMIT" "$work/niri"
     cd "$work/niri"
-    patch -sp1 <"$repo/desktop/patches/niri.patch"
+    cat "$repo"/desktop/patches/{niri,niri-glass}.patch | patch -sp1
     NIRI_BUILD_VERSION_STRING="${NIRI_TAG#v} (Thor)" cargo build -q --release --locked
     mkdir -p "$out/usr/bin"
     strip -o "$out/usr/bin/niri" target/release/niri
@@ -184,6 +184,8 @@ fetch_font() { # <file in Google Fonts' ofl directory> <checksum> <name to save 
 }
 
 fetch_fonts() {
+    fetch_font 'inter/Inter%5Bopsz,wght%5D.ttf' "$INTER_SHA256" Inter.ttf
+    # Pond's other themes.
     fetch_font 'onest/Onest%5Bwght%5D.ttf' "$ONEST_SHA256" Onest.ttf
     # The clock, and the narrow sidebar.
     fetch_font 'adventpro/AdventPro%5Bwdth,wght%5D.ttf' "$ADVENT_PRO_SHA256" AdventPro.ttf
