@@ -29,7 +29,7 @@ cp "$theme/glass-symbol.svg" "$pond/shell/assets/appearance/"
 cp "$theme/kitty.conf" "$pond/config/kitty/current-theme.conf"
 install -D -m 0644 "$theme/90-thor.gschema.override" -t "$out/usr/share/glib-2.0/schemas"
 # The words that the keyboard suggests.
-cp "$repo/desktop/input/pad/words-en.txt" "$pond/shell/deck/"
+cp "$repo"/desktop/input/pad/{words-en.txt,word-model-en.bin} "$pond/shell/deck/"
 install -D -m 0644 "$repo/desktop/input/pad/words-en.LICENSE.txt" "$out/usr/share/licenses/thor-input/words-en.txt"
 mkdir -p "$pond/xdg/quickshell"
 ln -s ../../shell "$pond/xdg/quickshell/pond-shell"

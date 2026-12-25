@@ -1,7 +1,8 @@
 #include "PadArea.h"
 #include "pad/glassshape.h"
 
-#include <QFontMetricsF>
+#include <QFileInfo>
+#include <QStandardPaths>
 #include <cmath>
 #include <limits>
 #include <linux/input-event-codes.h>
@@ -19,8 +20,17 @@ constexpr qreal jump = 6, roll = 2;
 // It can also miss that the last finger lifts. A real one hardly ever rests this
 // long without moving a little. Keys like Backspace are held on purpose more often.
 constexpr int stillMs = 2000, stillLongMs = 5000;
+// A finger that rests on a letter this long without moving down holds the letter.
+constexpr int holdMs = 200;
+// How long a key stays down at least. Games look for keys once per frame, and a
+// letter is often typed only as the finger lifts.
+constexpr int lingerMs = 40;
+// How far a swipe goes for the symbol, as a share of the key's height.
+constexpr qreal swipeShare = 0.33;
+// A quick swipe can get this far between two readings of the panel. The key below is further away.
+constexpr qreal swipeJump = 11;
 // In units, like all sizes here.
-constexpr qreal margin = 1.8, keyGap = 1, sideWidth = 13, keyRadius = 2.1, suggestionText = 4.4;
+constexpr qreal margin = 1.8, keyGap = 1, sideWidth = 13, keyRadius = 2.1;
 // Keys with a name instead of a character are a little darker.
 constexpr float keyStrength = 1.05f, namedKeyStrength = .85f;
 // How far one of 120 parts of a wheel click goes, so that the page follows the fingers.
@@ -73,14 +83,22 @@ PadArea::PadArea(QQuickItem *parent) : QQuickItem(parent), m_keyboard(this), m_t
     m_typingEnds.setSingleShot(true);
     m_typingEnds.setInterval(typingMs);
     connect(&m_typingEnds, &QTimer::timeout, this, [this]() { setTyping(false); });
+    m_lingerEnds.setSingleShot(true);
+    m_lingerEnds.setInterval(lingerMs);
+    connect(&m_lingerEnds, &QTimer::timeout, this, &PadArea::endLinger);
 }
 
 PadArea::~PadArea() {
     releaseAll();
+    // What was typed is learned once it's over.
+    forgetText();
 }
 
 void PadArea::componentComplete() {
-    m_corrections = std::make_unique<Corrections>(&m_keyboard, m_words);
+    m_memory = std::make_unique<TypingMemory>(
+        m_words, QFileInfo(m_words).path() + "/word-model-en.bin",
+        QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/pond-interface/learned-words.json");
+    m_corrections = std::make_unique<Corrections>(&m_keyboard, m_memory.get());
     m_corrections->setTextCheck([this](const QByteArray &text) {
         using Result = Corrections::CheckResult;
         return !m_field.isKnown() ? Result::Unknown : m_field.before().endsWith(text) ? Result::Same : Result::Different;
@@ -168,6 +186,15 @@ bool PadArea::isActive(int index, int) const {
     return m_keyboard.isActive(key);
 }
 
+qreal PadArea::swipeOn(int index, int) const {
+    qreal swipe = 0;
+    if (index >= 0 && index < m_slots.size())
+        for (const auto &finger : m_fingers)
+            if (finger.second.key == m_slots.at(index).key)
+                swipe = qMax(swipe, finger.second.swipe);
+    return swipe;
+}
+
 void PadArea::setTyping(bool typing) {
     m_typingEnds.stop();
     if (m_typing == typing)
@@ -210,10 +237,17 @@ void PadArea::arrange() {
     m_trackpadBounds = strip.adjusted(left, 0, -rightWidth, 0);
 
     m_lettersBounds = area.adjusted(0, strip.height() + 2 * gap, 0, 0);
+    m_barBounds = QRectF();
     if (!m_lettersHidden) {
+        // Suggestions are above the letters, which stay where they are when the symbols are shown.
         const auto &rows = PadLayout::rows(m_symbols);
-        qreal top = m_lettersBounds.top();
-        const qreal rowHeight = (m_lettersBounds.height() - gap * (rows.size() - 1)) / rows.size();
+        const qreal rowHeight = (m_lettersBounds.height() - gap * rows.size()) / (rows.size() + PadLayout::k_BarHeight);
+        const QRectF first(area.left(), m_lettersBounds.top(), area.width(), PadLayout::k_BarHeight * rowHeight);
+        if (const auto *row = PadLayout::firstRow(m_symbols, true))
+            arrangeRow(*row, first, gap);
+        else
+            m_barBounds = first;
+        qreal top = first.bottom() + gap;
         for (const auto &row : rows) {
             arrangeRow(row, QRectF(area.left(), top, area.width(), rowHeight), gap);
             top += rowHeight + gap;
@@ -226,6 +260,8 @@ void PadArea::arrange() {
         map["label"] = slot.key->label;
         map["shifted"] = slot.key->shiftedLabel;
         map["named"] = slot.key->isNamed();
+        map["symbol"] = slot.key->swiped ? slot.key->swiped->label : QString();
+        map["shiftedSymbol"] = slot.key->swiped ? slot.key->swiped->shiftedLabel : QString();
         m_keyMaps.append(map);
         shapes.append({QRectF(slot.bounds.topLeft() * m_scale, slot.bounds.size() * m_scale),
                        slot.key->isNamed() ? namedKeyStrength : keyStrength});
@@ -266,49 +302,27 @@ qreal PadArea::arrangeColumns(const QList<QList<const PadKey *>> &columns, QRect
     return left - area.left();
 }
 
-// Suggestions lie over the lower edge of the trackpad, so that nothing moves when they appear.
+// Up to three suggestions share the bar, always at the same places.
 void PadArea::arrangeSuggestions() {
     m_suggestions.clear();
-    const QStringList labels = m_corrections->labels();
-    if (!labels.isEmpty() && !m_trackpadBounds.isEmpty()) {
-        const qreal u = unit(), gap = 1.5 * u;
-        const qreal height = qMin(11 * u, m_trackpadBounds.height() * 0.55);
-        const qreal bottom = m_trackpadBounds.bottom() - gap;
-        qreal left = m_trackpadBounds.left() + gap;
-        // At least as wide as a third, so that a single one is easy to hit.
-        const qreal narrowest = (m_trackpadBounds.width() - 4 * gap) / 3;
-        QFont font = m_suggestionFont;
-        font.setPixelSize(qMax(1, qRound(suggestionText * u)));
-        const QFontMetricsF metrics(font);
-        for (const QString &label : labels) {
-            const qreal width = qMax(narrowest, metrics.horizontalAdvance(label) + 6 * u);
-            if (left + width > m_trackpadBounds.right() - gap / 2 && !m_suggestions.isEmpty())
-                break;
-            const qreal right = qMin(left + width, m_trackpadBounds.right() - gap);
-            QVariantMap map = toMap(QRectF(left, bottom - height, right - left, height));
+    if (!m_barBounds.isEmpty() && !m_corrections->wasRefused()) {
+        const qreal width = m_barBounds.width() / Corrections::k_MaxOffers;
+        qreal left = m_barBounds.left();
+        for (const QString &label : m_corrections->labels()) {
+            QVariantMap map = toMap(QRectF(left, m_barBounds.top(), width, m_barBounds.height()));
             map["label"] = label;
             map["active"] = label == m_touchedSuggestion || label == m_corrections->waitingLabel();
             m_suggestions.append(map);
-            left = right + gap;
+            left += width;
         }
     }
     emit suggestionsChanged();
 }
 
-// The suggestion at a point, which can be a little outside of it, or -1.
-int PadArea::suggestionAt(QPointF at) const {
-    int nearest = -1;
-    qreal best = std::numeric_limits<qreal>::max();
-    for (int i = 0; i < m_suggestions.size(); i++) {
-        const QVariantMap map = m_suggestions.at(i).toMap();
-        const QRectF bounds(map["x"].toReal(), map["y"].toReal(), map["width"].toReal(), map["height"].toReal());
-        const qreal away = distance(bounds, at);
-        if (away <= bounds.height() / 2 && at.y() <= m_trackpadBounds.bottom() && m_trackpadBounds.contains(at) && away < best) {
-            best = away;
-            nearest = i;
-        }
-    }
-    return nearest;
+// The suggestion that this place in the bar belongs to, or -1.
+int PadArea::suggestionAt(qreal x) const {
+    const int at = (x - m_barBounds.left()) / m_barBounds.width() * Corrections::k_MaxOffers;
+    return at < m_suggestions.size() ? at : -1;
 }
 
 // The nearest key, so that a touch in a gap still types.
@@ -382,9 +396,15 @@ void PadArea::fingerDown(int id, QPointF at, qint64 time) {
             return;
         fingerUp(id, at, time);
     }
+    // Fast typing with overlapping thumbs keeps its order.
+    typeWaiting();
+    if (!m_touchedSuggestion.isEmpty())
+        useSuggestion(m_suggestionStart);
     m_down.insert(id, time);
-    const int suggestion = m_touchedSuggestion.isEmpty() ? suggestionAt(at) : -1;
-    if (suggestion >= 0) {
+    if (m_barBounds.contains(at)) {
+        const int suggestion = suggestionAt(at.x());
+        if (suggestion < 0)
+            return;
         m_touchedSuggestion = m_suggestions.at(suggestion).toMap()["label"].toString();
         m_suggestionFinger = id;
         m_suggestionStart = at;
@@ -416,43 +436,114 @@ void PadArea::fingerDown(int id, QPointF at, qint64 time) {
             letGo(finger);
     }
 
-    Finger finger{key, nullptr, std::make_unique<QTimer>()};
+    Finger &finger = m_fingers[id] = Finger();
+    finger.key = key;
+    finger.landed = at;
+    finger.still = std::make_unique<QTimer>();
     finger.still->setSingleShot(true);
     finger.still->setInterval(key->character(false) ? stillMs : stillLongMs);
     // Queued, because it ends the timer too.
     connect(finger.still.get(), &QTimer::timeout, this, [this, id]() { letGo(id); }, Qt::QueuedConnection);
-    finger.still->start();
     for (auto &other : m_fingers)
         other.second.still->start();
     setTyping(true);
-    if (key->kind != PadKey::Kind::Action) {
-        // Type as the finger lands, so that fast typing with overlapping thumbs keeps its order.
-        m_keyboard.press(key);
-        m_corrections->keyPressed(key);
+    // A shortcut such as Ctrl+C has nothing to wait for.
+    if (key->swiped && !m_keyboard.isShortcut()) {
+        finger.waiting = true;
+        finger.hold = std::make_unique<QTimer>();
+        finger.hold->setSingleShot(true);
+        connect(finger.hold.get(), &QTimer::timeout, this, [this, id]() {
+            Finger &finger = m_fingers.at(id);
+            if (finger.swipe == 0)
+                type(finger, finger.key);
+        });
+        finger.hold->start(holdMs);
+    } else if (key->kind != PadKey::Kind::Action) {
+        type(finger, key);
     }
+    showPressed();
+}
+
+// Presses a key, which stays down as long as the finger does.
+void PadArea::type(Finger &finger, const PadKey *key) {
+    finger.waiting = false;
+    if (finger.hold)
+        finger.hold->stop();
+    endLinger();
+    m_corrections->beforeKey(key);
+    m_keyboard.press(key);
+    finger.typed = key;
+    m_corrections->keyPressed(key);
     if (key->kind == PadKey::Kind::Normal) {
         finger.held = std::make_unique<QTimer>();
         finger.held->setSingleShot(true);
         connect(finger.held.get(), &QTimer::timeout, this, [this, key]() { m_corrections->keyHeld(key); });
         finger.held->start(heldMs);
     }
-    m_fingers.insert_or_assign(id, std::move(finger));
+}
+
+void PadArea::typeWaiting(Finger &finger, qreal enough) {
+    const bool symbol = finger.swipe >= enough;
+    finger.swipe = symbol ? 1 : 0;
+    type(finger, symbol ? finger.key->swiped : finger.key);
+}
+
+void PadArea::typeWaiting() {
+    // There is at most one, because every finger that lands ends the wait of the one before.
+    for (auto &finger : m_fingers)
+        if (finger.second.waiting)
+            typeWaiting(finger.second, 0.5);
+}
+
+void PadArea::follow(Finger &finger, QPointF at) {
+    if (!finger.waiting)
+        return;
+    qreal swipe = 0;
+    const qreal down = at.y() - finger.landed.y();
+    for (const Slot &slot : std::as_const(m_slots)) {
+        // Thumbs roll a little while they tap.
+        if (slot.key == finger.key && down > std::abs(at.x() - finger.landed.x())) {
+            const qreal far = swipeShare * slot.bounds.height(), start = far / 4;
+            swipe = qBound(0.0, (down - start) / (far - start), 1.0);
+        }
+    }
+    if (swipe != finger.swipe) {
+        finger.swipe = swipe;
+        showPressed();
+    }
+}
+
+void PadArea::endLinger() {
+    m_lingerEnds.stop();
+    if (!m_lingering)
+        return;
+    m_keyboard.release(std::exchange(m_lingering, nullptr));
     showPressed();
 }
 
 void PadArea::fingerMoved(int id, QPointF at, qint64 time) {
     m_trackpad.fingerMoved(id, toTrackpad(at), time);
+    const auto finger = m_fingers.find(id);
+    const bool canSwipe = finger != m_fingers.end() && finger->second.waiting;
     const auto resting = m_resting.find(id);
-    if (resting == m_resting.end() || resting->at == at)
+    if (resting == m_resting.end() || resting->at == at) {
+        if (canSwipe)
+            follow(finger->second, at);
         return;
-    if (QLineF(resting->at, at).length() > jump * unit()) {
+    }
+    const QPointF way = at - resting->at;
+    const bool swipes = canSwipe && way.y() > std::abs(way.x())
+        && (finger->second.swipe > 0 || way.y() < swipeJump * unit());
+    if (!swipes && QLineF(resting->at, at).length() > jump * unit()) {
         const QPointF before = resting->at;
         fingerUp(id, before, time);
         fingerDown(id, at, time);
         return;
     }
-    if (auto finger = m_fingers.find(id); finger != m_fingers.end())
+    if (finger != m_fingers.end()) {
         finger->second.still->start();
+        follow(finger->second, at);
+    }
     if (QLineF(resting->landed, at).length() > roll * unit())
         m_resting.erase(resting);
     else
@@ -464,12 +555,22 @@ void PadArea::letGo(int id) {
     auto finger = m_fingers.find(id);
     if (finger == m_fingers.end())
         return;
-    const PadKey *key = finger->second.key;
+    if (finger->second.waiting)
+        typeWaiting(finger->second, 1);
+    else if (finger->second.key->kind == PadKey::Kind::Modifier)
+        typeWaiting(); // The letter landed while the modifier was down.
+    const PadKey *typed = finger->second.typed;
+    const bool isNew = finger->second.held && finger->second.held->remainingTime() > heldMs - lingerMs;
     m_fingers.erase(finger);
     if (m_fingers.empty())
         m_typingEnds.start();
-    if (key->kind != PadKey::Kind::Action)
-        m_keyboard.release(key);
+    if (isNew) {
+        endLinger();
+        m_lingering = typed;
+        m_lingerEnds.start();
+    } else if (typed) {
+        m_keyboard.release(typed);
+    }
     showPressed();
 }
 
@@ -477,14 +578,7 @@ void PadArea::fingerUp(int id, QPointF at, qint64 time) {
     m_down.remove(id);
     m_resting.remove(id);
     if (!m_touchedSuggestion.isEmpty() && id == m_suggestionFinger) {
-        const QString label = m_touchedSuggestion;
-        // Thumbs roll while they tap, so a swipe has to be longer than one suggestion is high.
-        const bool swiped = QLineF(m_suggestionStart, at).length() > qMin(11 * unit(), m_trackpadBounds.height() * 0.55);
-        releaseAll();
-        if (swiped)
-            m_corrections->dismiss(label);
-        else
-            m_corrections->choose(label);
+        useSuggestion(at);
         return;
     }
     if (m_trackpad.has(id)) {
@@ -496,9 +590,21 @@ void PadArea::fingerUp(int id, QPointF at, qint64 time) {
     if (finger == m_fingers.end())
         return;
     const PadKey *key = finger->second.key;
+    follow(finger->second, at);
     letGo(id);
     if (key->kind == PadKey::Kind::Action)
         emit action(key->label);
+}
+
+// Takes where its finger is now.
+void PadArea::useSuggestion(QPointF at) {
+    const QString label = std::exchange(m_touchedSuggestion, QString());
+    // Thumbs roll while they tap, so a swipe has to be longer than the bar is high.
+    if (QLineF(m_suggestionStart, at).length() > m_barBounds.height())
+        m_corrections->dismiss(label);
+    else
+        m_corrections->choose(label);
+    arrangeSuggestions();
 }
 
 // Lets go of every key and mouse button, so that nothing stays down.
@@ -506,6 +612,7 @@ void PadArea::releaseAll() {
     m_down.clear();
     m_resting.clear();
     m_fingers.clear();
+    endLinger();
     if (m_typing)
         m_typingEnds.start();
     m_keyboard.releaseAll();

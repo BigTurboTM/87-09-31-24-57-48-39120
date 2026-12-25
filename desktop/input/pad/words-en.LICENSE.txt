@@ -5,3 +5,11 @@ Attribution 3.0) with the SCOWL word lists (Copyright 2000-2018 by Kevin Atkinso
 
 The frequencies, contractions without their apostrophe and words over 20 letters were left out,
 contractions were moved up, and a few words were added.
+
+word-model-en.bin says which words follow each other, and how often. It was counted in these
+texts:
+- GoEmotions, comments from Reddit (Creative Commons Attribution 4.0, Google LLC)
+- Taskmaster-1, spoken and written dialogs (Creative Commons Attribution 4.0, Google LLC)
+- Topical-Chat, written dialogs (Community Data License Agreement - Sharing - Version 1.0, Amazon.com, Inc.)
+Only counts of words, pairs and rows of three were kept, and only for words of words-en.txt
+that aren't rude.
