@@ -181,7 +181,7 @@ def game_keyboard():
         return
     wait("the system sees a keyboard and a mouse", lambda: {"device keyboard KEYBOARD", "device trackpad MOUSE"}
          <= set(seen.read_text().splitlines()), 10)
-    # Like in gamescope. An X11 window can't ask niri for it before it is shown.
+    # gamescope always shows it like that.
     keyboard = next(w["id"] for w in windows() if w["app_id"] == "thor-game-keyboard")
     subprocess.run(["niri", "msg", "action", "fullscreen-window", "--id", str(keyboard)], check=False)
     wait("it fills the screen", lambda: next(w for w in windows() if w["id"] == keyboard)["layout"]["window_size"] == [853, 480], 5)
@@ -195,12 +195,6 @@ def game_keyboard():
             touch("top", *args, **more)
         if not wait(what, lambda: expected(seen.read_text()[at:].splitlines()), 5):
             print(f"      it sent {seen.read_text()[at:].splitlines()}", flush=True)
-            show()
-
-    def show():
-        print([w for w in windows() if "game" in str(w["app_id"])], flush=True)
-        subprocess.run("grim -s 0.6 -t jpeg -q 40 -o " + TOP + " - | base64 -w0 | sed 's/^/PICTURE /'; echo", shell=True, check=False)
-    show()
 
     def key(code):
         return [f"keyboard {code} 1", f"keyboard {code} 0"]
