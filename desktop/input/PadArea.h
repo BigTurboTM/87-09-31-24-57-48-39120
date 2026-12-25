@@ -19,12 +19,14 @@
 class PadArea : public QQuickItem, private PadOutput {
     Q_OBJECT
     QML_ELEMENT
-    Q_PROPERTY(InputSink *output MEMBER m_output REQUIRED)
+    Q_PROPERTY(InputSink *output READ output WRITE setOutput NOTIFY outputChanged REQUIRED)
     // Physical pixels in one of ours, here and on the top screen.
     Q_PROPERTY(qreal pixelScale READ pixelScale WRITE setPixelScale NOTIFY arranged)
     Q_PROPERTY(qreal topScale MEMBER m_topScale)
     // Where to find the words that suggestions come from.
     Q_PROPERTY(QString words MEMBER m_words)
+    // False suggests nothing for words with a mistake.
+    Q_PROPERTY(bool corrects MEMBER m_corrects WRITE setCorrects)
     // False leaves the text field to another on-screen keyboard.
     Q_PROPERTY(bool readsText MEMBER m_readsText WRITE setReadsText)
     // Something else is shown in place of the letters.
@@ -55,6 +57,10 @@ public:
     explicit PadArea(QQuickItem *parent = nullptr);
     ~PadArea() override;
 
+    InputSink *output() const { return m_output; }
+    // Lets go of all keys first.
+    void setOutput(InputSink *output);
+    void setCorrects(bool corrects);
     qreal pixelScale() const { return m_scale; }
     void setPixelScale(qreal scale);
     void setReadsText(bool reads);
@@ -77,6 +83,7 @@ public:
     Q_INVOKABLE void forgetText();
 
 signals:
+    void outputChanged();
     void arranged();
     void pressedChanged();
     void typingChanged();
@@ -138,7 +145,7 @@ private:
     qreal m_scale = 1, m_topScale = 1;
     QString m_words;
     QFont m_suggestionFont;
-    bool m_readsText = false, m_lettersHidden = false, m_hasActions = true, m_symbols = false, m_typing = false;
+    bool m_corrects = true, m_readsText = false, m_lettersHidden = false, m_hasActions = true, m_symbols = false, m_typing = false;
     QTimer m_typingEnds;
 
     QList<Slot> m_slots;

@@ -102,6 +102,11 @@ def windows():
     return niri("windows")
 
 
+def shell(*args):
+    subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", *args], check=False,
+                   env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
+
+
 def prepare():
     """What a real Thor has and the virtual one doesn't."""
     env = os.environ | {"ARMADA_DEVICE_ENV": "/test/device-env", "THOR_NIRI_SESSION": "/usr/bin/true",
@@ -223,6 +228,13 @@ def main():
 
     wait("games get an Xbox controller", lambda: controller("045e"), 10)
 
+    subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path",
+                    "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify",
+                    "Steam", "0", "", "Download finished", "Ready to play", "[]", "{'urgency': <byte 0>}", "0"], check=False)
+    wait("a notification comes down on the top screen", lambda: "pond-island" in layers(TOP), 5)
+    picture("1-notification")
+    wait("and leaves by itself", lambda: "pond-island" not in layers(TOP), 10)
+
     helper = subprocess.run(["python3", "/usr/share/pond-interface/shell/settings/system/control.py", "load"],
                             capture_output=True, text=True, check=False).stdout
     wait("the system settings can be read", lambda: "timezones" in json.loads(helper), 1)
@@ -243,13 +255,23 @@ def main():
     subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
     time.sleep(1)
 
-    # Dolphin, first in the first row.
+    # Dolphin, the first one.
     touch("bottom", *apps)
     picture("2-apps")
-    touch("bottom", 0.13, 0.35)
+    touch("bottom", 0.13, 0.417)
     wait("tapping an app opens it", lambda: len(windows()) == 1, 40)
     wait("it opens on the top screen", lambda: niri("focused-output")["name"] == TOP and windows()[0]["is_focused"])
     picture("2-opened")
+
+    touch("bottom", *apps)
+    touch("bottom", 0.5, 0.312)
+    for letter in "kit":
+        touch("bottom", *KEYS[letter], pause=0.2)
+    picture("2-search")
+    touch("bottom", 0.913, 0.912)
+    wait("typing an app's name finds it", lambda: "kitty" in [w["app_id"] for w in windows()], 40)
+    subprocess.run(["pkill", "-x", "kitty"], check=False)
+    wait("and it closes", lambda: len(windows()) == 1)
 
     # The last one also writes down what the mouse does.
     log = HOME / "typed"
@@ -354,6 +376,10 @@ def main():
     wait("and keeps it", second, 1)
     picture("4-app-for-both")
     wait("behind it, the keyboard waits", lambda: layers(BOTTOM).get("pond-deck") == "Top", 1)
+    ayn()
+    wait("the AYN button shows the action center over it", lambda: layers(BOTTOM).get("pond-deck") == "Overlay", 3)
+    ayn()
+    wait("and puts it away", lambda: layers(BOTTOM).get("pond-deck") == "Top" and second(), 3)
     swipe_up()
     wait("a swipe up brings the keyboard over it", lambda: layers(BOTTOM).get("pond-deck") == "Overlay", 3)
     tap(*apps)()
@@ -424,12 +450,13 @@ def main():
     reported("and so does the trackpad", lambda got: got.count(left) == 2, swipe(0.3, 0.1, 0.4, 0.12), tap(0.5, 0.1))
 
     # The AYN button, and turning each screen off.
-    # The Apps key closes what the button opened. If it had opened nothing, that key
-    # would, and the letter would start an app instead.
-    reported("the AYN button opens the action center", lambda got: got == "e", ayn, tap(*apps), tap(*e))
-    reported("and closes it", lambda got: got == "e", ayn, ayn, tap(*e))
+    reported("the AYN button opens the action center in place of the letters", lambda got: got == "", ayn, tap(*e))
+    reported("and closes it", lambda got: got == "e", ayn, tap(*e))
+    top_tile, bottom_tile = (0.17, 0.89), (0.5, 0.89)
     wait("both screens are lit", lambda: lit(TOP) and lit(BOTTOM), 1)
-    wait("the bottom screen can be turned off", lambda: screen("bottom", "off"), 1)
+    ayn()
+    touch("bottom", *bottom_tile)
+    wait("the bottom screen can be turned off there", lambda: screen("bottom") == "off", 5)
     wait("its panel is dark, the other one isn't", lambda: not lit(BOTTOM) and lit(TOP), 3)
     wait("the keyboard is gone with it", lambda: "pond-deck" not in layers(BOTTOM), 5)
     wait("the last screen stays on", lambda: not screen("top", "off") and lit(TOP), 1)
@@ -442,25 +469,32 @@ def main():
     wait("touching the one that is off wakes nothing", lambda: not lit(TOP) and not lit(BOTTOM), 1)
     touch("top", 0.6, 0.5)
     wait("only the other one comes back", lambda: lit(TOP) and not lit(BOTTOM), 3)
+    # The header of the open apps, in the sidebar.
+    touch("top", 0.1, 0.195)
+    wait("apps open over the top screen without the bottom one", lambda: "pond-palette" in layers(TOP), 5)
     picture("4-bottom-off")
+    shell("deck", "close")
+    wait("and close", lambda: "pond-palette" not in layers(TOP), 5)
     ayn()
     wait("the AYN button turns it back on", lambda: lit(BOTTOM) and screen("bottom") == "on", 5)
     wait("with the keyboard's place", lambda: layers(BOTTOM).get("pond-deck") == "Top" and "pond-deck" not in layers(TOP), 5)
     picture("4-ayn")
     subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
-    reported("and shows the action center, not the letters", lambda got: got == "e", tap(*apps), tap(*e))
-    wait("the top screen can be turned off", lambda: screen("top", "off") and not lit(TOP) and lit(BOTTOM), 1)
+    reported("and shows the action center, not the letters", lambda got: got == "", tap(*e))
+    touch("bottom", *top_tile)
+    wait("the top screen can be turned off there", lambda: not lit(TOP) and lit(BOTTOM), 5)
     wait("its windows stay there", lambda: not on_bottom(), 1)
     reported("and can't be touched", lambda got: got == "", lambda: touch("top", 0.6, 0.5))
-    wait("it can be turned on again", lambda: screen("top", "on") and lit(TOP), 3)
+    picture("4-top-off")
+    touch("bottom", *top_tile)
+    wait("it can be turned on again", lambda: lit(TOP), 5)
     screen("top", "off")
     subprocess.run(["pkill", "-STOP", "-x", "qs|quickshell"], check=False)
     ayn()
     wait("without the shell, the AYN button turns the top screen on", lambda: lit(TOP), 10)
     subprocess.run(["pkill", "-CONT", "-x", "qs|quickshell"], check=False)
     time.sleep(2)
-    subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "deck", "close"], check=False,
-                   env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
+    shell("deck", "close")
     reported("and everything works again", lambda got: got == "e", tap(*e))
 
     touch("top", 0.4, 0.995, 0.95, 0.985, 0.25)
@@ -477,15 +511,12 @@ def main():
     touch("bottom", *close)
     wait("the Close key closes the app on the top screen", lambda: dolphin not in [w["id"] for w in windows()] and len(windows()) == 4, 10)
 
-    subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "settings", "open", ""], check=False,
-                   env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
+    shell("settings", "open", "")
     picture("7-settings")
-    subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "settings", "open", "system"], check=False,
-                   env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
+    shell("settings", "open", "system")
     picture("8-system")
     wait("the shell is still running", lambda: "pond-sidebar" in layers(TOP), 1)
-    subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "settings", "close"], check=False,
-                   env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
+    shell("settings", "close")
     wait("the settings close", lambda: f"pond-settings-{TOP}" not in layers(TOP), 10)
 
     open_files()

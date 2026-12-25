@@ -1,3 +1,4 @@
+#include "KeyReader.h"
 #include "PadArea.h"
 
 #include <QQuickWindow>
@@ -56,6 +57,29 @@ private slots:
         touch().release(0, key("t")).stationary(1);
         touch().release(1, key("h"));
         QCOMPARE(typed(), "th");
+    }
+
+    // A finger can still be down when the keys go somewhere else.
+    void anotherOutput() {
+        KeyReader reader;
+        QString text;
+        connect(&reader, &KeyReader::typed, this, [&text](const QString &typed) { text += typed; });
+        touch().press(0, key("t"));
+        m_area->setProperty("output", QVariant::fromValue<InputSink *>(&reader));
+        touch().stationary(0).press(1, key("h"));
+        touch().release(0, key("t")).release(1, key("h"));
+        m_area->setProperty("output", QVariant::fromValue<InputSink *>(&m_output));
+        touch().press(0, key("e"));
+        touch().release(0, key("e"));
+        QCOMPARE(typed(), "te");
+        QCOMPARE(text, "h");
+    }
+
+    void keysOfTheReader() {
+        QString text;
+        for (int code : {KEY_1, KEY_0, KEY_Q, KEY_P, KEY_A, KEY_L, KEY_Z, KEY_M, KEY_DOT, KEY_SPACE, KEY_TAB, KEY_LEFTSHIFT, KEY_F1})
+            text += KeyReader::character(code);
+        QCOMPARE(text, "10qpalzm. ");
     }
 
     // Both thumbs in one report of the panel.

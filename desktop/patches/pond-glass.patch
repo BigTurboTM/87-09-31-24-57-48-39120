@@ -8,7 +8,7 @@ index 2850005..1cdbc0b 100644
  font_family JetBrains Mono
  watcher /usr/share/pond-interface/config/kitty/agent-status.py
 diff --git a/config/niri/cfg/rules.kdl b/config/niri/cfg/rules.kdl
-index 83be665..9b20b1a 100644
+index 83be665..de22bd7 100644
 --- a/config/niri/cfg/rules.kdl
 +++ b/config/niri/cfg/rules.kdl
 @@ -1,5 +1,5 @@
@@ -18,12 +18,36 @@ index 83be665..9b20b1a 100644
      clip-to-geometry true
  }
  
+@@ -8,7 +8,7 @@ window-rule {
+ 
+     background-effect {
+         blur true
+-        xray false
++        xray true // see shell/config.kdl
+     }
+ }
+ 
 diff --git a/config/niri/shell/config.kdl b/config/niri/shell/config.kdl
-index 50890bd..751a5a8 100644
+index 02da26a..dee0a71 100644
 --- a/config/niri/shell/config.kdl
 +++ b/config/niri/shell/config.kdl
-@@ -50,6 +50,6 @@ layer-rule {
-     match namespace="^pond-((sidebar|deck|volume|brightness|keyboard)$|calendar-|battery-|notification-|settings-)"
+@@ -49,9 +49,20 @@ layer-rule {
+ }
+ 
+ layer-rule {
+-    match namespace="^pond-((sidebar|deck|volume|brightness|keyboard)$|calendar-|battery-|notification-|settings-)"
++    match namespace="^pond-(sidebar|deck|volume|brightness|keyboard)$"
++    background-effect {
++        // The blurred wallpaper is kept and used again. With false, everything
++        // below is blurred again whenever something there changes, which costs power.
++        xray true
++        saturation 1.9
++    }
++}
++
++// These are over windows, and not for long.
++layer-rule {
++    match namespace="^pond-(palette$|calendar-|battery-|notification-|settings-)"
      background-effect {
          xray false
 -        saturation 1.0
@@ -735,7 +759,7 @@ index 826587a..9269079 100644
      }
  
 diff --git a/shell/minimap/Map.qml b/shell/minimap/Map.qml
-index 9f74b75..e7d4f85 100644
+index 1739db1..13d60c1 100644
 --- a/shell/minimap/Map.qml
 +++ b/shell/minimap/Map.qml
 @@ -21,6 +21,13 @@ Shell.Card {
@@ -1026,9 +1050,18 @@ index 7386987..5bf5b24 100644
    antialiasing: true
  
 diff --git a/shell/notifications/SidebarCard.qml b/shell/notifications/SidebarCard.qml
-index 3eadba8..538e81f 100644
+index 3eadba8..f03ab9f 100644
 --- a/shell/notifications/SidebarCard.qml
 +++ b/shell/notifications/SidebarCard.qml
+@@ -10,7 +10,7 @@ Item {
+   onYChanged: blurRegion.changed()
+   readonly property bool empty: Notifications.State.notificationCount === 0
+   signal panelRequested
+-  property real transientProgress: Notifications.State.transientVisible ? 1 : 0
++  property real transientProgress: Notifications.State.transientVisible && !Shell.Theme.glass ? 1 : 0
+   readonly property real inlineAmount: transientProgress * (1 - Shell.Theme.collapseHeight(collapseProgress))
+   readonly property real previewOpacity: inlineAmount >= 0.54 ? 1 : 0
+   readonly property var notification: Notifications.State.currentTransient
 @@ -20,7 +20,7 @@ Item {
    Shell.Card {
      id: background
@@ -1073,12 +1106,16 @@ index 205dffb..6daabcf 100644
    readonly property int closeIconSize: 16
    readonly property color hover: Shell.Theme.colors.notificationHover
 diff --git a/shell/notifications/ToastWindow.qml b/shell/notifications/ToastWindow.qml
-index 997924a..82cbc6c 100644
+index 997924a..798330f 100644
 --- a/shell/notifications/ToastWindow.qml
 +++ b/shell/notifications/ToastWindow.qml
-@@ -17,7 +17,7 @@ PanelWindow {
+@@ -15,9 +15,10 @@ PanelWindow {
+   readonly property string outputName: bar && bar.screen ? bar.screen.name : ""
+   readonly property bool outputMatches: Notifications.State.transientOutputName === ""
        || Notifications.State.transientOutputName === outputName
-   readonly property bool requested: outputMatches
+-  readonly property bool requested: outputMatches
++  // Glass has its own: Deck.Island.
++  readonly property bool requested: outputMatches && !Shell.Theme.glass
        && Notifications.State.transientVisible
 -      && bar.collapseProgress > 0.42
 +      && bar.hideProgress > 0.42
@@ -1399,7 +1436,7 @@ index 67f86b0..b567ada 100644
    Accessible.role: Accessible.Link
    Accessible.name: service === "mail" ? "Email" : service === "x" ? "X" : "Discord"
 diff --git a/shell/shell.qml b/shell/shell.qml
-index 6caa12f..454067e 100644
+index 6caa12f..a0f4c59 100644
 --- a/shell/shell.qml
 +++ b/shell/shell.qml
 @@ -68,7 +68,7 @@ ShellRoot {
@@ -1411,6 +1448,31 @@ index 6caa12f..454067e 100644
          imageSource: Appearance.State.wallpaperUrl
        }
        Settings.Window { menuScreen: modelData }
+@@ -82,6 +82,24 @@ ShellRoot {
+       screen: modelData
+     }
+   }
++  Variants {
++    model: Quickshell.screens.filter(screen => screen.name === Deck.State.targetName)
++    delegate: Deck.Palette {
++      required property var modelData
++      screen: modelData
++    }
++  }
++  Variants {
++    model: Theme.glass ? Quickshell.screens.filter(screen => screen.name === Deck.State.noticeName) : []
++    delegate: Deck.Island {
++      required property var modelData
++      screen: modelData
++    }
++  }
++  Connections {
++    target: Deck.State
++    function onSidebarToggled() { root.expanded = !root.expanded; }
++  }
+ 
+   Variants {
+     model: Quickshell.screens.filter(screen => Displays.hasSidebar(screen.name))
 diff --git a/shell/themes/Unthemed.qml b/shell/themes/Unthemed.qml
 index 180a73e..26e26ec 100644
 --- a/shell/themes/Unthemed.qml
@@ -1501,3 +1563,35 @@ index 6443a56..dd60690 100644
  
        function trigger() {
          if (root.canConnect)
+diff --git a/wallpaper/desktop/Content.qml b/wallpaper/desktop/Content.qml
+index 8d5d0bf..8b68177 100644
+--- a/wallpaper/desktop/Content.qml
++++ b/wallpaper/desktop/Content.qml
+@@ -8,6 +8,7 @@ Rectangle {
+   property url imageSource: ""
+   property alias now: sky.now
+   property alias live: sky.live
++  readonly property bool ready: !custom || photo.status === Image.Ready
+   color: "#0b101c"
+   layer.enabled: root.dimmed && !root.custom
+   layer.format: ShaderEffectSource.RGBA16F
+diff --git a/wallpaper/desktop/Window.qml b/wallpaper/desktop/Window.qml
+index ebcbae4..31a6fb7 100644
+--- a/wallpaper/desktop/Window.qml
++++ b/wallpaper/desktop/Window.qml
+@@ -15,6 +15,15 @@ PanelWindow {
+   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+   mask: Region {}
+ 
++  // Quickshell draws every window again whenever anything in the shell starts to
++  // move, and the glass on top of this one is then blurred again. So once the
++  // picture is on the screen, it stays as it is until it changes.
++  property bool settled: false
++  readonly property var look: [custom, dimmed, imageSource, width, height, devicePixelRatio, background.ready, background.now]
++  onLookChanged: { settled = false; settle.restart(); }
++  updatesEnabled: !settled
++  Timer { id: settle; interval: 1000; running: true; onTriggered: settled = background.ready }
++
+   Content {
+     id: background
+     anchors.fill: parent

@@ -65,6 +65,11 @@ seed_user_config() {
         "$config/cfg/keybinds.kdl"
     # The corners of our theme are rounder. Any other number stays.
     sed -i -E 's/^( *geometry-corner-radius )12$/\116/' "$config/cfg/rules.kdl"
+    # And its glass blurs only the wallpaper, which saves power. A file that the user
+    # changed stays: this is the one that we shipped before, with those corners.
+    if [[ "$(sha256sum <"$config/cfg/rules.kdl")" == 35862ea77d6358043973bdd2b9f569f60870cf260ae1cb42bfd9b4ee6b840bef* ]]; then
+        install -m 0644 "$pond/config/niri/cfg/rules.kdl" "$config/cfg/"
+    fi
     if [[ ! -e "$kitty/kitty.conf" ]]; then
         mkdir -p "$kitty"
         install -m 0644 "$pond/config/kitty/kitty.conf" "$kitty/"

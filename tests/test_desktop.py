@@ -402,6 +402,16 @@ class ShareTest(unittest.TestCase):
         self.assertPlan(self.decide((1, "client", "top", True), (2, "client", "bottom", True), (3, "files", "bottom")),
                         guest=2, leave=3)
 
+    def test_search(self):
+        def search(text):
+            names = ["Dolphin", "Firefox", "kitty", "Pond Settings", "Steam", "Test Fire"]
+            return self.ask(f"search({json.dumps(names)}, {json.dumps(text)}, name => name)", [])
+        self.assertEqual(len(search(" ")), 6)
+        self.assertEqual(search("s"), ["Pond Settings", "Steam", "Test Fire"])
+        self.assertEqual(search("FI"), ["Firefox", "Test Fire"])
+        self.assertEqual(search("tt"), ["kitty", "Pond Settings"])
+        self.assertEqual(search("x y"), [])
+
     def test_choice(self):
         def choice(windows, guest, top, **state):
             return self.ask(f"choice(windows, {guest}, {top}, state.uses)", windows, **state)

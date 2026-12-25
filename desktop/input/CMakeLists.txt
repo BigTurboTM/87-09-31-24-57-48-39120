@@ -24,7 +24,7 @@ qt_add_qml_module(thor_input
     URI Thor.Input
     VERSION 1.0
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Thor/Input"
-    SOURCES InputSink.h VirtualInput.h VirtualInput.cpp KernelInput.h KernelInput.cpp Globals.h Globals.cpp TextField.h TextField.cpp PadArea.h PadArea.cpp
+    SOURCES InputSink.h KeyReader.h VirtualInput.h VirtualInput.cpp KernelInput.h KernelInput.cpp Globals.h Globals.cpp TextField.h TextField.cpp PadArea.h PadArea.cpp
         ScreenLight.h ScreenLight.cpp ImageTexture.h ImageTexture.cpp ${pad}
     QML_FILES PadView.qml GameKeyboard.qml
 )
@@ -44,7 +44,7 @@ if(Qt6Test_FOUND AND Qt6GuiPrivate_FOUND)
     target_link_libraries(pad_test PRIVATE Qt6::Gui Qt6::Test)
 
     qt_add_executable(area_test area_test.cpp PadArea.h PadArea.cpp TextField.h TextField.cpp Globals.h Globals.cpp
-        InputSink.h ${pad} ${protocols})
+        InputSink.h KeyReader.h ${pad} ${protocols})
     target_compile_definitions(area_test PRIVATE WORDS="${CMAKE_CURRENT_SOURCE_DIR}/pad/words-en.txt")
     target_include_directories(area_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_libraries(area_test PRIVATE Qt6::GuiPrivate Qt6::Quick Qt6::Test PkgConfig::XKBCOMMON PkgConfig::WAYLAND)

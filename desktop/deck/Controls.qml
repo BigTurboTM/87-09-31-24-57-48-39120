@@ -4,13 +4,13 @@ import "." as Deck
 import ".." as Shell
 import "../audio" as Audio
 
-Shell.Card {
+Deck.Plate {
   id: root
-  height: 60
+  height: 48
 
   Row {
     x: 14
-    y: 10
+    y: 4
     spacing: 18
     Repeater {
       model: [
