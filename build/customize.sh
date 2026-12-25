@@ -84,6 +84,18 @@ glib-compile-schemas /usr/share/glib-2.0/schemas
 # Offer it beside the two Plasma desktops, and make it the default.
 /usr/bin/python3 -I "$repo/desktop/add-choice.py"
 
+# Plasma opens kitty too, and a new one gets its icon in place of Konsole's.
+kde=/usr/share/kde-settings/kde-profile/default/xdg/kdeglobals
+kwriteconfig6 --file "$kde" --group General --key TerminalApplication kitty
+kwriteconfig6 --file "$kde" --group General --key TerminalService kitty.desktop
+chmod 0644 "$kde"
+grep -qx 'TerminalService=kitty.desktop' "$kde" || die "Plasma would not open kitty"
+for file in /usr/share/kde-settings/kde-profile/default/xdg/kicker-extra-favoritesrc \
+    /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/armada-pins.js; do
+    grep -qF org.kde.konsole.desktop "$file" || die "$file has no Konsole any more"
+    sed -i 's/org\.kde\.konsole\.desktop/kitty.desktop/' "$file"
+done
+
 # --- Keyboard in Game Mode ---
 # Armada Control's switch for the bottom screen now shows ours. Only a label, so not worth stopping for.
 label="Run Plasma Mobile on the second display"

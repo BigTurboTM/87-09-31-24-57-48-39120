@@ -109,6 +109,25 @@ build_wheekboard() {
     DESTDIR=$out meson install -C wheekboard --no-rebuild >/dev/null
 }
 
+# --- kitty, Pond's terminal ---
+add_kitty() {
+    local app=$out/usr/lib/kitty.app
+
+    curl -fsSL --retry 3 -o "$work/kitty.txz" \
+        "https://github.com/kovidgoyal/kitty/releases/download/v$KITTY_VERSION/kitty-$KITTY_VERSION-arm64.txz"
+    echo "$KITTY_SHA256  $work/kitty.txz" | sha256sum -c -
+    mkdir -p "$app" "$out"/usr/share/{applications,icons,terminfo/x}
+    tar -xJf "$work/kitty.txz" --no-same-owner -C "$app"
+    # Every update downloads this. The compiler is only for custom shaders.
+    rm -r "$app"/bin/slangc "$app"/lib/libslang* "$app"/share/{doc,man}
+    ln -s ../lib/kitty.app/bin/kitty ../lib/kitty.app/bin/kitten "$out/usr/bin/"
+    # Not kitty-open.desktop, which offers to open folders, pictures and text.
+    cp "$app/share/applications/kitty.desktop" "$out/usr/share/applications/"
+    cp -r "$app/share/icons/hicolor" "$out/usr/share/icons/"
+    # For programs started with sudo, which don't get kitty's own.
+    cp "$app/share/terminfo/x/xterm-kitty" "$out/usr/share/terminfo/x/"
+}
+
 # --- Pond's two plugins and its pictures ---
 # The rest of Pond isn't compiled: install-pond.sh adds it.
 build_pond() {
@@ -170,9 +189,12 @@ fetch_fonts() {
     fetch_font 'adventpro/AdventPro%5Bwdth,wght%5D.ttf' "$ADVENT_PRO_SHA256" AdventPro.ttf
     fetch_font ibmplexmono/IBMPlexMono-Regular.ttf "$PLEX_MONO_SHA256" IBMPlexMono-Regular.ttf
     fetch_font ibmplexmono/IBMPlexMono-Medium.ttf "$PLEX_MONO_MEDIUM_SHA256" IBMPlexMono-Medium.ttf
+    # The terminal.
+    fetch_font 'jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf' "$JETBRAINS_MONO_SHA256" JetBrainsMono.ttf
 }
 
 fetch_fonts
+add_kitty
 build_wheekboard
 build_pond
 build_input

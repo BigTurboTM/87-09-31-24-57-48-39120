@@ -8,6 +8,9 @@ kdesystemsettings.desktop
 org.kde.mobile.plasmasettings.desktop
 org.kde.qmlkonsole.desktop
 
+# Replaced by kitty
+org.kde.konsole.desktop
+
 # Small utilities
 btop.desktop
 htop.desktop
