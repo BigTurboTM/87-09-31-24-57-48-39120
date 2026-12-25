@@ -1,0 +1,177 @@
+#!/usr/bin/python3
+"""Choose the picture a new terminal shows."""
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+ART = Path(os.environ.get("THOR_ART", "/usr/share/thor/terminal-art"))
+HOME = Path.home()
+CHOICE = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "thor/terminal-art"
+WALLPAPER = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "pond-interface/wallpaper.json"
+# desktop/fastfetch.jsonc shows this file.
+PICTURE = HOME / ".cache/thor/terminal-art.png"
+USAGE = """usage: thor-art [mono|color]
+
+  mono    one color, taken from the wallpaper (default)
+  color   the picture's own colors
+
+Without a choice, shows the current one.
+"""
+# The second color of Pond's daylight sky, from the hour on.
+SKY = ((0, "514c50"), (4, "a3797e"), (6, "bf948a"), (8, "bca4a0"), (11, "b3b1bc"),
+       (14, "bdaba3"), (17, "bf948a"), (19, "a3797e"), (20, "62586b"), (22, "514c50"))
+
+
+def to_lab(rgb):
+    """Oklab: Björn Ottosson, https://bottosson.github.io/posts/oklab/ (public domain)."""
+    r, g, b = (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in (c / 255 for c in rgb))
+    l = (.4122214708 * r + .5363325363 * g + .0514459929 * b) ** (1 / 3)
+    m = (.2119034982 * r + .6806995451 * g + .1073969566 * b) ** (1 / 3)
+    s = (.0883024619 * r + .2817188376 * g + .6299787005 * b) ** (1 / 3)
+    return (.2104542553 * l + .793617785 * m - .0040720468 * s,
+            1.9779984951 * l - 2.428592205 * m + .4505937099 * s,
+            .0259040371 * l + .7827717662 * m - .808675766 * s)
+
+
+def to_rgb(lab):
+    light, a, b = lab
+    l = (light + .3963377774 * a + .2158037573 * b) ** 3
+    m = (light - .1055613458 * a - .0638541728 * b) ** 3
+    s = (light - .0894841775 * a - 1.291485548 * b) ** 3
+    linear = (4.0767416621 * l - 3.3077115913 * m + .2309699292 * s,
+              -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s,
+              -.0041960863 * l - .7034186147 * m + 1.707614701 * s)
+    return tuple(round(255 * (12.92 * v if v <= .0031308 else 1.055 * v ** (1 / 2.4) - .055))
+                 for v in (min(1, max(0, c)) for c in linear))
+
+
+def second_color(pixels):
+    """The color that stands out most beside the main one, as Oklab."""
+    points = sorted(map(to_lab, pixels))
+    centers = [points[len(points) * (2 * i + 1) // 12] for i in range(6)]
+    for _ in range(8):
+        groups = [[] for _ in centers]
+        for p in points:
+            groups[min(range(6), key=lambda i: sum((x - y) ** 2 for x, y in zip(p, centers[i])))].append(p)
+        centers = [tuple(sum(c) / len(g) for c in zip(*g)) if g else center
+                   for g, center in zip(groups, centers)]
+    main = max(range(6), key=lambda i: len(groups[i]))
+
+    def weight(i):
+        apart = ((centers[i][1] - centers[main][1]) ** 2 + (centers[i][2] - centers[main][2]) ** 2) ** .5
+        return len(groups[i]) ** .5 * (apart + .01)
+    return centers[max((i for i in range(6) if i != main and groups[i]), key=weight, default=main)]
+
+
+def readable(lab):
+    """The same hue, light enough for a dark terminal. A grey stays grey."""
+    light, a, b = lab
+    colorful = (a * a + b * b) ** .5
+    wanted = min(.13, colorful * 1.4)
+    scale = wanted / colorful if colorful else 0
+    return to_rgb((max(.78, min(.86, light)), a * scale, b * scale))
+
+
+def wallpaper():
+    """The path of the wallpaper, or None for the daylight sky."""
+    try:
+        saved = json.loads(WALLPAPER.read_text())
+        if saved.get("mode") == "custom" and os.path.isfile(saved["path"]):
+            return saved["path"]
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        pass
+    return None
+
+
+def sky():
+    hour = time.localtime().tm_hour
+    return next(color for start, color in reversed(SKY) if hour >= start)
+
+
+def from_wallpaper(path):
+    """The terminal's color for a picture, or for the sky if it can't be read."""
+    from PyQt6.QtCore import QSize, Qt
+    from PyQt6.QtGui import QImage, QImageReader
+    reader = QImageReader(path)
+    size = reader.size()
+    if size.isValid():
+        reader.setScaledSize(size.scaled(QSize(192, 192), Qt.AspectRatioMode.KeepAspectRatio).expandedTo(QSize(1, 1)))
+    image = reader.read()
+    if image.isNull():
+        return from_sky(sky())
+    image = image.scaled(48, 48, transformMode=Qt.TransformationMode.SmoothTransformation)
+    image = image.convertToFormat(QImage.Format.Format_RGB888)
+    data, step = image.constBits().asstring(image.sizeInBytes()), image.bytesPerLine()
+    return readable(second_color([data[y * step + x * 3:y * step + x * 3 + 3]
+                                  for y in range(48) for x in range(48)]))
+
+
+def from_sky(color):
+    return readable(to_lab(bytes.fromhex(color)))
+
+
+def tint(png, color):
+    """Color the picture by changing only its palette: 16 greys, each with 16 opacities."""
+    from zlib import crc32
+    palette = bytearray()
+    for grey in range(16):
+        v = (grey / 15) ** .75
+        # The brightest parts turn white.
+        white = max(0, v - .6) / .4 * .6
+        palette += bytes(round((c + (255 - c) * white) * v) for c in color) * 16
+    start = png.index(b"PLTE")
+    chunk = b"PLTE" + palette
+    return png[:start] + chunk + crc32(chunk).to_bytes(4, "big") + png[start + len(chunk) + 4:]
+
+
+def update():
+    """Bring the picture up to date. Quick when nothing changed, since every new terminal runs it."""
+    path = None
+    if choice() == "color":
+        source = ART / "color.png"
+        key = "color"
+    else:
+        source = ART / "mono.png"
+        path = wallpaper()
+        key = f"{path} {os.stat(path).st_mtime_ns}" if path else sky()
+    key += f" {source.stat().st_size}"
+    seen = PICTURE.with_suffix(".key")
+    try:
+        if seen.read_text() == key and PICTURE.exists():
+            return
+    except OSError:
+        pass
+    png = source.read_bytes()
+    if source.name == "mono.png":
+        png = tint(png, from_wallpaper(path) if path else from_sky(sky()))
+    PICTURE.parent.mkdir(parents=True, exist_ok=True)
+    for file, data in ((PICTURE, png), (seen, key.encode())):
+        new = file.with_name(f"{file.name}.{os.getpid()}")
+        new.write_bytes(data)
+        new.replace(file)
+
+
+def choice():
+    try:
+        return "color" if CHOICE.read_text().strip() == "color" else "mono"
+    except OSError:
+        return "mono"
+
+
+def main(args):
+    if not args:
+        print(choice())
+    elif args == ["update"]:
+        update()
+    elif args in (["mono"], ["color"]):
+        CHOICE.parent.mkdir(parents=True, exist_ok=True)
+        CHOICE.write_text(args[0] + "\n")
+        print("New terminals show it.")
+    else:
+        sys.exit(USAGE)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -43,6 +43,11 @@ printf '[Colors:View]\nBackgroundNormal=255,255,255\n' >"$HOME/.config/kdeglobal
 # Not grep -q: fc-list fails when nobody reads the rest of its list.
 fc-list | grep '/pond/inter/' >/dev/null || die "the theme's font is missing"
 
+# A new terminal's picture takes its color from the wallpaper. Any picture will do as one.
+mkdir -p "$HOME/.config/pond-interface"
+echo '{"mode": "custom", "path": "/usr/share/thor/terminal-art/color.png"}' >"$HOME/.config/pond-interface/wallpaper.json"
+thor-art update || die "thor-art can't color the picture"
+
 # What a new terminal shows. A mistake in the settings would bring back fastfetch's own.
 XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg fastfetch --show-errors | tee /dev/stderr | grep -q 'OS Age' || die "fastfetch doesn't use our settings"
 

@@ -1,12 +1,13 @@
 // Pond's config/fastfetch/config.jsonc, made to fit the Thor's top screen: 75 by 23
 // characters. It can't read the image without ImageMagick, so kitty does that.
+// thor-art makes the picture.
 {
   "logo": {
     "type": "kitty-direct",
-    "source": "/usr/share/pond-interface/config/fastfetch/butterfly.png",
-    "padding": {"top": 1, "left": 1, "right": 2},
-    "width": 28,
-    "height": 15
+    "source": "~/.cache/thor/terminal-art.png",
+    "padding": {"top": 0, "left": 1, "right": 4},
+    "width": 26,
+    "height": 20
   },
   "display": {
     "separator": "  ",
