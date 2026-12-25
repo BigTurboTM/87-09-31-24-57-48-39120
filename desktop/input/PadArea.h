@@ -46,6 +46,10 @@ class PadArea : public QQuickItem, private PadOutput {
     Q_PROPERTY(qreal unit READ unit NOTIFY arranged)
     // See GlassShape.
     Q_PROPERTY(QImage shape READ shape NOTIFY arranged)
+    // See Reflection.
+    Q_PROPERTY(QImage bend READ bend NOTIFY arranged)
+    // The part of the top screen's width that is right above this one.
+    Q_PROPERTY(qreal topShare READ topShare CONSTANT)
     // Counts up when other keys are down.
     Q_PROPERTY(int revision READ revision NOTIFY pressedChanged)
     Q_PROPERTY(bool shift READ shift NOTIFY pressedChanged)
@@ -75,6 +79,9 @@ public:
     QRectF bar() const { return m_barBounds; }
     qreal unit() const { return qMin(width(), height()) / 100; }
     QImage shape() const { return m_shape; }
+    QImage bend() const { return m_bend; }
+    // They are 133 and 75 mm wide.
+    static constexpr qreal topShare() { return 75.0 / 133; }
     int revision() const { return m_revision; }
     bool shift() const { return m_keyboard.isShiftActive(); }
     bool typing() const { return m_typing; }
@@ -172,7 +179,7 @@ private:
     QList<Slot> m_slots;
     QVariantList m_keyMaps, m_suggestions;
     QRectF m_trackpadBounds, m_lettersBounds, m_barBounds;
-    QImage m_shape;
+    QImage m_shape, m_bend;
     int m_revision = 0;
 
     PadKeyboard m_keyboard;
