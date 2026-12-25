@@ -1,9 +1,10 @@
 #!/usr/bin/python3 -I
-"""Two virtual touchscreens, named and laid out like the Thor's, a mouse and the AYN button.
+"""Two virtual touchscreens, named and laid out like the Thor's, a mouse, the AYN button and the controller.
 
 Reads commands from a pipe: <top|bottom> <x0> <y0> <x1> <y1> <seconds> <fingers>
                          or: mouse <dx> <dy>
                          or: ayn (the key it becomes) or aynkey (the button itself, for InputPlumber)
+                         or: pad <type> <code> <value> <seconds> (of the controller itself, for InputPlumber)
                          or: type <ms between reports> <x>,<y>,<down>,<up> ...
 Positions are fractions of the screen as it is held, and are turned into the
 panel's own, sideways, coordinates here. More fingers go beside the first.
@@ -73,6 +74,22 @@ def create_key(name, key, phys=None, bus=0x19):
     return fd
 
 
+def create_pad():
+    """The Thor's controller, as its driver describes it."""
+    fd = os.open("/dev/uinput", os.O_WRONLY)
+    fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+    fcntl.ioctl(fd, UI_SET_EVBIT, EV_ABS)
+    for key in (*range(0x130, 0x132), 0x133, 0x134, 0x136, 0x137, *range(0x13A, 0x13F), *range(0x220, 0x224), 158):
+        fcntl.ioctl(fd, UI_SET_KEYBIT, key)
+    for axis in range(6):
+        low = 0 if axis in (2, 5) else -1408
+        fcntl.ioctl(fd, UI_ABS_SETUP, struct.pack("H2x6i", axis, 0, low, 1408, 0, 0, 0))
+    fcntl.ioctl(fd, UI_SET_PHYS, b"rsinput-gamepad/input0\0")
+    fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("4H80sI", 5, 0x2020, 0x3001, 1, b"AYN Odin2 Gamepad", 0))
+    fcntl.ioctl(fd, UI_DEV_CREATE)
+    return fd
+
+
 def emit(fd, *events):
     for kind, code, value in (*events, (EV_SYN, 0, 0)):
         os.write(fd, struct.pack("llHHi", 0, 0, kind, code, value))
@@ -116,6 +133,7 @@ def type_taps(fd, size, interval, taps):
 def main(pipe):
     devices = {name: create(f"{name}_touchscreen", size) for name, size in SIZES.items()}
     mouse = create_mouse()
+    controller = create_pad()
     keys = {"ayn": (create_key(b"test_ayn", KEY_F14), KEY_F14),
             # InputPlumber skips virtual devices, except on the Bluetooth bus.
             "aynkey": (create_key(b"gpio-keys-ayn", KEY_F24, b"gpio-keys/input0", bus=5), KEY_F24)}
@@ -132,6 +150,13 @@ def main(pipe):
                     time.sleep(0.1)
                     emit(fd, (EV_KEY, key, 0))
                     print(name, flush=True)
+                    continue
+                if name == "pad":
+                    kind, code, value = map(int, numbers[:3])
+                    emit(controller, (kind, code, value))
+                    time.sleep(float(numbers[3]))
+                    emit(controller, (kind, code, 0))
+                    print(line.strip(), flush=True)
                     continue
                 if name == "mouse":
                     dx, dy = map(int, numbers)

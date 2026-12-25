@@ -3,6 +3,7 @@ import QtQuick
 import QtCore
 import Quickshell
 import Quickshell.Io
+import Thor.Input
 import ".." as Shell
 import "../settings" as Settings
 import "share.js" as Share
@@ -90,6 +91,16 @@ Singleton {
     else app.execute();
     Quickshell.execDetached(["niri", "msg", "action", "close-overview"]);
     close();
+  }
+
+  // The controller scrolls and presses keys in the window with the focus.
+  Gamepad {
+    readonly property var window: Object.values(Shell.NiriMsg._windows).find(w => w.isFocused) ?? null
+    enabled: window !== null
+    browsing: window !== null && !window.isFullscreen
+        && !!DesktopEntries.heuristicLookup(window.appId)?.categories.includes("WebBrowser")
+    onKey: (code, pressed) => VirtualInput.key(code, pressed)
+    onScrolled: (dx, dy) => VirtualInput.scrollFocused(dx, dy)
   }
 
   // The window that the target screen shows.
