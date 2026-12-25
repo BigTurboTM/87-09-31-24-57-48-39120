@@ -1,0 +1,12 @@
+[Unit]
+Description=Read the bottom touch panel faster
+# Before anything opens the panel.
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/thor/use-touch-driver
+
+[Install]
+WantedBy=multi-user.target
