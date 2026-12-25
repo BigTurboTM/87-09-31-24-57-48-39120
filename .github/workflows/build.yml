@@ -37,6 +37,8 @@ jobs:
           set -euo pipefail
           cc -Wall -Wextra -Werror -Wno-format-extra-args -fsanitize=undefined -o "$RUNNER_TEMP/test_curve" tests/test_curve.c
           "$RUNNER_TEMP/test_curve"
+          cc -Wall -Wextra -Werror -fsanitize=undefined -o "$RUNNER_TEMP/test_touch" tests/test_touch.c
+          "$RUNNER_TEMP/test_touch"
           python3 -m unittest discover tests
 
       - name: Install tools
@@ -83,7 +85,7 @@ jobs:
           git -C "$RUNNER_TEMP/armada" fetch -q --depth 1 https://github.com/armada-os/armada "$REVISION"
           git -C "$RUNNER_TEMP/armada" checkout -q FETCH_HEAD
 
-      - name: Build the stick driver and fetch Armada's image
+      - name: Build the stick and touch drivers and fetch Armada's image
         timeout-minutes: 20
         if: steps.base.outputs.build == 'true'
         env:
@@ -168,7 +170,10 @@ jobs:
               *.zst) sudo zstd -dq "$RUNNER_TEMP/shipped-rsinput.ko.zst" -o "$RUNNER_TEMP/shipped-rsinput.ko" ;;
               *.xz) sudo xz -d "$RUNNER_TEMP/shipped-rsinput.ko.xz" ;;
           esac
-          driver/verify-module.sh "$RUNNER_TEMP/shipped-rsinput.ko" "$RUNNER_TEMP/module/rsinput.ko"
+          kernel=$(sudo podman exec thor bash -c 'ls /usr/lib/modules/*/vmlinuz')
+          sudo podman cp "thor:$kernel" "$RUNNER_TEMP/vmlinuz"
+          driver/verify-module.sh "$RUNNER_TEMP/shipped-rsinput.ko" "$RUNNER_TEMP/module/rsinput.ko" \
+              "$RUNNER_TEMP/module/thor-touch.ko" "$RUNNER_TEMP/vmlinuz"
           sudo podman exec -e THOR_IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/armada" -e THOR_VERSION="$VERSION" \
               thor /run/repo/build/customize.sh /run/repo /run/module /run/armada-source /run/desktop
           sudo podman exec thor thor-sticks

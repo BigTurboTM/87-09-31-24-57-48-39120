@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build Armada's rsinput.ko with our stick curve.
+# Build Armada's rsinput.ko with our stick curve, and our thor-touch.ko.
 #
 # Usage: build.sh <armada checkout at the image's commit> <output dir>
 #
@@ -60,5 +60,10 @@ sed -nE "s#^(EXPORT_SYMBOL(_GPL)?)\((\w+)\);#0x00000000\t\3\t$haptics\t\1\t#p" "
 make -C "$src" "${args[@]}" KBUILD_MODPOST_WARN=1 KBUILD_EXTRA_SYMBOLS="$symbols" \
     M=drivers/input/joystick rsinput.ko
 
-mkdir -p "$out"
-cp "$joystick/rsinput.ko" "$out/"
+touch=$work/touch
+mkdir -p "$touch" "$out"
+cp "$here"/thor-touch* "$touch/"
+echo 'obj-m := thor-touch.o' >"$touch/Makefile"
+make -C "$src" "${args[@]}" KBUILD_MODPOST_WARN=1 KCFLAGS=-Werror M="$touch" modules
+
+cp "$joystick/rsinput.ko" "$touch/thor-touch.ko" "$out/"

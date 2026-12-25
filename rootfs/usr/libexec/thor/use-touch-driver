@@ -1,0 +1,37 @@
+#!/bin/bash
+# Give the bottom screen's touch panel to our driver, or back to Linux's own if
+# ours doesn't work. That one is part of the kernel, so it always comes first.
+set -uo pipefail
+
+bus=${THOR_I2C:-/sys/bus/i2c}
+own=edt_ft5x06
+
+panel=
+for device in "$bus"/devices/*; do
+    if [[ $(tr '\0' '\n' 2>/dev/null <"$device/of_node/compatible") == focaltech,ft5452 ]]; then
+        panel=$device
+    fi
+done
+[[ -n $panel ]] || { echo "No panel to look after"; exit 0; }
+name=${panel##*/}
+
+driver() { basename "$(readlink -f "$panel/driver")"; }
+# Turns up once the driver is done setting up the panel, which takes a moment.
+works() {
+    for _ in {1..30}; do
+        compgen -G "$panel/input/input*" >/dev/null && return
+        sleep 0.1
+    done
+    return 1
+}
+
+works
+[[ $(driver) != "$own" ]] || echo "$name" >"$bus/drivers/$own/unbind"
+if modprobe thor-touch && works; then
+    echo "The bottom screen uses the fast touch driver"
+    exit 0
+fi
+echo "The fast touch driver doesn't work here, going back to Linux's own" >&2
+modprobe -r thor-touch
+echo "$name" >"$bus/drivers/$own/bind"
+works
