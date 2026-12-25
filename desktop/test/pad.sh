@@ -26,6 +26,8 @@ wait_for "InputPlumber takes the AYN button" 20 managed
 systemctl --user start thor-desktop-pad.service
 wait_for "without Steam, the desktop has an Xbox controller" 5 xbox
 
+# The program that writes down the keys has to have opened it.
+wait_for "InputPlumber has a keyboard" 10 grep -q '^device inputplumber ' "$seen"
 sent=$(wc -l <"$seen")
 echo aynkey >/pipes/touch
 pressed() { tail -n "+$((sent + 1))" "$seen" | grep -qx 'inputplumber 184 1'; }
@@ -45,12 +47,18 @@ wait_for "after Steam, the Xbox controller is back" 30 xbox
 systemctl --user stop thor-desktop-pad.service
 wait_for "after the desktop, the chosen one is back" 5 deck
 
-for round in {1..10}; do
-    systemctl --user start thor-desktop-pad.service
-    wait_for "round $round: Xbox" 5 xbox
-    systemctl --user stop thor-desktop-pad.service
-    wait_for "round $round: the chosen one" 5 deck
-done
+# InputPlumber gets stuck once in a while. Each switch has to work all the same.
+rounds() {
+    for round in {1..60}; do
+        # systemd refuses many starts in a row otherwise.
+        systemctl --user reset-failed thor-desktop-pad.service 2>/dev/null
+        systemctl --user start thor-desktop-pad.service && xbox || { echo "round $round: no Xbox"; return 1; }
+        systemctl --user stop thor-desktop-pad.service
+        ! xbox || { echo "round $round: still Xbox"; return 1; }
+    done
+}
+if rounds; then echo "ok    the controller switches 60 times"; else echo "FAIL  the controller switches 60 times"; failed=1; fi
+echo "      InputPlumber was stuck $(journalctl --user -b -u thor-desktop-pad -u thor-desktop-steam | grep -c 'is stuck') times"
 
 if ((failed)); then
     systemctl --user status --no-pager -l thor-desktop-pad.service thor-desktop-steam.service

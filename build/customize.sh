@@ -67,6 +67,7 @@ steam=/usr/libexec/armada/launch-steam
 [[ $(grep -cx '    steam_args=(-steamdeck)' "$steam") -eq 1 ]] || die "$steam changed"
 sed -i 's|^    steam_args=(-steamdeck)$|&\n    systemctl --user --no-block start thor-desktop-steam.service 2>/dev/null \|\| true|' "$steam"
 bash -n "$steam"
+[[ -f /usr/lib/systemd/system/armada-controller-type.service ]] || die "armada-controller-type.service is gone"
 [[ $(/usr/libexec/armada/controller-type get) == deck-uhid ]] || die "Armada has another default controller"
 for name in load_type available_types target_devices apply_with_retry; do
     grep -q "^def $name(" /usr/libexec/armada/controller-type || die "controller-type has no $name any more"

@@ -210,20 +210,35 @@ class PadTest(Case):
     def setUp(self):
         super().setUp()
         self.log = self.root / "log"
+        self.pad = self.root / "input/input9/id"
+        self.pad.mkdir(parents=True)
+        (self.pad / "vendor").write_text("0001\n")
+        (self.pad / "product").write_text("0b12\n")
 
-    def start(self, what, chosen="deck-uhid"):
+    def start(self, what, chosen="deck-uhid", stuck=""):
+        """stuck: InputPlumber does nothing until the restart that ends it."""
+        if stuck:
+            (self.root / "stuck").write_text(stuck)
+        systemctl = self.script("systemctl", f"""
+echo "$*" >>{self.log}.restarts
+[[ $(wc -l <{self.log}.restarts) -lt $(<{self.root}/stuck) ]] || rm {self.root}/stuck
+""")
         control = self.put("controller-type", f"""
 def available_types(): return ["deck-uhid", "xbox-series"]
 def load_type(types): return "{chosen}"
 def target_devices(value): return [value, "keyboard", "mouse", "touchpad"]
 def apply_with_retry(value):
     assert target_devices(value) == [value, "keyboard", "mouse"]
+    import os
     print(value, file=open("{self.log}", "a"))
+    if not os.path.exists("{self.root}/stuck"):
+        print("045e" if value == "xbox-series" else "0001", file=open("{self.pad}/vendor", "w"))
     return True
 """)
         (self.root / "proc").mkdir(exist_ok=True)
         return subprocess.Popen([PAD, what], env={"PATH": os.environ["PATH"], "THOR_CONTROLLER_TYPE": str(control),
-                                                  "THOR_PROC": str(self.root / "proc"), "THOR_STEAM_GRACE": "1"})
+                                                  "THOR_PROC": str(self.root / "proc"), "THOR_STEAM_GRACE": "1",
+                                                  "THOR_VIRTUAL_INPUT": str(self.root / "input"), "THOR_SYSTEMCTL": str(systemctl)})
 
     def applied(self):
         return self.log.read_text().split() if self.log.exists() else []
@@ -231,6 +246,15 @@ def apply_with_retry(value):
     def test_switches(self):
         self.assertEqual([self.start("xbox").wait(), self.start("chosen").wait()], [0, 0])
         self.assertEqual(self.applied(), ["xbox-series", "deck-uhid"])
+
+    def test_restarts_a_stuck_inputplumber(self):
+        restarts = self.root / "log.restarts"
+        self.assertEqual(self.start("xbox", stuck="1").wait(), 0)
+        self.assertEqual(self.applied(), ["xbox-series"] * 2)
+        self.assertEqual(restarts.read_text().split("restart ")[1:], ["inputplumber.service armada-controller-type.service\n"])
+        restarts.unlink()
+        self.assertEqual(self.start("chosen", stuck="9").wait(), 1)
+        self.assertEqual(len(restarts.read_text().splitlines()), 3)
 
     def test_leaves_other_types_alone(self):
         for what in ("xbox", "chosen"):

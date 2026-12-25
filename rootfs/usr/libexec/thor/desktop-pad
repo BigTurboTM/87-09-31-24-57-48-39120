@@ -17,6 +17,7 @@ import importlib.util
 import os
 import pathlib
 import select
+import subprocess
 import sys
 import time
 
@@ -25,6 +26,9 @@ PROC = pathlib.Path(os.environ.get("THOR_PROC", "/proc"))
 # Steam needs a moment to start, and leaves for a moment when it updates itself.
 GRACE = float(os.environ.get("THOR_STEAM_GRACE", "15"))
 XBOX = "xbox-series"
+# InputPlumber's own controllers. A real one that is plugged in isn't here.
+VIRTUAL = pathlib.Path(os.environ.get("THOR_VIRTUAL_INPUT", "/sys/devices/virtual/input"))
+SYSTEMCTL = os.environ.get("THOR_SYSTEMCTL", "/usr/bin/systemctl")
 
 
 def armada():
@@ -36,17 +40,48 @@ def armada():
     return module
 
 
+def is_xbox():
+    for device in VIRTUAL.glob("input*/id"):
+        try:
+            if [(device / name).read_text().strip() for name in ("vendor", "product")] == ["045e", "0b12"]:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def happened(xbox):
+    """Whether the change took place. It usually takes a tenth of a second."""
+    end = time.monotonic() + 3
+    while time.monotonic() < end:
+        if is_xbox() == xbox:
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def become(kind):
     control = armada()
     chosen = control.load_type(control.available_types())
     # The other types work everywhere, so then there is nothing to do.
     if chosen != "deck-uhid":
         return True
-    # Armada adds a touchpad to the Xbox one, which nothing on the Thor moves. When
-    # InputPlumber creates two devices at once, one can be attached before it is
-    # waited for. From then on it puts off every change, also Game Mode's.
+    xbox = kind == "xbox"
+    # Armada adds a touchpad to the Xbox one, which nothing on the Thor moves.
     control.target_devices = lambda value: [value, "keyboard", "mouse"]
-    return control.apply_with_retry(XBOX if kind == "xbox" else chosen)
+    for _ in range(3):
+        if not control.apply_with_retry(XBOX if xbox else chosen):
+            return False
+        if happened(xbox):
+            return True
+        # InputPlumber 0.83 can attach a new controller before it notes that it
+        # waits for it. Then it waits forever and puts off every change, also
+        # Game Mode's, while it reports success. Only a restart ends that. The
+        # second unit applies the chosen type, so wait for that one too.
+        print("InputPlumber is stuck, restarting it", file=sys.stderr, flush=True)
+        subprocess.run([SYSTEMCTL, "--no-ask-password", "restart",
+                        "inputplumber.service", "armada-controller-type.service"], check=False)
+    return False
 
 
 def steam():

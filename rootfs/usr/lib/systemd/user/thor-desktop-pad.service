@@ -10,4 +10,5 @@ RemainAfterExit=yes
 ExecStart=/usr/libexec/thor/desktop-pad xbox
 # Also when that failed halfway. Game Mode needs the chosen controller.
 ExecStopPost=/usr/libexec/thor/desktop-pad chosen
-TimeoutSec=20
+# Long enough to restart InputPlumber.
+TimeoutSec=45
