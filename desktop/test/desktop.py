@@ -52,8 +52,9 @@ def explain(seconds):
             print(f"      {float(when) - time.time():.2f} {event[:260]}", flush=True)
     subprocess.run(["journalctl", "--user", "-t", "pond-shell", "--since", f"@{since:.0f}", "--no-pager", "-o", "cat"], check=False)
     for output in (TOP, BOTTOM):
-        subprocess.run(["grim", "-c", "-s", "0.6", "-t", "jpeg", "-q", "40", "-o", output, "/tmp/now.jpg"], check=False)
-        print(f"PICTURE {output} {base64.b64encode(pathlib.Path('/tmp/now.jpg').read_bytes()).decode()}", flush=True)
+        shot = subprocess.run(["grim", "-c", "-s", "0.6", "-t", "jpeg", "-q", "40", "-o", output, "-"], capture_output=True, check=False)
+        # Nothing once the desktop is gone.
+        print(f"PICTURE {output} {base64.b64encode(shot.stdout).decode()}", flush=True)
 
 
 def picture(name):
