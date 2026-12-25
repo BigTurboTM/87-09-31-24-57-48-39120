@@ -48,7 +48,9 @@ done
     { echo "ERROR: thor-touch.ko is for another kernel" >&2; fail=1; }
 # The kernel keeps the names it gives to modules as text.
 names=$({ gzip -dc "$kernel" 2>/dev/null || cat "$kernel"; } | tr '\0' '\n' | grep -axE '[A-Za-z_][A-Za-z0-9_]*' | sort -u)
-missing=$(comm -23 <(undefined "$touch") <(echo "$names"))
+# A name that another one ends with, like memset and __memset, is kept only once.
+missing=$(comm -23 <(undefined "$touch") <(echo "$names") |
+    while read -r name; do grep -q "$name\$" <<<"$names" || echo "$name"; done)
 if [[ -n $missing ]]; then
     echo "ERROR: the kernel doesn't have what thor-touch.ko needs:" "$missing" >&2
     fail=1
