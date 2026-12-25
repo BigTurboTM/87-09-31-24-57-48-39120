@@ -36,11 +36,10 @@ index 4c6827b..88a71f4 100644
  // Uncomment to override
  
 diff --git a/config/niri/cfg/keybinds.kdl b/config/niri/cfg/keybinds.kdl
-index 1abef55..cd80bc5 100644
+index 1abef55..13a8c13 100644
 --- a/config/niri/cfg/keybinds.kdl
 +++ b/config/niri/cfg/keybinds.kdl
-@@ -6,14 +6,11 @@ binds {
-     Mod+Shift+ESCAPE                     { show-hotkey-overlay; }
+@@ -7,13 +7,10 @@ binds {
  
      // ─── Applications ───
      Mod+Return                          hotkey-overlay-title="Open Terminal: Kitty" { spawn "kitty"; }
@@ -100,10 +99,10 @@ index 13b983a..e8bf138 100644
 \ No newline at end of file
 +include "./cfg/misc.kdl"
 diff --git a/config/niri/shell/config.kdl b/config/niri/shell/config.kdl
-index fb90315..50890bd 100644
+index fb90315..02da26a 100644
 --- a/config/niri/shell/config.kdl
 +++ b/config/niri/shell/config.kdl
-@@ -1,15 +1,15 @@
+@@ -1,15 +1,17 @@
  // Pond shell integration.
  // Put personal settings in ~/.config/niri/cfg/*.kdl. Don't modify this file.
  
@@ -118,12 +117,14 @@ index fb90315..50890bd 100644
 -    Mod+Space                           repeat=false hotkey-overlay-title="Open Launcher" { spawn "/usr/bin/vicinae" "toggle"; }
 -    Mod+V                               repeat=false hotkey-overlay-title="Open Clipboard History" { spawn "/usr/bin/vicinae" "vicinae://launch/clipboard/history?toggle=true"; }
 +    Mod+Space                           repeat=false hotkey-overlay-title="Show Apps" { spawn "qs" "-c" "pond-shell" "ipc" "call" "deck" "toggle"; }
++    // The AYN button, see build/customize.sh.
++    XF86Launch5                         repeat=false hotkey-overlay-title="Action Center: AYN button" { spawn "/usr/libexec/thor/ayn-button"; }
      Mod+K                               hotkey-overlay-title="Switch Keyboard Language" { switch-layout "next"; }
 -    Mod+L                               hotkey-overlay-title="Lock Screen" { spawn-sh "/usr/bin/qs -p /usr/share/pond-interface/lockscreen ipc call lockscreen lock || /usr/bin/qs -d -p /usr/share/pond-interface/lockscreen"; }
      Mod+B                               repeat=false hotkey-overlay-title="Expand/Collapse Sidebar" { spawn "qs" "-c" "pond-shell" "ipc" "call" "sidebar" "toggle"; }
      Mod+Comma                           repeat=false hotkey-overlay-title="Toggle Settings" { spawn "qs" "-c" "pond-shell" "ipc" "call" "settings" "toggle"; }
  
-@@ -29,7 +29,7 @@ binds {
+@@ -29,7 +31,7 @@ binds {
  }
  
  cursor {
@@ -132,7 +133,7 @@ index fb90315..50890bd 100644
      xcursor-size 24
  }
  
-@@ -47,8 +47,7 @@ layer-rule {
+@@ -47,8 +49,7 @@ layer-rule {
  }
  
  layer-rule {
@@ -278,7 +279,7 @@ index e3f2c9d..2cdd3ae 100644
  
    function collapseWidth(progress) { return ramp(progress, 0, 0.56); }
 diff --git a/shell/minimap/Map.qml b/shell/minimap/Map.qml
-index 6992a90..9f74b75 100644
+index 6992a90..1739db1 100644
 --- a/shell/minimap/Map.qml
 +++ b/shell/minimap/Map.qml
 @@ -6,6 +6,7 @@ import QtQuick.Shapes
@@ -296,7 +297,7 @@ index 6992a90..9f74b75 100644
 -      Shell.Displays.order.filter(name => name !== outputName))
 +      Shell.Displays.order.filter(name => name !== outputName && !root.keyboardOn(name)))
 +  // No windows go there.
-+  function keyboardOn(name) { return Deck.State.hasOwnScreen && name === Deck.State.outputName; }
++  function keyboardOn(name) { return Deck.State.twoScreens && name === Deck.State.secondary; }
    readonly property var pinnedDisplays: Shell.Displays.sidebars[0] === outputName
 -      ? Shell.Displays.order.filter(name => !Shell.Displays.hasSidebar(name)) : []
 +      ? Shell.Displays.order.filter(name => !Shell.Displays.hasSidebar(name) && !root.keyboardOn(name)) : []

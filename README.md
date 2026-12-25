@@ -56,10 +56,12 @@ On a Thor that had Plasma before, the first start after the update changes the c
 
 Apps open on the top screen and sit side by side in a row. Each fills the screen, and Resize lets two share it. The bottom screen is a keyboard and trackpad that stay there. A window that ends up on that screen moves to the top one.
 
-Apps that use both screens are the exception. When one fills both, its lower window covers the keyboard until it closes. Swipe up from the bottom edge to bring the keyboard over it, and again to put it away. Azahar, melonDS and Cemu open their second window like any other, so it is moved to the bottom screen for them. For other apps with two windows, Apps has a switch for this, and it also takes the screen away from an app. The choices are kept in `~/.config/pond-interface/bottom-screen.json`.
+Apps that use both screens are the exception. When one fills both, its lower window covers the keyboard until it closes. Swipe up from the bottom edge to bring the keyboard over it, and again to put it away. Azahar, melonDS and Cemu open their second window like any other, so it is moved to the bottom screen for them. For other apps with two windows, the action center has a switch for this, and it also takes the screen away from an app. The choices are kept in `~/.config/pond-interface/bottom-screen.json`.
 
-- **Apps** shows your apps, volume and brightness in place of the letters, and goes back to them.
+- **Apps** lists your apps in place of the letters, and goes back to them. So does tapping Open apps in the sidebar. Tap the search field to type an app's name; the ones that fit appear on the trackpad, and Enter opens the first.
 - **Close** closes the app on the top screen.
+- **The AYN button** opens the action center, and closes it again: volume, brightness, a switch for each screen, and Game Mode. If the bottom screen is off, it turns it on first.
+- **Notifications** come down from the top edge in a black bar. Tap one to open it, or push it back up. They stay in the sidebar after that.
 - **Numbers and symbols** are small above the letters. Swipe down on a letter to type the one above it. The 123 key has the rest.
 - **Suggestions** are in the bar above the letters: how the word goes on, which one may come next, and fixes for words with a mistake. Tap one to use it, or swipe a fix away to keep your word. A missing apostrophe, as in "dont", is put in by itself if the app tells what is in its text field, and can be undone in the bar. They are for English, and never appear for passwords.
 - **It learns** the words you use and which follow each other, but only from apps that tell what is in their text field, and never from passwords. This stays on the Thor, in `~/.local/share/pond-interface/learned-words.json`. Delete that file to make it forget.
@@ -67,7 +69,19 @@ Apps that use both screens are the exception. When one fills both, its lower win
 - **Shift, Ctrl and Alt** stay down for the next key when tapped, or work like real ones when held. The keys are a US layout.
 - **Swipe along the bottom edge** of the top screen to move between its windows.
 - **Swipe up from the bottom edge** to see all windows.
-- **Game Mode** is in Settings, with the power buttons, and in the apps as "Return to Game Mode". Leaving the desktop closes your apps.
+- **Game Mode** is in the action center, and in Settings with the power buttons. Leaving the desktop closes your apps.
+
+Each screen can be turned off by itself, in the action center or in a terminal:
+
+```
+thor-screen                 which ones are on
+thor-screen bottom off      turn one off (top or bottom)
+thor-screen top on          turn it back on
+```
+
+A screen that is off ignores touches, and its windows stay open. The last one can't be turned off. It stays off when the Thor sleeps or the lid closes, and both are on again after a restart. While the bottom one is off, Open apps is a list over your windows that also finds commands, such as the one that turns the screen back on, and a keyboard opens on the top screen when you tap a text field. If the desktop's panels ever hang, the AYN button turns on both screens.
+
+**The controller** is an Xbox controller to every program while Steam isn't running. Armada's usual one is a virtual Steam Deck controller, which only Steam understands. When you start Steam, that one comes back, and goes again some seconds after Steam ends. Programs that are open at that moment see the controller being swapped. If you chose another type in Armada Control, that one is used all the time. Game Mode always has the one you chose.
 
 The look is ours: grey glass, white line icons and the Inter font, with dark apps and grey folders to match. It is the theme "Glass" in Settings, Appearance, next to Pond's own. The last button in the sidebar hides it, and the white handle at the left edge brings it back. The theme is in `desktop/theme/`; the changes to Pond's own files are in `desktop/patches/pond-glass.patch`.
 
@@ -86,6 +100,8 @@ The bottom screen is the same keyboard and trackpad, in place of Armada's Plasma
 - **Games that use both screens** get the bottom one while they run, and the keyboard returns afterwards. This works for the DS and 3DS emulators (melonDS and Azahar) from Armada's store, and for anything else that opens its own window there, such as Android games and streaming apps.
 - **Suggestions** can't tell a password from other text here, so a word in one could get a suggestion. It learns nothing here.
 - The keys don't reflect the top screen, as they do on the desktop.
+
+The AYN button does nothing here yet, as before.
 
 ## Touch panel
 

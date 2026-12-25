@@ -44,6 +44,35 @@ intercept=/usr/libexec/armada/inputplumber-intercept
 grep -q 'InterceptMode' "$intercept" || die "$intercept changed"
 mv "$intercept" "$intercept.armada"
 
+# --- The AYN button is a key ---
+# InputPlumber gives it to a controller button that neither the desktop nor Steam
+# knows, so it does nothing. As this key, niri can start something with it.
+buttons=/usr/share/inputplumber/capability_maps/ayn_type2.yaml
+grep -qx '    capability_map_id: ayn2' /usr/share/inputplumber/devices/50-ayn_thor.yaml && grep -qx 'id: ayn2' "$buttons" ||
+    die "InputPlumber uses other buttons for the Thor"
+/usr/bin/python3 -I - "$buttons" <<'PY' || die "$buttons changed"
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+code = "          event_code: KEY_F24\n          value_type: button\n    target_event:\n"
+old, new = code + "      gamepad:\n        button: QuickAccess2\n", code + "      keyboard: KeyF14\n"
+if text.count(old) != 1:
+    sys.exit(1)
+path.write_text(text.replace(old, new), encoding="utf-8")
+PY
+
+# --- Xbox controller in the desktop while Steam isn't running ---
+# Steam gets the chosen one back when it starts, whichever way that happens.
+steam=/usr/libexec/armada/launch-steam
+[[ $(grep -cx '    steam_args=(-steamdeck)' "$steam") -eq 1 ]] || die "$steam changed"
+sed -i 's|^    steam_args=(-steamdeck)$|&\n    systemctl --user --no-block start thor-desktop-steam.service 2>/dev/null \|\| true|' "$steam"
+bash -n "$steam"
+[[ -f /usr/lib/systemd/system/armada-controller-type.service ]] || die "armada-controller-type.service is gone"
+[[ $(/usr/libexec/armada/controller-type get) == deck-uhid ]] || die "Armada has another default controller"
+for name in load_type available_types target_devices apply_with_retry; do
+    grep -q "^def $name(" /usr/libexec/armada/controller-type || die "controller-type has no $name any more"
+done
+
 # --- Eco and Balanced use schedutil ---
 profiles=/usr/share/armada/power-profiles.conf
 for profile in eco balanced; do
@@ -73,6 +102,10 @@ mkdir -p /usr/lib/systemd/system/multi-user.target.wants
 ln -sf ../thor-schedutil.service ../thor-touch.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
 systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch}.service
+# For user units it wants a runtime directory, and nobody is logged in here.
+runtime=$(mktemp -d)
+XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-desktop-{pad,steam}.service
+rm -rf "$runtime"
 [[ $(systemd-analyze cat-config systemd/logind.conf | grep '^HoldoffTimeoutSec=' | tail -n 1) == HoldoffTimeoutSec=5s ]] ||
     die "something else sets how long the lid is ignored"
 

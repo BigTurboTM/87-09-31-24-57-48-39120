@@ -7,10 +7,12 @@ import "." as Deck
 import ".." as Shell
 
 // The keyboard and trackpad for the top screen, with what it shows reflected
-// between the keys. The apps can take the place of the letters.
+// between the keys. While looking for an app, the letters type its name instead.
 Item {
   id: root
   readonly property alias letters: pad.letters
+  readonly property alias trackpad: pad.trackpad
+  readonly property bool finding: Deck.State.view === "find"
   readonly property var topScreen: Quickshell.screens.find(screen => screen.name === Deck.State.targetName) ?? null
 
   // Under the ground, which covers it.
@@ -31,11 +33,12 @@ Item {
   PadView {
     id: pad
     anchors.fill: parent
-    output: VirtualInput
+    output: root.finding ? reader : VirtualInput
+    corrects: !root.finding
     topScale: root.topScreen?.devicePixelRatio ?? 1
     words: Quickshell.shellPath("deck/words-en.txt")
     readsText: Deck.State.hasOwnScreen
-    lettersHidden: Deck.State.appsOpen
+    lettersHidden: Deck.State.view !== "" && !root.finding
     litKey: Deck.State.appsOpen ? "Apps" : ""
     fontFamily: Shell.Theme.fontFamily
     picture: view.hasContent ? top : null
@@ -47,6 +50,17 @@ Item {
       else if (name === "Resize") Deck.State.act("switch-preset-window-width");
       else if (name === "Close") Deck.State.act("close-window");
     }
+  }
+
+  KeyReader {
+    id: reader
+    onTyped: text => Deck.State.query = (Deck.State.query + text).replace(/^ +/, "")
+    onErased: {
+      if (Deck.State.query) Deck.State.query = Deck.State.query.slice(0, -1);
+      else Deck.State.open();
+    }
+    onEntered: if (Deck.State.found.length) Deck.State.launch(Deck.State.found[0])
+    onLeft: Deck.State.close()
   }
 
   Binding {

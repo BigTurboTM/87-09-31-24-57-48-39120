@@ -1,8 +1,9 @@
 #!/usr/bin/python3 -I
-"""Two virtual touchscreens, named and laid out like the Thor's, and a mouse.
+"""Two virtual touchscreens, named and laid out like the Thor's, a mouse and the AYN button.
 
 Reads commands from a pipe: <top|bottom> <x0> <y0> <x1> <y1> <seconds> <fingers>
                          or: mouse <dx> <dy>
+                         or: ayn (the key it becomes) or aynkey (the button itself, for InputPlumber)
                          or: type <ms between reports> <x>,<y>,<down>,<up> ...
 Positions are fractions of the screen as it is held, and are turned into the
 panel's own, sideways, coordinates here. More fingers go beside the first.
@@ -23,8 +24,10 @@ UI_SET_EVBIT = 0x40045564
 UI_SET_KEYBIT = 0x40045565
 UI_SET_RELBIT = 0x40045566
 UI_SET_PROPBIT = 0x4004556E
+UI_SET_PHYS = 0x4008556C
 EV_SYN, EV_KEY, EV_REL, EV_ABS = 0, 1, 2, 3
 BTN_LEFT, BTN_TOUCH = 0x110, 0x14A
+KEY_F14, KEY_F24 = 184, 194
 REL_X, REL_Y = 0, 1
 ABS_X, ABS_Y, SLOT, MT_X, MT_Y, TRACKING = 0, 1, 0x2F, 0x35, 0x36, 0x39
 SIZES = {"top": (1080, 1920), "bottom": (1080, 1240)}
@@ -55,6 +58,17 @@ def create_mouse():
     fcntl.ioctl(fd, UI_SET_RELBIT, REL_Y)
     name = b"test_mouse"
     fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("4H80sI", 3, 1, 2, 1, name, 0))
+    fcntl.ioctl(fd, UI_DEV_CREATE)
+    return fd
+
+
+def create_key(name, key, phys=None, bus=0x19):
+    fd = os.open("/dev/uinput", os.O_WRONLY)
+    fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+    fcntl.ioctl(fd, UI_SET_KEYBIT, key)
+    if phys:
+        fcntl.ioctl(fd, UI_SET_PHYS, phys + b"\0")
+    fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("4H80sI", bus, 1, 1, 0x100, name, 0))
     fcntl.ioctl(fd, UI_DEV_CREATE)
     return fd
 
@@ -102,6 +116,9 @@ def type_taps(fd, size, interval, taps):
 def main(pipe):
     devices = {name: create(f"{name}_touchscreen", size) for name, size in SIZES.items()}
     mouse = create_mouse()
+    keys = {"ayn": (create_key(b"test_ayn", KEY_F14), KEY_F14),
+            # InputPlumber skips virtual devices, except on the Bluetooth bus.
+            "aynkey": (create_key(b"gpio-keys-ayn", KEY_F24, b"gpio-keys/input0", bus=5), KEY_F24)}
     os.mkfifo(pipe)
     os.chmod(pipe, 0o666)
     tracking = 0
@@ -109,6 +126,13 @@ def main(pipe):
         with open(pipe, encoding="ascii") as commands:
             for line in commands:
                 name, *numbers = line.split()
+                if name in keys:
+                    fd, key = keys[name]
+                    emit(fd, (EV_KEY, key, 1))
+                    time.sleep(0.1)
+                    emit(fd, (EV_KEY, key, 0))
+                    print(name, flush=True)
+                    continue
                 if name == "mouse":
                     dx, dy = map(int, numbers)
                     for _ in range(50):

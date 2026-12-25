@@ -9,10 +9,12 @@ Item {
   property alias output: area.output
   property alias topScale: area.topScale
   property alias words: area.words
+  property alias corrects: area.corrects
   property alias readsText: area.readsText
   property alias lettersHidden: area.lettersHidden
   property alias hasActions: area.hasActions
   readonly property alias letters: area.letters
+  readonly property alias trackpad: area.trackpad
   property string fontFamily: "Inter"
   // This key stays lit.
   property string litKey: ""

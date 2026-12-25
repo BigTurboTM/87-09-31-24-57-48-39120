@@ -1,0 +1,122 @@
+#!/usr/bin/python3 -I
+"""Give games in the Pond desktop a controller while Steam isn't running.
+
+Armada's virtual Steam Deck controller only works through Steam. Other programs
+don't see it at all, but they all know an Xbox controller.
+
+  desktop-pad xbox     Steam isn't running: be an Xbox controller
+  desktop-pad chosen   be what was chosen in Armada Control again
+  desktop-pad steam    that, until Steam ends, then the Xbox controller
+
+thor-desktop-pad.service and thor-desktop-steam.service run these. The choice in
+Armada Control is never changed, so a restart always goes back to it.
+"""
+
+import importlib.machinery
+import importlib.util
+import os
+import pathlib
+import select
+import subprocess
+import sys
+import time
+
+CONTROLLER_TYPE = os.environ.get("THOR_CONTROLLER_TYPE", "/usr/libexec/armada/controller-type")
+PROC = pathlib.Path(os.environ.get("THOR_PROC", "/proc"))
+# Steam needs a moment to start, and leaves for a moment when it updates itself.
+GRACE = float(os.environ.get("THOR_STEAM_GRACE", "15"))
+XBOX = "xbox-series"
+# InputPlumber's own controllers. A real one that is plugged in isn't here.
+VIRTUAL = pathlib.Path(os.environ.get("THOR_VIRTUAL_INPUT", "/sys/devices/virtual/input"))
+SYSTEMCTL = os.environ.get("THOR_SYSTEMCTL", "/usr/bin/systemctl")
+
+
+def armada():
+    """Armada's own script, for how it reads the choice and applies a type."""
+    loader = importlib.machinery.SourceFileLoader("controller_type", CONTROLLER_TYPE)
+    sys.dont_write_bytecode = True
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def is_xbox():
+    for device in VIRTUAL.glob("input*/id"):
+        try:
+            if [(device / name).read_text().strip() for name in ("vendor", "product")] == ["045e", "0b12"]:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def happened(xbox):
+    """Whether the change took place. It usually takes a tenth of a second."""
+    end = time.monotonic() + 3
+    while time.monotonic() < end:
+        if is_xbox() == xbox:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def become(kind):
+    control = armada()
+    chosen = control.load_type(control.available_types())
+    # The other types work everywhere, so then there is nothing to do.
+    if chosen != "deck-uhid":
+        return True
+    xbox = kind == "xbox"
+    # Armada adds a touchpad to the Xbox one, which nothing on the Thor moves.
+    control.target_devices = lambda value: [value, "keyboard", "mouse"]
+    for _ in range(3):
+        if not control.apply_with_retry(XBOX if xbox else chosen):
+            return False
+        if happened(xbox):
+            return True
+        # InputPlumber 0.83 can attach a new controller before it notes that it
+        # waits for it. Then it waits forever and puts off every change, also
+        # Game Mode's, while it reports success. Only a restart ends that. The
+        # second unit applies the chosen type, so wait for that one too.
+        print("InputPlumber is stuck, restarting it", file=sys.stderr, flush=True)
+        subprocess.run([SYSTEMCTL, "--no-ask-password", "restart",
+                        "inputplumber.service", "armada-controller-type.service"], check=False)
+    return False
+
+
+def steam():
+    """The process of the Steam client, if there is one."""
+    for process in PROC.glob("[0-9]*"):
+        try:
+            if os.readlink(process / "exe").endswith("/steamrtarm64/steam"):
+                return int(process.name)
+        except OSError:
+            continue
+    return None
+
+
+def wait_for_steam_to_end():
+    end = time.monotonic() + GRACE
+    while time.monotonic() < end:
+        if pid := steam():
+            try:
+                # Sleeps until it is gone.
+                select.select([os.pidfd_open(pid)], [], [])
+            except ProcessLookupError:
+                pass
+            end = time.monotonic() + GRACE
+        time.sleep(min(1, GRACE / 4))
+
+
+def main(what):
+    if what == "steam":
+        become("chosen")
+        wait_for_steam_to_end()
+        what = "xbox"
+    return become(what)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in ("xbox", "chosen", "steam"):
+        sys.exit(__doc__)
+    sys.exit(0 if main(sys.argv[1]) else "the controller could not be changed")

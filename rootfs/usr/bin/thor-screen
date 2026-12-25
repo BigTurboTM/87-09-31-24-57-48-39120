@@ -1,0 +1,82 @@
+#!/usr/bin/bash
+# Turn one of the two screens off or on in the Pond desktop.
+set -euo pipefail
+
+usage() {
+    cat >&2 <<END
+usage: thor-screen [top|bottom [on|off]]
+
+  thor-screen              which screens are on
+  thor-screen bottom       whether that one is on
+  thor-screen bottom off   turn it off. Its touchscreen goes off too.
+
+The last screen that is on stays on. The AYN button turns the bottom one back on.
+END
+    exit 1
+}
+
+die() { echo "${0##*/}: $*" >&2; exit 1; }
+
+screen=${1:-} want=${2:-}
+[[ $# -le 2 && "$screen" =~ ^(top|bottom|)$ && "$want" =~ ^(on|off|)$ ]] || usage
+
+if [[ -z "${ARMADA_PRIMARY_CONNECTOR:-}" ]]; then
+    eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}")"
+fi
+[[ -n "${ARMADA_SECONDARY_CONNECTOR:-}" ]] || die "there is only one screen"
+declare -A connector=([top]=$ARMADA_PRIMARY_CONNECTOR [bottom]=$ARMADA_SECONDARY_CONNECTOR)
+declare -A other=([top]=bottom [bottom]=top)
+
+# Off by itself, or not in use at all. Both screens also go dark when the Thor is
+# idle or asleep, which doesn't count: they come back by themselves.
+state() {
+    local outputs
+    outputs=$(niri msg -j outputs 2>/dev/null) || die "this only works in the Pond desktop"
+    jq -r --arg c "${connector[$1]}" \
+        'if .[$c].logical != null and (.[$c].is_powered_off | not) then "on" else "off" end' <<<"$outputs"
+}
+
+if [[ -z "$want" ]]; then
+    for name in ${screen:-top bottom}; do
+        now=$(state "$name")
+        if [[ -n "$screen" ]]; then echo "$now"; else echo "$name $now"; fi
+    done
+    exit
+fi
+
+directory=${XDG_RUNTIME_DIR:?}/thor
+mkdir -p "$directory"
+# Two at once could each see the other screen still on.
+exec 9>"$directory/screens.lock"
+flock -w 5 9 || die "another change is still going on"
+
+if [[ "$(state "$screen")" != "$want" ]]; then
+    if [[ "$want" == off ]]; then
+        [[ "$(state "${other[$screen]}")" == on ]] || die "the ${other[$screen]} screen is off, so this one stays on"
+        niri msg output "${connector[$screen]}" power-off >/dev/null
+    else
+        # "on" is for one that was taken out of use, in the settings or by hand.
+        niri msg output "${connector[$screen]}" on >/dev/null
+        niri msg output "${connector[$screen]}" power-on >/dev/null
+    fi
+    for _ in {1..40}; do
+        [[ "$(state "$screen")" != "$want" ]] || break
+        sleep 0.05
+    done
+    [[ "$(state "$screen")" == "$want" ]] || die "the $screen screen did not turn $want"
+fi
+
+if [[ "$screen $want" == "bottom off" ]]; then
+    # Typing and new windows would go to a screen that nobody sees.
+    niri msg action focus-monitor "${connector[top]}" >/dev/null || true
+fi
+if [[ "$screen" == bottom ]]; then
+    # Without the bottom screen, another keyboard opens by itself for text.
+    [[ "$want" == on ]] && place=bottom || place=top
+    gsettings set com.gitlab.CalcProgrammer1.Wheekboard preferred-display "${connector[$place]}" || true
+fi
+# For the shell, which watches this file. Not replaced by a new one, so that it
+# doesn't lose sight of it.
+printf '{"top": %s, "bottom": %s}\n' \
+    "$([[ $(state top) == on ]] && echo true || echo false)" \
+    "$([[ $(state bottom) == on ]] && echo true || echo false)" >"$directory/screens.json"

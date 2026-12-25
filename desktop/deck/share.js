@@ -47,3 +47,17 @@ function choice(windows, guest, topWindow, uses) {
   if (!shown) return "";
   return guest || shown.app in uses || windowsOf(windows, shown.app).length > 1 ? shown.app : "";
 }
+
+// The items whose name has a word that starts with the text, and then those that
+// have it somewhere else.
+function search(items, text, nameOf) {
+  const wanted = text.trim().toLowerCase();
+  if (!wanted) return items;
+  const first = [], second = [];
+  for (const item of items) {
+    const name = nameOf(item).toLowerCase();
+    if (name.startsWith(wanted) || name.includes(" " + wanted)) first.push(item);
+    else if (name.includes(wanted)) second.push(item);
+  }
+  return first.concat(second);
+}

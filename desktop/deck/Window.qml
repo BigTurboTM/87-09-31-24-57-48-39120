@@ -22,42 +22,36 @@ Scope {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.exclusionMode: ExclusionMode.Normal
     exclusiveZone: 0
-    BackgroundEffect.blurRegion: Shell.Theme.translucent && apps.visible ? cardBlur : null
-    Region {
-      id: cardBlur
-      regions: [apps.blurRegion, controls.blurRegion, share.visible ? share.blurRegion : null]
-    }
+    BackgroundEffect.blurRegion: Shell.Theme.translucent && !Deck.State.hasOwnScreen ? center.blurRegion : null
 
     Deck.Pad {
       id: pad
       anchors.fill: parent
-      visible: window.visible && !Deck.State.covered
+      visible: window.visible && Deck.State.hasOwnScreen && !Deck.State.covered
     }
 
     // In place of the letters.
-    Item {
+    Deck.Apps {
       x: pad.letters.x
       y: pad.letters.y
       width: pad.letters.width
       height: pad.letters.height
-      visible: Deck.State.appsOpen
-
-      Deck.Apps {
-        id: apps
-        width: parent.width
-        height: (share.visible ? share.y : controls.y) - Shell.Theme.sidebarCardGap
-      }
-      Deck.Share {
-        id: share
-        y: controls.y - height - Shell.Theme.sidebarCardGap
-        width: parent.width
-        visible: Deck.State.choice !== ""
-      }
-      Deck.Controls {
-        id: controls
-        y: parent.height - height
-        width: parent.width
-      }
+      visible: Deck.State.view === "apps"
+    }
+    Deck.Center {
+      id: center
+      x: pad.letters.x
+      y: pad.letters.y + pad.letters.height - height
+      width: pad.letters.width
+      visible: Deck.State.view === "center"
+    }
+    // In place of the trackpad.
+    Deck.Finder {
+      x: pad.trackpad.x
+      y: pad.trackpad.y
+      width: pad.trackpad.width
+      height: pad.trackpad.height
+      visible: Deck.State.view === "find"
     }
   }
 

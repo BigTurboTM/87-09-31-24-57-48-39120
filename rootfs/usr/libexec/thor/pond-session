@@ -65,6 +65,11 @@ seed_user_config() {
         "$config/cfg/keybinds.kdl"
     # The corners of our theme are rounder. Any other number stays.
     sed -i -E 's/^( *geometry-corner-radius )12$/\116/' "$config/cfg/rules.kdl"
+    # And its glass blurs only the wallpaper, which saves power. A file that the user
+    # changed stays: this is the one that we shipped before, with those corners.
+    if [[ "$(sha256sum <"$config/cfg/rules.kdl")" == 35862ea77d6358043973bdd2b9f569f60870cf260ae1cb42bfd9b4ee6b840bef* ]]; then
+        install -m 0644 "$pond/config/niri/cfg/rules.kdl" "$config/cfg/"
+    fi
     if [[ ! -e "$kitty/kitty.conf" ]]; then
         mkdir -p "$kitty"
         install -m 0644 "$pond/config/kitty/kitty.conf" "$kitty/"
@@ -113,6 +118,13 @@ export DESKTOP_SESSION=pond
 export QT_QPA_PLATFORMTHEME=kde
 # Pond finds its shell through this, as /etc is not ours to write to.
 export XDG_CONFIG_DIRS=$pond/xdg:${XDG_CONFIG_DIRS:-/etc/xdg}
+
+# Every start begins with both screens on, whatever thor-screen did before. The
+# shell only notices changes to a file that was there when it started.
+if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
+    mkdir -p "$XDG_RUNTIME_DIR/thor"
+    echo '{"top": true, "bottom": true}' >"$XDG_RUNTIME_DIR/thor/screens.json"
+fi
 
 "$systemctl" --user stop graphical-session.target || true
 exec "${THOR_NIRI_SESSION:-/usr/bin/niri-session}"

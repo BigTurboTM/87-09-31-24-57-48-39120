@@ -4,29 +4,86 @@ import QtCore
 import Quickshell
 import Quickshell.Io
 import ".." as Shell
+import "../settings" as Settings
 import "share.js" as Share
 
 // The deck is the home of the bottom screen: a keyboard and trackpad for the top
-// screen, where all windows are. Its Apps key shows the apps in place of the
-// letters. With only one screen, the deck opens over the windows to pick an app.
+// screen, where all windows are. In place of the letters it can show the apps, or
+// the action center, which the AYN button opens. While the bottom screen is off,
+// the apps open over the windows on the top one instead: see Palette.
 Singleton {
   id: root
   readonly property string primary: Quickshell.env("ARMADA_PRIMARY_CONNECTOR") || ""
   readonly property string secondary: Quickshell.env("ARMADA_SECONDARY_CONNECTOR") || ""
-  readonly property bool hasOwnScreen: Quickshell.screens.length > 1
-      && Quickshell.screens.some(screen => screen.name === secondary)
-  readonly property string outputName: hasOwnScreen ? secondary : Quickshell.screens[0]?.name ?? ""
+  readonly property bool twoScreens: Quickshell.screens.length > 1 && hasScreen(secondary)
+  // What thor-screen turned off. Such a screen keeps its windows, but nobody sees them.
+  property bool topOn: true
+  property bool bottomOn: true
+  // Without the bottom screen, everything is on the top one.
+  readonly property bool hasOwnScreen: twoScreens && bottomOn
+  readonly property string outputName: hasOwnScreen ? secondary
+      : hasScreen(primary) ? primary : Quickshell.screens[0]?.name ?? ""
   // The screen that the keys and buttons act on.
-  readonly property string targetName: hasOwnScreen && hasScreen(primary) ? primary
-      : Quickshell.screens.find(screen => !hasOwnScreen || screen.name !== secondary)?.name ?? ""
+  readonly property string targetName: twoScreens && hasScreen(primary) ? primary
+      : Quickshell.screens.find(screen => !twoScreens || screen.name !== secondary)?.name ?? ""
 
-  property bool appsOpen: false
-  readonly property bool shown: hasOwnScreen || appsOpen
+  // What is open: "", "apps", "find" (the letters look for an app) or "center".
+  property string view: ""
+  readonly property bool appsOpen: view === "apps" || view === "find"
+  readonly property bool shown: hasOwnScreen || view === "center" && !twoScreens
+  readonly property bool paletteShown: appsOpen && !hasOwnScreen
+  // Notifications show there.
+  readonly property string noticeName: topOn || !hasOwnScreen ? targetName : secondary
 
   function hasScreen(name) { return Quickshell.screens.some(screen => screen.name === name); }
-  function open() { appsOpen = true; }
-  function close() { appsOpen = false; }
-  function toggle() { appsOpen = !appsOpen; }
+  function open() { show("apps"); }
+  function close() { show(""); }
+  function toggle() { show(appsOpen ? "" : "apps"); }
+  // The AYN button. "woke" says that it just turned the bottom screen on.
+  function ayn(woke) { show(woke || view !== "center" ? "center" : ""); }
+  function show(next) {
+    query = "";
+    view = next;
+    // An app that has this screen would cover it.
+    if (next && guest && !raised) {
+      raise(true);
+      lifted = true;
+    } else if (!next && lifted) {
+      raised = false;
+    }
+  }
+  // Only until what is open closes.
+  property bool lifted: false
+  onRaisedChanged: if (!raised) lifted = false
+  function setScreen(name, on) { Quickshell.execDetached(["thor-screen", name, on ? "on" : "off"]); }
+
+  // The apps, and those that fit what was typed: first those with a word that
+  // starts like it.
+  property string query: ""
+  readonly property var apps: DesktopEntries.applications.values
+      // Game Mode is in the action center.
+      .filter(app => !app.noDisplay && !app.command.some(word => word.includes("steamos-session-select")))
+      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
+  readonly property var found: Share.search(apps, query, app => app.name)
+  // For the palette on the top screen.
+  readonly property var commands: [
+    {name: "Turn on the bottom screen", icon: Qt.resolvedUrl("icons/bottom-screen.svg"), words: "keyboard",
+      can: twoScreens && !bottomOn, run: () => setScreen("bottom", true)},
+    {name: "Overview", icon: Qt.resolvedUrl("icons/overview.svg"), words: "windows", can: true,
+      run: () => niri(["toggle-overview"])},
+    {name: "Settings", icon: Qt.resolvedUrl("icons/settings.svg"), words: "", can: true,
+      run: () => Settings.State.open(targetName)},
+    {name: "Show or hide the sidebar", icon: Qt.resolvedUrl("icons/sidebar.svg"), words: "", can: true,
+      run: () => sidebarToggled()}
+  ]
+  signal sidebarToggled
+  readonly property var foundCommands: Share.search(commands.filter(command => command.can), query,
+      command => command.name + " " + command.words)
+  function runCommand(command) {
+    close();
+    command.run();
+  }
+  function isOpen(app) { return windows.some(w => w.app && DesktopEntries.heuristicLookup(w.app)?.id === app.id); }
 
   function launch(app) {
     if (app.runInTerminal) Quickshell.execDetached(["kitty"].concat(app.command));
@@ -56,7 +113,13 @@ Singleton {
   property var accepted: []
   property var changedUses: ({})
   readonly property var uses: Object.assign({}, Share.usual, changedUses)
-  readonly property var plan: hasOwnScreen ? Share.decide(windows, outputName, uses, accepted) : null
+  readonly property var plan: hasOwnScreen ? Share.decide(windows, outputName, uses, accepted)
+      : twoScreens ? {guest: 0, bring: 0, leave: windows.find(w => w.output === secondary)?.id ?? 0} : null
+  // An app gets the screen again when it is back on.
+  onHasOwnScreenChanged: {
+    if (!hasOwnScreen) accepted = [];
+    if (!hasOwnScreen || appsOpen) close();
+  }
   readonly property int guest: plan?.guest ?? 0
   // The keyboard over such an app, after a swipe up from the bottom edge.
   property bool raised: false
@@ -126,6 +189,22 @@ Singleton {
     }
   }
 
+  FileView {
+    path: Quickshell.env("XDG_RUNTIME_DIR") + "/thor/screens.json"
+    printErrors: false
+    watchChanges: true
+    onFileChanged: reload()
+    onLoaded: {
+      // Empty while it is being written.
+      if (!text().trim()) return;
+      try {
+        const screens = JSON.parse(text());
+        root.topOn = screens.top;
+        root.bottomOn = screens.bottom;
+      } catch (e) { console.warn("Screens:", e); }
+    }
+  }
+
   // With one screen, a keyboard that opens by itself for text takes over.
   Process {
     running: !root.hasOwnScreen
@@ -138,5 +217,6 @@ Singleton {
     function open(): void { root.open(); }
     function close(): void { root.close(); }
     function raise(up: bool): void { root.raise(up); }
+    function ayn(woke: bool): void { root.ayn(woke); }
   }
 }

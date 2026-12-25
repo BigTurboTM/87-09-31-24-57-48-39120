@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Write down what the Game Mode keyboard and trackpad send to the system.
+"""Write down what the Game Mode keyboard and trackpad, and InputPlumber, send to the system.
 
 One line each: "device <name> <what udev thinks it is>", then "<name> <code> <value>".
 Usage: watch.py <file>
@@ -12,7 +12,8 @@ import struct
 import subprocess
 import sys
 
-NAMES = {"Bottom screen keyboard": "keyboard", "Bottom screen trackpad": "trackpad"}
+NAMES = {"Bottom screen keyboard": "keyboard", "Bottom screen trackpad": "trackpad",
+         "InputPlumber Keyboard": "inputplumber"}
 EVENT = struct.Struct("llHHi")
 EV_SYN, SYN_DROPPED = 0, 3
 

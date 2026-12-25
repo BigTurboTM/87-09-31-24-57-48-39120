@@ -10,6 +10,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SESSION = REPO / "rootfs/usr/libexec/thor/pond-session"
+SCREEN = REPO / "rootfs/usr/bin/thor-screen"
+PAD = REPO / "rootfs/usr/libexec/thor/desktop-pad"
+AYN = REPO / "rootfs/usr/libexec/thor/ayn-button"
 CHOOSE = REPO / "rootfs/usr/bin/thor-desktop"
 SCREENS = REPO / "rootfs/usr/libexec/thor/plasma-screens"
 ADD_CHOICE = REPO / "desktop/add-choice.py"
@@ -123,6 +126,156 @@ class SessionTest(Case):
         self.start("\nARMADA_PRIMARY_CONNECTOR=DSI-1\n")
         self.assertNotIn("device ", (self.niri / "shell/device.kdl").read_text())
         self.assertEqual((self.niri / "cfg/display.kdl").read_text().count("output "), 1)
+
+
+class ScreenTest(Case):
+    """thor-screen and the AYN button, with a niri that only remembers what is off."""
+
+    def setUp(self):
+        super().setUp()
+        self.script("bin/niri", f"""cd {self.root}
+            echo "$@" >>log
+            off() {{ [[ -e off-$1 ]] && echo true || echo false; }}
+            case "$*" in
+                "msg -j outputs") for c in DSI-1 DSI-2; do
+                    echo "{{\\"$c\\": {{\\"logical\\": {{}}, \\"is_powered_off\\": $(off $c)}}}}"; done | jq -s add ;;
+                *power-off) [[ -e stuck ]] || touch "off-$3" ;;
+                *power-on) rm -f "off-$3" ;;
+            esac""")
+        self.script("bin/gsettings", f'echo "$4" >{self.root}/keyboard')
+        self.script("bin/logger", "")
+        self.script("bin/qs", f'echo "$@" >>{self.root}/shell; [[ ! -e {self.root}/crashed ]]')
+        self.env = {"PATH": f"{self.root}/bin:{os.environ['PATH']}", "XDG_RUNTIME_DIR": str(self.root),
+                    "ARMADA_DEVICE_ENV": str(self.script("device-env", f"cat <<'END'{THOR}END")),
+                    "THOR_SCREEN_COMMAND": str(SCREEN)}
+
+    def screen(self, *args):
+        return subprocess.run([SCREEN, *args], env=self.env, capture_output=True, text=True)
+
+    def press(self):
+        (self.root / "shell").unlink(missing_ok=True)
+        subprocess.run([AYN], env=self.env, capture_output=True, check=False)
+        return (self.root / "shell").read_text().split()[-2:]
+
+    def saved(self):
+        return json.loads((self.root / "thor/screens.json").read_text())
+
+    def test_off_and_on(self):
+        self.assertEqual(self.screen("bottom", "off").returncode, 0)
+        self.assertEqual(self.saved(), {"top": True, "bottom": False})
+        self.assertEqual(self.screen().stdout, "top on\nbottom off\n")
+        self.assertIn("msg action focus-monitor DSI-2", (self.root / "log").read_text())
+        self.assertEqual((self.root / "keyboard").read_text(), "DSI-2\n")
+        self.assertEqual(self.screen("bottom", "on").returncode, 0)
+        self.assertEqual(self.saved(), {"top": True, "bottom": True})
+        self.assertEqual((self.root / "keyboard").read_text(), "DSI-1\n")
+
+    def test_one_always_stays_on(self):
+        for first, second in (("top", "bottom"), ("bottom", "top")):
+            self.screen(first, "off")
+            self.assertNotEqual(self.screen(second, "off").returncode, 0)
+            self.assertEqual(self.screen(second).stdout, "on\n")
+            self.screen(first, "on")
+
+    def test_two_at_once(self):
+        both = [subprocess.Popen([SCREEN, name, "off"], env=self.env, stderr=subprocess.DEVNULL) for name in ("top", "bottom")]
+        self.assertEqual(sorted(p.wait() for p in both), [0, 1])
+
+    def test_says_when_it_did_not_work(self):
+        self.put("stuck", "")
+        self.assertNotEqual(self.screen("top", "off").returncode, 0)
+        self.assertFalse((self.root / "thor/screens.json").exists())
+
+    def test_refuses_unknown(self):
+        for args in (("left",), ("top", "maybe"), ("top", "on", "now")):
+            self.assertNotEqual(self.screen(*args).returncode, 0)
+        self.assertFalse((self.root / "log").exists())
+
+    def test_button(self):
+        self.assertEqual(self.press(), ["ayn", "false"])
+        self.screen("bottom", "off")
+        self.assertEqual(self.press(), ["ayn", "true"])
+        self.assertEqual(self.screen("bottom").stdout, "on\n")
+
+    def test_button_without_the_shell(self):
+        self.put("crashed", "")
+        self.screen("top", "off")
+        self.press()
+        self.assertEqual(self.screen("top").stdout, "on\n")
+
+
+class PadTest(Case):
+    """The controller in the desktop, with Armada's script replaced by one that writes down what it applies."""
+
+    def setUp(self):
+        super().setUp()
+        self.log = self.root / "log"
+        self.pad = self.root / "input/input9/id"
+        self.pad.mkdir(parents=True)
+        (self.pad / "vendor").write_text("0001\n")
+        (self.pad / "product").write_text("0b12\n")
+
+    def start(self, what, chosen="deck-uhid", stuck=""):
+        """stuck: InputPlumber does nothing until the restart that ends it."""
+        if stuck:
+            (self.root / "stuck").write_text(stuck)
+        systemctl = self.script("systemctl", f"""
+echo "$*" >>{self.log}.restarts
+[[ $(wc -l <{self.log}.restarts) -lt $(<{self.root}/stuck) ]] || rm {self.root}/stuck
+""")
+        control = self.put("controller-type", f"""
+def available_types(): return ["deck-uhid", "xbox-series"]
+def load_type(types): return "{chosen}"
+def target_devices(value): return [value, "keyboard", "mouse", "touchpad"]
+def apply_with_retry(value):
+    assert target_devices(value) == [value, "keyboard", "mouse"]
+    import os
+    print(value, file=open("{self.log}", "a"))
+    if not os.path.exists("{self.root}/stuck"):
+        print("045e" if value == "xbox-series" else "0001", file=open("{self.pad}/vendor", "w"))
+    return True
+""")
+        (self.root / "proc").mkdir(exist_ok=True)
+        return subprocess.Popen([PAD, what], env={"PATH": os.environ["PATH"], "THOR_CONTROLLER_TYPE": str(control),
+                                                  "THOR_PROC": str(self.root / "proc"), "THOR_STEAM_GRACE": "1",
+                                                  "THOR_VIRTUAL_INPUT": str(self.root / "input"), "THOR_SYSTEMCTL": str(systemctl)})
+
+    def applied(self):
+        return self.log.read_text().split() if self.log.exists() else []
+
+    def test_switches(self):
+        self.assertEqual([self.start("xbox").wait(), self.start("chosen").wait()], [0, 0])
+        self.assertEqual(self.applied(), ["xbox-series", "deck-uhid"])
+
+    def test_restarts_a_stuck_inputplumber(self):
+        restarts = self.root / "log.restarts"
+        self.assertEqual(self.start("xbox", stuck="1").wait(), 0)
+        self.assertEqual(self.applied(), ["xbox-series"] * 2)
+        self.assertEqual(restarts.read_text().split("restart ")[1:], ["inputplumber.service armada-controller-type.service\n"])
+        restarts.unlink()
+        self.assertEqual(self.start("chosen", stuck="9").wait(), 1)
+        self.assertEqual(len(restarts.read_text().splitlines()), 3)
+
+    def test_leaves_other_types_alone(self):
+        for what in ("xbox", "chosen"):
+            self.assertEqual(self.start(what, "ds5").wait(), 0)
+        self.assertEqual(self.applied(), [])
+
+    def test_while_steam_runs(self):
+        steam = subprocess.Popen(["sleep", "2.5"])
+        entry = self.root / f"proc/{steam.pid}"
+        entry.mkdir(parents=True)
+        (entry / "exe").symlink_to("/home/x/Steam/steamrtarm64/steam")
+        pad = self.start("steam")
+        steam.wait()
+        self.assertEqual(self.applied(), ["deck-uhid"])
+        (entry / "exe").unlink()
+        self.assertEqual(pad.wait(10), 0)
+        self.assertEqual(self.applied(), ["deck-uhid", "xbox-series"])
+
+    def test_steam_that_never_starts(self):
+        self.assertEqual(self.start("steam").wait(10), 0)
+        self.assertEqual(self.applied(), ["deck-uhid", "xbox-series"])
 
 
 class PlasmaScreensTest(Case):
@@ -274,6 +427,16 @@ class ShareTest(unittest.TestCase):
     def test_other_windows_still_leave(self):
         self.assertPlan(self.decide((1, "client", "top", True), (2, "client", "bottom", True), (3, "files", "bottom")),
                         guest=2, leave=3)
+
+    def test_search(self):
+        def search(text):
+            names = ["Dolphin", "Firefox", "kitty", "Pond Settings", "Steam", "Test Fire"]
+            return self.ask(f"search({json.dumps(names)}, {json.dumps(text)}, name => name)", [])
+        self.assertEqual(len(search(" ")), 6)
+        self.assertEqual(search("s"), ["Pond Settings", "Steam", "Test Fire"])
+        self.assertEqual(search("FI"), ["Firefox", "Test Fire"])
+        self.assertEqual(search("tt"), ["kitty", "Pond Settings"])
+        self.assertEqual(search("x y"), [])
 
     def test_choice(self):
         def choice(windows, guest, top, **state):

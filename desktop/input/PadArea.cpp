@@ -93,6 +93,8 @@ PadArea::PadArea(QQuickItem *parent) : QQuickItem(parent), m_keyboard(this), m_t
 }
 
 PadArea::~PadArea() {
+    // It still says that the text field is left, when the corrections are gone.
+    m_field.disconnect(this);
     releaseAll();
     // What was typed is learned once it's over.
     forgetText();
@@ -108,7 +110,8 @@ void PadArea::componentComplete() {
         return !m_field.isKnown() ? Result::Unknown : m_field.before().endsWith(text) ? Result::Same : Result::Different;
     });
     connect(m_corrections.get(), &Corrections::changed, this, &PadArea::arrangeSuggestions);
-    connect(&m_field, &TextField::entered, this, [this]() { m_corrections->setEnabled(!m_field.isSecret()); });
+    connect(&m_field, &TextField::entered, this, [this]() { m_corrections->setEnabled(m_corrects && !m_field.isSecret()); });
+    m_corrections->setEnabled(m_corrects);
     QQuickItem::componentComplete();
     arrange();
 }
@@ -147,6 +150,24 @@ void PadArea::scrollSideways(int amount) {
 void PadArea::forgetText() {
     if (m_corrections)
         m_corrections->forget();
+}
+
+void PadArea::setOutput(InputSink *output) {
+    if (m_output == output)
+        return;
+    releaseAll();
+    forgetText();
+    m_output = output;
+    emit outputChanged();
+}
+
+void PadArea::setCorrects(bool corrects) {
+    if (m_corrects == corrects)
+        return;
+    m_corrects = corrects;
+    forgetText();
+    if (m_corrections)
+        m_corrections->setEnabled(m_corrects && !m_field.isSecret());
 }
 
 void PadArea::setReadsText(bool reads) {

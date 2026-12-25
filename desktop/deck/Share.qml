@@ -4,9 +4,9 @@ import "." as Deck
 import ".." as Shell
 
 // Whether the app gets this screen for its second window.
-Shell.Card {
+Deck.Plate {
   id: root
-  height: 48
+  height: 44
   readonly property string app: Deck.State.choice
   readonly property string name: (app && DesktopEntries.heuristicLookup(app)?.name) || app
 

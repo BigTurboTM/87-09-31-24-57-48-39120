@@ -9,7 +9,7 @@ done
 id -u armada >/dev/null 2>&1 || useradd -u 1000 -d /var/home/armada armada
 mkdir -p /var/home/armada
 chown armada: /var/home/armada
-usermod -aG video,render,input armada 2>/dev/null || true
+usermod -aG video,render,input,wheel armada 2>/dev/null || true
 
 # The card with two connectors, and any other one, which niri has to ignore.
 for card in /dev/dri/card*; do
@@ -43,9 +43,21 @@ run() { runuser -u armada -- env HOME=/var/home/armada XDG_RUNTIME_DIR=/run/user
 chmod a+rw /dev/uinput
 systemctl start steamos-manager.service
 
+# InputPlumber as on the Thor, except that it can't recognize this machine as one.
+mkdir -p /etc/inputplumber/devices.d
+sed '/^matches:/,/^$/c matches: []\n' /usr/share/inputplumber/devices/50-ayn_thor.yaml >/etc/inputplumber/devices.d/00-test.yaml
+mkdir -p /run/systemd/system/inputplumber.service.d
+printf '[Service]\nEnvironment=LOG_LEVEL=debug\n' >/run/systemd/system/inputplumber.service.d/90-test.conf
+systemctl daemon-reload
+systemctl start inputplumber.service || true
+
+cat /pipes/core_pattern >/proc/sys/kernel/core_pattern
+
 status=0
+run /test/pad.sh || { status=$?; journalctl -b -u inputplumber --no-pager | tail -60; }
 run /test/default.sh || status=$?
 run /test/desktop.py || status=$?
+((status == 0)) || journalctl -b -u inputplumber --no-pager | grep -iE 'target device|defer|error|warn' | tail -40 || true
 # Armada's Plasma desktops, on two screens of KWin's own.
 sed -e 's/=DSI-2$/=Virtual-1/' -e 's/=DSI-1$/=Virtual-0/' \
     < <(ARMADA_MODEL="AYN Thor" /usr/libexec/armada/device-env) >/run/plasma-env
