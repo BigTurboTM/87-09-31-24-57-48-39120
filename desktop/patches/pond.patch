@@ -1,3 +1,29 @@
+diff --git a/config/kitty/etc/kitty.conf b/config/kitty/etc/kitty.conf
+index dc79289..2850005 100644
+--- a/config/kitty/etc/kitty.conf
++++ b/config/kitty/etc/kitty.conf
+@@ -2,3 +2,5 @@ background_opacity 0.70
+ dynamic_background_opacity yes
+ font_family JetBrains Mono
+ watcher /usr/share/pond-interface/config/kitty/agent-status.py
++# It comes with the system's updates.
++update_check_interval 0
+diff --git a/config/kitty/kitty.conf b/config/kitty/kitty.conf
+index b029b9a..8d7404a 100644
+--- a/config/kitty/kitty.conf
++++ b/config/kitty/kitty.conf
+@@ -1,7 +1,8 @@
+-# Replace current-theme.conf with your own file or symlink to change themes.
+-include current-theme.conf
++# Your own settings go below, and are never overwritten. For other colors,
++# replace the second line.
++include /usr/share/pond-interface/config/kitty/etc/kitty.conf
++include /usr/share/pond-interface/config/kitty/current-theme.conf
+ 
+-# Defaults are in /etc/xdg/kitty/kitty.conf. Uncommment below to override.
+ # background_opacity 0.70
+ # dynamic_background_opacity yes
+ # font_family JetBrains Mono
 diff --git a/config/niri/cfg/animation.kdl b/config/niri/cfg/animation.kdl
 index 4c6827b..88a71f4 100644
 --- a/config/niri/cfg/animation.kdl
@@ -17,9 +43,8 @@ index 1abef55..cd80bc5 100644
      Mod+Shift+ESCAPE                     { show-hotkey-overlay; }
  
      // ─── Applications ───
--    Mod+Return                          hotkey-overlay-title="Open Terminal: Kitty" { spawn "kitty"; }
+     Mod+Return                          hotkey-overlay-title="Open Terminal: Kitty" { spawn "kitty"; }
 -    Mod+E                               hotkey-overlay-title="File Manager: Nautilus" { spawn "nautilus"; }
-+    Mod+Return                          hotkey-overlay-title="Open Terminal: Konsole" { spawn "konsole"; }
 +    Mod+E                               hotkey-overlay-title="File Manager: Dolphin" { spawn "dolphin"; }
  
      // Shell defaults: uncomment and edit to override with personal settings.
@@ -152,7 +177,7 @@ index 3d3d98b..77d16b8 100644
    function hasSidebar(name) { return sidebars.includes(name); }
    function sidebarFor(name) { return hasSidebar(name) ? name : sidebars[0] ?? ""; }
 diff --git a/shell/NiriMsg.qml b/shell/NiriMsg.qml
-index 66ecaf6..7f0d4cb 100644
+index 66ecaf6..bb3b122 100644
 --- a/shell/NiriMsg.qml
 +++ b/shell/NiriMsg.qml
 @@ -3,6 +3,7 @@ import QtQuick
@@ -190,6 +215,16 @@ index 66ecaf6..7f0d4cb 100644
      }
      _recompute();
    }
+@@ -306,7 +307,8 @@ Singleton {
+   function _mapWindow(w) {
+     return {
+       id: w.id, pid: w.pid, workspaceId: w.workspace_id, isFocused: !!w.is_focused,
+-      isFloating: w.is_floating, layout: w.layout, appId: w.app_id || ""
++      isFloating: w.is_floating, layout: w.layout, appId: w.app_id || "",
++      isFullscreen: !!w.is_fullscreen, fullscreenOutput: w.requested_fullscreen_output ?? ""
+     };
+   }
+ 
 diff --git a/shell/PanelBorder.qml b/shell/PanelBorder.qml
 index b589009..a44ba65 100644
 --- a/shell/PanelBorder.qml

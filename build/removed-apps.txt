@@ -29,6 +29,10 @@ plasma-systemmonitor
 qmlkonsole
 spectacle
 
+# Replaced by kitty. Dolphin's terminal panel (F4) goes with it.
+konsole
+konsole-part
+
 # KDE Connect
 kde-connect
 kde-connect-libs

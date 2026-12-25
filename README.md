@@ -56,6 +56,8 @@ On a Thor that had Plasma before, the first start after the update changes the c
 
 Apps open on the top screen and sit side by side in a row. Each fills the screen, and Resize lets two share it. The bottom screen is a keyboard and trackpad that stay there. A window that ends up on that screen moves to the top one.
 
+Apps that use both screens are the exception. When one fills both, its lower window covers the keyboard until it closes. Swipe up from the bottom edge to bring the keyboard over it, and again to put it away. Azahar, melonDS and Cemu open their second window like any other, so it is moved to the bottom screen for them. For other apps with two windows, Apps has a switch for this, and it also takes the screen away from an app. The choices are kept in `~/.config/pond-interface/bottom-screen.json`.
+
 - **Apps** shows your apps, volume and brightness in place of the letters, and goes back to them.
 - **Close** closes the app on the top screen.
 - **Suggestions** for a word with a mistake appear on the trackpad after the space. Tap one to use it, or swipe it away. They are for English, and never appear for passwords.
@@ -66,6 +68,8 @@ Apps open on the top screen and sit side by side in a row. Each fills the screen
 - **Game Mode** is in Settings, with the power buttons, and in the apps as "Return to Game Mode". Leaving the desktop closes your apps.
 
 The screens turn off after 5 idle minutes, and on battery the Thor sleeps after 15. Settings, System, Sleep changes both.
+
+The terminal is [kitty](https://sw.kovidgoyal.net/kitty/), as in Pond, with your settings in `~/.config/kitty/kitty.conf`. Plasma uses it too. To open something else with Super+Enter, change that line in `~/.config/niri/cfg/keybinds.kdl`, its title too.
 
 Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a change there stops the desktop from starting, the next start sets the settings aside as `~/.config/niri.broken-<date>` and begins with fresh ones.
 
@@ -102,9 +106,9 @@ Off by default: network name announcements, company logins, hard disk monitoring
 
 ## Apps
 
-What's left: Bazaar, Dolphin, Firefox, Konsole, Return to Game Mode, Steam and System Update, plus whatever you install.
+What's left: Bazaar, Dolphin, Firefox, kitty, Return to Game Mode, Steam and System Update, plus whatever you install.
 
-**Deleted:** Heroic, Protontricks, Waydroid, KDE Connect, Fedora's crash reporter, Armada's installer, and small utilities like Filelight and Help Center. The list is `build/removed-apps.txt`. The build stops if something we keep needs one of them. Bazaar can install many of them again.
+**Deleted:** Heroic, Protontricks, Waydroid, KDE Connect, Konsole, Fedora's crash reporter, Armada's installer, and small utilities like Filelight and Help Center. The list is `build/removed-apps.txt`. The build stops if something we keep needs one of them. Bazaar can install many of them again.
 
 **Hidden**, because something needs them:
 
