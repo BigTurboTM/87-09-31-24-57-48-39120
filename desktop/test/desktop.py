@@ -12,6 +12,7 @@ import zipfile
 RESULTS = pathlib.Path("/results")
 HOME = pathlib.Path(os.environ["HOME"])
 CONFIG = HOME / ".config/niri"
+CHOICES = HOME / ".config/pond-interface/bottom-screen.json"
 ENV = dict(line.split("=", 1) for line in pathlib.Path("/run/test.env").read_text().split("\n") if line)
 TOP, BOTTOM = ENV["TEST_TOP"], ENV["TEST_BOTTOM"]
 failures = []
@@ -99,6 +100,9 @@ def prepare():
     (CONFIG / "cfg/test.kdl").write_text("debug {\n    " + "\n    ".join(debug) + "\n}\n")
     with open(CONFIG / "config.kdl", "a", encoding="utf-8") as f:
         f.write('\ninclude "./cfg/test.kdl"\n')
+    # The shell only notices changes to a file that was there when it started.
+    CHOICES.parent.mkdir(exist_ok=True)
+    CHOICES.write_text("{}")
 
 
 def start():
@@ -344,6 +348,45 @@ def main():
 
     reported("the Apps key brings the letters back too", lambda got: got == "e", tap(*apps), tap(*apps), tap(*e))
 
+    def on_bottom():
+        spaces = [w["id"] for w in niri("workspaces") if w["output"] == BOTTOM]
+        return [w["id"] for w in windows() if w["workspace_id"] in spaces]
+
+    def second():
+        return [w for w in windows() if w["title"] == "Second" and w["id"] in on_bottom() and w["is_fullscreen"]]
+
+    def two_screens(full):
+        subprocess.run(["niri", "msg", "action", "spawn", "--", "env", f"FULL={full}", f"TEST_TOP={TOP}",
+                        f"TEST_BOTTOM={BOTTOM}", "qs", "-p", "/test/two-screens.qml"], check=False)
+
+    swipe_up = swipe(0.5, 0.995, 0.5, 0.7, 0.25)
+    two_screens("1")
+    wait("an app for both screens gets the bottom one", second, 30)
+    time.sleep(4)
+    wait("and keeps it", second, 1)
+    picture("4-app-for-both")
+    wait("behind it, the keyboard waits", lambda: layers(BOTTOM).get("pond-deck") == "Top", 1)
+    swipe_up()
+    wait("a swipe up brings the keyboard over it", lambda: layers(BOTTOM).get("pond-deck") == "Overlay", 3)
+    tap(*apps)()
+    picture("4-app-keyboard")
+    swipe_up()
+    wait("another one puts it away", lambda: layers(BOTTOM).get("pond-deck") == "Top" and second(), 3)
+    CHOICES.write_text('{"org.quickshell": false}')
+    wait("it can be kept from the bottom screen", lambda: not on_bottom(), 5)
+    subprocess.run(["pkill", "-f", "two-screens.qml"], check=False)
+    CHOICES.write_text('{"org.quickshell": true}')
+    two_screens("")
+    wait("one that opens two normal windows can get it too", second, 30)
+    time.sleep(1)
+    wait("with the first one in use", lambda: niri("focused-window")["title"] == "First", 3)
+    subprocess.run(["pkill", "-f", "two-screens.qml"], check=False)
+    wait("when it closes, the keyboard is back",
+         lambda: "pond-deck-edge" not in layers(BOTTOM) and niri("focused-output")["name"] == TOP, 5)
+    subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
+    time.sleep(1)
+    reported("and types", lambda got: got == "e", tap(*e))
+
     # niri starts the shell again when it's gone.
     x, y = KEYS["e"]
     with open("/pipes/touch", "w", encoding="ascii") as pipe:
@@ -361,10 +404,6 @@ def main():
     wait("a key that was down when the shell crashed goes up", quiet)
     time.sleep(3)
     reported("and the keyboard is back", lambda got: got == "e", tap(*e))
-
-    def on_bottom():
-        spaces = [w["id"] for w in niri("workspaces") if w["output"] == BOTTOM]
-        return [w["id"] for w in windows() if w["workspace_id"] in spaces]
 
     subprocess.run(["niri", "msg", "action", "move-window-to-monitor-down"], check=False)
     wait("a window moved to the bottom screen goes back", lambda: not on_bottom(), 5)

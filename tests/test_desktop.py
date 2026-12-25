@@ -192,5 +192,75 @@ class AddChoiceTest(Case):
         self.assertIn(name, result.stderr)
 
 
+class ShareTest(unittest.TestCase):
+    """Who gets the bottom screen."""
+
+    def ask(self, call, windows, **state):
+        state = {"uses": {}, "accepted": [], **state}
+        code = (REPO / "desktop/deck/share.js").read_text().replace(".pragma library", "")
+        fields = ("id", "app", "output", "full", "asked", "floating")
+        given = [dict(zip(fields, (*window, *(False, "", False)[len(window) - 3:]))) for window in windows]
+        code += f"""
+            const windows = {json.dumps(given)}, state = {json.dumps(state)};
+            console.log(JSON.stringify({call}));"""
+        return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+
+    def decide(self, *windows, **state):
+        return self.ask('decide(windows, "bottom", state.uses, state.accepted)', windows, **state)
+
+    def assertPlan(self, plan, guest=0, bring=0, leave=0):
+        self.assertEqual(plan, {"guest": guest, "bring": bring, "leave": leave})
+
+    def test_normal_apps_stay_on_top(self):
+        self.assertPlan(self.decide((1, "files", "top"), (2, "files", "top")))
+        self.assertPlan(self.decide((1, "files", "top"), (2, "files", "bottom")), leave=2)
+        self.assertPlan(self.decide((1, "files", "top"), (2, "files", "bottom", True)), leave=2)
+
+    def test_app_that_fills_both_screens(self):
+        first = (1, "client", "top", True, "top")
+        self.assertPlan(self.decide(first, (2, "client", "top", True, "bottom")), bring=2)
+        self.assertPlan(self.decide(first, (2, "client", "bottom", True, "bottom")), guest=2)
+        self.assertPlan(self.decide(first, (2, "client", "top", True, "bottom"), uses={"client": False}))
+        self.assertPlan(self.decide(first, (2, "client", "bottom", True, "bottom"), uses={"client": False}), leave=2)
+        # Whichever comes first.
+        self.assertPlan(self.decide((2, "client", "top", True, "top"), (1, "client", "top", True, "bottom")), bring=1)
+
+    def test_full_screen_app_that_chose_the_wrong_screen(self):
+        self.assertPlan(self.decide((1, "game", "top", True, "bottom")))
+        self.assertPlan(self.decide((1, "game", "bottom", True, "bottom")), leave=1)
+        self.assertPlan(self.decide((1, "game", "top"), (2, "game", "top", True, "bottom")))
+        self.assertPlan(self.decide((1, "game", "top", True, "bottom"), (2, "game", "top", True, "bottom")))
+
+    def test_first_window_comes_back(self):
+        self.assertPlan(self.decide((2, "client", "bottom", True, "bottom"), accepted=[2]), guest=2)
+
+    def test_app_with_two_normal_windows(self):
+        uses = {"emulator": True}
+        first = (1, "emulator", "top")
+        self.assertPlan(self.decide(first, uses=uses))
+        self.assertPlan(self.decide(first, (2, "emulator", "top", False, "", True), uses=uses))
+        self.assertPlan(self.decide(first, (3, "emulator", "top"), uses=uses), bring=3)
+        self.assertPlan(self.decide(first, (3, "emulator", "bottom"), uses=uses), bring=3)
+        self.assertPlan(self.decide(first, (3, "emulator", "bottom", True), uses=uses, accepted=[3]), guest=3)
+        # It has the bottom screen already, whatever opened first.
+        self.assertPlan(self.decide((1, "emulator", "bottom", True), (3, "emulator", "top", True), uses=uses), guest=1)
+        # Dragged back to the top screen.
+        self.assertPlan(self.decide(first, (3, "emulator", "top", True), uses=uses, accepted=[3]))
+
+    def test_other_windows_still_leave(self):
+        self.assertPlan(self.decide((1, "client", "top", True), (2, "client", "bottom", True), (3, "files", "bottom")),
+                        guest=2, leave=3)
+
+    def test_choice(self):
+        def choice(windows, guest, top, **state):
+            return self.ask(f"choice(windows, {guest}, {top}, state.uses)", windows, **state)
+        one, two = (1, "files", "top"), (2, "files", "top")
+        self.assertEqual(choice([one], 0, 1), "")
+        self.assertEqual(choice([one, two], 0, 1), "files")
+        self.assertEqual(choice([one], 0, 1, uses={"files": False}), "files")
+        self.assertEqual(choice([one, (3, "client", "bottom")], 3, 1), "client")
+        self.assertEqual(choice([one], 0, 0), "")
+
+
 if __name__ == "__main__":
     unittest.main()
