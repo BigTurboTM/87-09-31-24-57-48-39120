@@ -35,6 +35,11 @@ void PadKeyboard::press(const PadKey* key)
         return;
     }
 
+    // The other thumb is still on it. Programs only take a key that goes up in between.
+    if (m_Pressed.contains(key)) {
+        release(key);
+    }
+
     // The next letter must not inherit a modifier that the previous one used up
     releaseSpent();
     for (bool& used : m_Held) {

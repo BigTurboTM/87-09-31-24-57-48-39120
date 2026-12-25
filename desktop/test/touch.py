@@ -3,8 +3,10 @@
 
 Reads commands from a pipe: <top|bottom> <x0> <y0> <x1> <y1> <seconds> <fingers>
                          or: mouse <dx> <dy>
+                         or: type <ms between reports> <x>,<y>,<down>,<up> ...
 Positions are fractions of the screen as it is held, and are turned into the
 panel's own, sideways, coordinates here. More fingers go beside the first.
+Typing is on the bottom screen, with the times of each tap in ms. Taps can overlap.
 Usage: touch.py <pipe>
 """
 
@@ -62,6 +64,41 @@ def emit(fd, *events):
         os.write(fd, struct.pack("llHHi", 0, 0, kind, code, value))
 
 
+def type_taps(fd, size, interval, taps):
+    """Type like on the Thor's lower panel.
+
+    It gives a finger the lowest free number, and the driver looks at it every few
+    ms. If a finger lifts in between and the next one gets its number, that looks
+    like one finger that moved.
+    """
+    taps = sorted(taps, key=lambda tap: tap[2])
+    numbers = []
+    for i, (_, _, down, _) in enumerate(taps):
+        used = {numbers[j] for j in range(i) if taps[j][3] > down}
+        numbers.append(min(set(range(10)) - used))
+    start = time.monotonic()
+    before, tracking, report = {}, 30000, 0
+    while before or report * interval <= taps[-1][3]:
+        now = report * interval
+        time.sleep(max(0, start + now / 1000 - time.monotonic()))
+        fingers = {number: tap for number, tap in zip(numbers, taps) if tap[2] <= now < tap[3]}
+        events = []
+        for slot in sorted(before.keys() | fingers.keys()):
+            events.append((EV_ABS, SLOT, slot))
+            if slot not in fingers:
+                events.append((EV_ABS, TRACKING, -1))
+                continue
+            if slot not in before:
+                tracking += 1
+                events.append((EV_ABS, TRACKING, tracking))
+            x, y, *_ = fingers[slot]
+            events += [(EV_ABS, MT_X, int((1 - y) * (size[0] - 1)) + report % 2), (EV_ABS, MT_Y, int(x * (size[1] - 1)))]
+        if events:
+            emit(fd, *events, (EV_KEY, BTN_TOUCH, 1 if fingers else 0))
+        before = fingers
+        report += 1
+
+
 def main(pipe):
     devices = {name: create(f"{name}_touchscreen", size) for name, size in SIZES.items()}
     mouse = create_mouse()
@@ -78,6 +115,11 @@ def main(pipe):
                         emit(mouse, (EV_REL, REL_X, dx // 50), (EV_REL, REL_Y, dy // 50))
                         time.sleep(0.01)
                     print(line.strip(), flush=True)
+                    continue
+                if name == "type":
+                    taps = [tuple(map(float, tap.split(","))) for tap in numbers[1:]]
+                    type_taps(devices["bottom"], SIZES["bottom"], float(numbers[0]), taps)
+                    print(f"typed {len(taps)}", flush=True)
                     continue
                 x0, y0, x1, y1, seconds, fingers = map(float, numbers)
                 fd, (width, height) = devices[name], SIZES[name]

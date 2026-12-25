@@ -6,6 +6,7 @@
 #include <QScreen>
 #include <cstdlib>
 #include <cstring>
+#include <linux/input-event-codes.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -68,6 +69,10 @@ bool VirtualInput::createKeyboard() {
     if (written) {
         m_keyboard = zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(m_keyboardManager, wayland()->seat());
         zwp_virtual_keyboard_v1_keymap(m_keyboard, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, fd, size);
+        // If we stopped in the middle of a key, programs still repeat it.
+        for (int code = KEY_ESC; code <= KEY_DELETE; code++)
+            zwp_virtual_keyboard_v1_key(m_keyboard, time(), code, WL_KEYBOARD_KEY_STATE_RELEASED);
+        zwp_virtual_keyboard_v1_modifiers(m_keyboard, 0, 0, 0, 0);
         flush();
     }
     if (fd >= 0)

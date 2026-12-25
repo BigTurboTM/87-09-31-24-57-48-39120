@@ -30,6 +30,8 @@ Item {
     id: light
     source: root.picture
     units: Qt.size(area.width / area.unit, area.height / area.unit)
+    // Fast typing comes first.
+    paused: area.typing
     onLooked: root.looked()
   }
 
