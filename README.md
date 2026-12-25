@@ -55,6 +55,8 @@ On a Thor that had Plasma before, the first start after the update changes the c
 
 Apps open on the top screen and sit side by side in a row. Each fills the screen, and Resize lets two share it. The bottom screen is a keyboard and trackpad that stay there. A window that ends up on that screen moves to the top one.
 
+Apps that use both screens are the exception. When one fills both, its lower window covers the keyboard until it closes. Swipe up from the bottom edge to bring the keyboard over it, and again to put it away. Azahar, melonDS and Cemu open their second window like any other, so it is moved to the bottom screen for them. For other apps with two windows, Apps has a switch for this, and it also takes the screen away from an app. The choices are kept in `~/.config/pond-interface/bottom-screen.json`.
+
 - **Apps** shows your apps, volume and brightness in place of the letters, and goes back to them.
 - **Close** closes the app on the top screen.
 - **Suggestions** for a word with a mistake appear on the trackpad after the space. Tap one to use it, or swipe it away. They are for English, and never appear for passwords.
