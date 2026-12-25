@@ -566,6 +566,23 @@ private slots:
         QCOMPARE(editor.text, QByteArray("thank "));
     }
 
+    // As in a terminal, which doesn't tell its text
+    void theNextWordIsSuggestedBesideUndo()
+    {
+        Editor editor;
+        PadKeyboard keyboard(&editor);
+        Corrections corrections(&keyboard, m_Memory.get());
+        typeInto(keyboard, corrections, " teh ");
+        const QString fix = QString("teh %1 the").arg(QChar(0x2192));
+        QTRY_COMPARE(corrections.labels().value(0), fix);
+        corrections.choose(fix);
+        QCOMPARE(editor.text, QByteArray(" the "));
+        typeInto(keyboard, corrections, "keyb");
+        QCOMPARE(corrections.labels().mid(0, 2), QStringList({ "Undo the", "keyboard" }));
+        corrections.choose("keyboard");
+        QCOMPARE(editor.text, QByteArray(" the keyboard "));
+    }
+
     void aMissingApostropheIsAddedAndCanBeUndone()
     {
         Editor editor;

@@ -317,8 +317,6 @@ private:
 };
 
 int main(int argc, char **argv) {
-    // Otherwise Qt drops all but the last of the moves between two pictures.
-    qputenv("QML_NO_TOUCH_COMPRESSION", "1");
     QStandardPaths::setTestModeEnabled(true);
     QGuiApplication app(argc, argv);
     AreaTest test;

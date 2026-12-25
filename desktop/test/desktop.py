@@ -282,8 +282,9 @@ def main():
     # "teh" as a new word. It goes back over "eh ".
     reported("a word with a mistake can be fixed", lambda got: got == " teh \x7f\x7f\x7fhe ",
              tap(*space), tap(*t), tap(*e), tap(*h), tap(*space), lambda: picture("3-suggestion"), tap(*SUGGESTION))
+    # Until the next word is finished, the first place is for undoing the fix.
     reported("a word can be finished with a tap", lambda got: got == "keyboard ",
-             *(tap(*KEYS[letter]) for letter in "keyb"), lambda: picture("3-word"), tap(*SUGGESTION))
+             *(tap(*KEYS[letter]) for letter in "keyb"), lambda: picture("3-word"), tap(0.5, SUGGESTION[1]))
     picture("3-keyboard")
 
     # xterm's mouse reports: ESC [ < what ; column ; row, then M for pressed and m for let go.

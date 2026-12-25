@@ -78,6 +78,10 @@ int toLinux(int vk) {
 } // namespace
 
 PadArea::PadArea(QQuickItem *parent) : QQuickItem(parent), m_keyboard(this), m_trackpad(this) {
+    // Otherwise Qt drops all but the last of a finger's moves between two pictures. If one
+    // takes long, a swipe looks like a jump then, and a letter is lost if the panel missed
+    // a lift. Qt reads this at the first touch.
+    qputenv("QML_NO_TOUCH_COMPRESSION", "1");
     setAcceptTouchEvents(true);
     setAcceptedMouseButtons(Qt::LeftButton);
     m_typingEnds.setSingleShot(true);
