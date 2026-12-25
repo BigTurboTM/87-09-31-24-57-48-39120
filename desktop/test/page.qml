@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Fills the top screen with a color. "show" fades to another one and then keeps still.
+// Fills the top screen with a color. "paint" fades to another one and then keeps still.
 ShellRoot {
   Window {
     id: page
@@ -26,7 +26,7 @@ ShellRoot {
   }
   IpcHandler {
     target: "page"
-    function show(color: string): void {
+    function paint(color: string): void {
       page.to = color;
       page.steps = 8;
     }

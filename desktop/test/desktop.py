@@ -175,7 +175,7 @@ def reflection():
 
     took = []
     for color, strong, weak in (("#e02020", 0, 2), ("#2020e0", 2, 0)) * 4:
-        subprocess.run([*page, "ipc", "call", "page", "show", color], check=False)
+        subprocess.run([*page, "ipc", "call", "page", "paint", color], check=False)
         start = time.monotonic()
         while (now := light())[strong] < 2.5 * now[weak] and time.monotonic() < start + 4:
             time.sleep(0.02)
