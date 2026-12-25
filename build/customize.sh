@@ -100,6 +100,16 @@ with open(sys.argv[1], "w", encoding="utf-8") as f:
 PY
 "$repo/build/hide-apps.py" "$repo/build/hidden-apps.txt"
 
+# --- Keyboard in Game Mode ---
+# Armada Control's switch for the bottom screen now shows ours. Only a label, so not worth stopping for.
+label="Run Plasma Mobile on the second display"
+control=/usr/share/decky-plugins/armada-control/dist/index.js
+if grep -qF "$label" "$control"; then
+    sed -i "s/$label/Show the keyboard and trackpad on it in Game Mode/" "$control"
+else
+    echo "::warning::Armada Control describes its bottom screen switch differently now"
+fi
+
 # --- Background programs ---
 # tuned sets its own CPU governor over the chosen power profile. Armada dropped
 # it after 20261109, so it may be missing.

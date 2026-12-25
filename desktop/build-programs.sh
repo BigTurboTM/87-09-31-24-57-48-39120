@@ -151,6 +151,7 @@ build_input() {
     mkdir -p "$qml"
     cp -r "$work/input/Thor/Input" "$qml/Input"
     find "$work/input" -maxdepth 1 -name 'libthor_input.so*' -exec cp -a -t "$qml/Input" {} +
+    install -D -s -m 0755 "$work/input/thor-game-keyboard" "$out/usr/libexec/thor/game-keyboard"
 }
 
 # --- Pond's fonts ---

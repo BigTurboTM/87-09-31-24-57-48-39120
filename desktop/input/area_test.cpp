@@ -6,17 +6,18 @@
 
 #include <linux/input-event-codes.h>
 
-// In place of the compositor.
 static QList<std::pair<int, bool>> sent;
-VirtualInput::VirtualInput(QObject *parent) : QObject(parent) {}
-VirtualInput::~VirtualInput() = default;
-void VirtualInput::setScreen(const QString &) {}
-void VirtualInput::key(int code, bool pressed) { sent.append({code, pressed}); }
-void VirtualInput::move(qreal, qreal) {}
-void VirtualInput::button(int, bool) {}
-void VirtualInput::scroll(qreal, qreal) {}
 
 namespace {
+
+// In place of the compositor.
+class Output : public InputSink {
+public:
+    void key(int code, bool pressed) override { sent.append({code, pressed}); }
+    void move(qreal, qreal) override {}
+    void button(int, bool) override {}
+    void scroll(qreal, qreal) override {}
+};
 
 class Area : public PadArea {
 public:
@@ -38,7 +39,7 @@ private slots:
         m_window = std::make_unique<QQuickWindow>();
         m_window->resize(496, 432);
         m_area = new Area(m_window->contentItem());
-        m_area->setProperty("output", QVariant::fromValue(&m_output));
+        m_area->setProperty("output", QVariant::fromValue<InputSink *>(&m_output));
         m_area->setSize(m_window->size());
         m_window->show();
         QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
@@ -183,7 +184,7 @@ private:
     }
 
     std::unique_ptr<QPointingDevice> m_device{QTest::createTouchDevice()};
-    VirtualInput m_output;
+    Output m_output;
     std::unique_ptr<QQuickWindow> m_window;
     Area *m_area = nullptr;
 };
