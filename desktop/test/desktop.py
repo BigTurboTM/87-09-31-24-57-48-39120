@@ -12,6 +12,7 @@ import zipfile
 RESULTS = pathlib.Path("/results")
 HOME = pathlib.Path(os.environ["HOME"])
 CONFIG = HOME / ".config/niri"
+CHOICES = HOME / ".config/pond-interface/bottom-screen.json"
 ENV = dict(line.split("=", 1) for line in pathlib.Path("/run/test.env").read_text().split("\n") if line)
 TOP, BOTTOM = ENV["TEST_TOP"], ENV["TEST_BOTTOM"]
 failures = []
@@ -99,6 +100,9 @@ def prepare():
     (CONFIG / "cfg/test.kdl").write_text("debug {\n    " + "\n    ".join(debug) + "\n}\n")
     with open(CONFIG / "config.kdl", "a", encoding="utf-8") as f:
         f.write('\ninclude "./cfg/test.kdl"\n')
+    # The shell only notices changes to a file that was there when it started.
+    CHOICES.parent.mkdir(exist_ok=True)
+    CHOICES.write_text("{}")
 
 
 def start():
@@ -292,15 +296,13 @@ def main():
         return [w["id"] for w in windows() if w["workspace_id"] in spaces]
 
     def second():
-        return [w for w in windows() if w["title"] == "Second" and w["id"] in on_bottom()
-                and w["layout"]["window_size"] == [496, 432]]
+        return [w for w in windows() if w["title"] == "Second" and w["id"] in on_bottom() and w["is_fullscreen"]]
 
     def two_screens(full):
         subprocess.run(["niri", "msg", "action", "spawn", "--", "env", f"FULL={full}", f"TEST_TOP={TOP}",
                         f"TEST_BOTTOM={BOTTOM}", "qs", "-p", "/test/two-screens.qml"], check=False)
 
     swipe_up = swipe(0.5, 0.995, 0.5, 0.7, 0.25)
-    choices = HOME / ".config/pond-interface/bottom-screen.json"
     two_screens("1")
     wait("an app for both screens gets the bottom one", second, 30)
     time.sleep(4)
@@ -313,11 +315,10 @@ def main():
     picture("4-app-keyboard")
     swipe_up()
     wait("another one puts it away", lambda: layers(BOTTOM).get("pond-deck") == "Top" and second(), 3)
-    choices.parent.mkdir(exist_ok=True)
-    choices.write_text('{"org.quickshell": false}')
+    CHOICES.write_text('{"org.quickshell": false}')
     wait("it can be kept from the bottom screen", lambda: not on_bottom(), 5)
     subprocess.run(["pkill", "-f", "two-screens.qml"], check=False)
-    choices.write_text('{"org.quickshell": true}')
+    CHOICES.write_text('{"org.quickshell": true}')
     two_screens("")
     wait("one that opens two normal windows can get it too", second, 30)
     time.sleep(1)

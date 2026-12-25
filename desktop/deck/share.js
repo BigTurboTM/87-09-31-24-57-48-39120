@@ -15,29 +15,28 @@ function windowsOf(windows, app) {
 }
 
 // Windows have an id, an app, an output, and say whether they are floating or
-// cover their screen. "uses" says for each app whether the user gave it the
-// bottom screen (true) or kept the keyboard there (false). "accepted" has the
-// windows that got the screen before.
+// full-screen and which output they "asked" to be full-screen on. "uses" says for
+// each app whether the user gave it the bottom screen (true) or kept the keyboard
+// there (false). "accepted" has the windows that got the screen before.
 //
 // Returns the ids of the window that the bottom screen belongs to, of one that
-// should be brought there, and of one that has to leave. "lone" is set if that
-// one covers the screen like the second window of an app whose first is missing.
+// should be brought there, and of one that has to leave.
 function decide(windows, bottom, uses, accepted) {
-  const result = { guest: 0, bring: 0, leave: 0, lone: false };
-  const partner = w => windowsOf(windows, w.app).some(other => other.id !== w.id && other.output !== bottom);
+  const result = { guest: 0, bring: 0, leave: 0 };
+  // Together with another one, it fills both screens. Alone, it's a full-screen
+  // app that chose the wrong screen.
+  const fillsBoth = w => w.full && windowsOf(windows, w.app).some(other =>
+    other.id !== w.id && other.full && other.output !== bottom && other.asked !== bottom);
   const there = windows.filter(w => w.output === bottom).sort((a, b) => b.id - a.id);
-  const guests = there.filter(w => uses[w.app] !== false && (accepted.includes(w.id) || w.full && partner(w)));
+  const guests = there.filter(w => uses[w.app] !== false && (accepted.includes(w.id) || fillsBoth(w)));
   result.guest = guests[0]?.id ?? 0;
   for (const w of windows) {
     // The user may have moved it back.
-    if (uses[w.app] !== true || accepted.includes(w.id) || guests.some(guest => guest.app === w.app)) continue;
-    if (windowsOf(windows, w.app)[1]?.id === w.id) result.bring = w.id;
+    if (uses[w.app] === false || accepted.includes(w.id) || guests.some(guest => guest.app === w.app)) continue;
+    const second = uses[w.app] === true && windowsOf(windows, w.app)[1]?.id === w.id;
+    if (second || w.asked === bottom && w.output !== bottom && fillsBoth(w)) result.bring = w.id;
   }
-  for (const w of there) {
-    if (guests.includes(w) || w.id === result.bring) continue;
-    result.leave = w.id;
-    result.lone = w.full && uses[w.app] !== false && !partner(w);
-  }
+  for (const w of there) if (!guests.includes(w) && w.id !== result.bring) result.leave = w.id;
   return result;
 }
 

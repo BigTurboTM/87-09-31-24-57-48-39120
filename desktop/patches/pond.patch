@@ -152,7 +152,7 @@ index 3d3d98b..77d16b8 100644
    function hasSidebar(name) { return sidebars.includes(name); }
    function sidebarFor(name) { return hasSidebar(name) ? name : sidebars[0] ?? ""; }
 diff --git a/shell/NiriMsg.qml b/shell/NiriMsg.qml
-index 66ecaf6..7f0d4cb 100644
+index 66ecaf6..bb3b122 100644
 --- a/shell/NiriMsg.qml
 +++ b/shell/NiriMsg.qml
 @@ -3,6 +3,7 @@ import QtQuick
@@ -190,6 +190,16 @@ index 66ecaf6..7f0d4cb 100644
      }
      _recompute();
    }
+@@ -306,7 +307,8 @@ Singleton {
+   function _mapWindow(w) {
+     return {
+       id: w.id, pid: w.pid, workspaceId: w.workspace_id, isFocused: !!w.is_focused,
+-      isFloating: w.is_floating, layout: w.layout, appId: w.app_id || ""
++      isFloating: w.is_floating, layout: w.layout, appId: w.app_id || "",
++      isFullscreen: !!w.is_fullscreen, fullscreenOutput: w.requested_fullscreen_output ?? ""
+     };
+   }
+ 
 diff --git a/shell/PanelBorder.qml b/shell/PanelBorder.qml
 index b589009..a44ba65 100644
 --- a/shell/PanelBorder.qml

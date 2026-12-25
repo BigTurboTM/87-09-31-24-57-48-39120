@@ -49,10 +49,8 @@ Singleton {
     const workspaces = Shell.NiriMsg.workspaces;
     return Object.values(Shell.NiriMsg._windows).map(w => {
       const output = workspaces.find(workspace => workspace.id === w.workspaceId)?.output ?? "";
-      const screen = Quickshell.screens.find(screen => screen.name === output);
-      const size = w.layout?.window_size;
-      return {id: w.id, app: w.appId, floating: w.isFloating, focused: w.isFocused, output: output,
-        full: !!screen && !!size && size[0] > screen.width - 1 && size[1] > screen.height - 1};
+      return {id: w.id, app: w.appId, floating: w.isFloating, output: output,
+        full: w.isFullscreen, asked: w.fullscreenOutput};
     });
   }
   property var accepted: []
@@ -83,8 +81,7 @@ Singleton {
   }
 
   Timer {
-    // Such an app may still be opening its first window.
-    interval: root.plan?.lone ? 3000 : 300
+    interval: 300
     repeat: true
     running: (!!root.plan?.leave || !!root.plan?.bring) && !!root.targetName && !Shell.NiriMsg.dragOrigin
     onTriggered: {
@@ -98,7 +95,7 @@ Singleton {
     niri(["move-window-to-monitor", "--id", window.id, targetName]);
   }
   function bring(window) {
-    const first = Share.windowsOf(windows, window.app)[0];
+    const first = Share.windowsOf(windows, window.app).find(w => w.id !== window.id);
     accept(window.id);
     // One after the other.
     Quickshell.execDetached(["sh", "-c", `
