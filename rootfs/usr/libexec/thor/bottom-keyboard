@@ -10,9 +10,12 @@ keep=()
 for name in HOME USER LANG XDG_RUNTIME_DIR DISPLAY XAUTHORITY; do
     [[ -z "${!name:-}" ]] || keep+=("$name=${!name}")
 done
+# It keeps an eye on whether this screen is lit.
+screen=$(eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}")" && echo "${ARMADA_SECONDARY_CONNECTOR:-}") || screen=
 # As an X11 window that isn't a game (see desktop/input/game-keyboard.cpp) it is
 # behind every other window here. gamescope has no order for two Wayland ones.
 # Everything in it is sized by the window. Qt's scaling would only add a chance
 # that touches land beside the keys, as it does when there are two screens.
 exec /usr/bin/env -i "${keep[@]}" PATH=/usr/bin QT_QPA_PLATFORM=xcb QT_ENABLE_HIGHDPI_SCALING=0 \
+    THOR_SCREEN="$screen" \
     "${THOR_GAME_KEYBOARD:-/usr/libexec/thor/game-keyboard}"

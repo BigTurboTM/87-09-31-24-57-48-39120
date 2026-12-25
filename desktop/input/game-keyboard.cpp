@@ -2,6 +2,8 @@
 // /usr/libexec/thor/bottom-keyboard starts it.
 
 #include <QDebug>
+#include <QDir>
+#include <QFile>
 #include <QGuiApplication>
 #include <QQmlEngine>
 #include <QQuickView>
@@ -29,6 +31,20 @@ static void giveWay(const QWindow &window) {
     std::free(reply);
 }
 
+// Whether the bottom screen is lit. Without a known screen, it counts as lit.
+static bool isLit() {
+    const QString connector = qEnvironmentVariable("THOR_SCREEN");
+    const QDir screens(qEnvironmentVariable("THOR_SCREENS", "/sys/class/drm"));
+    if (connector.isEmpty())
+        return true;
+    for (const QString &name : screens.entryList({"card*-" + connector}, QDir::Dirs)) {
+        QFile enabled(screens.filePath(name + "/enabled"));
+        if (enabled.open(QFile::ReadOnly))
+            return enabled.readAll().trimmed() == "enabled";
+    }
+    return true;
+}
+
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName("thor-game-keyboard");
@@ -53,5 +69,14 @@ int main(int argc, char **argv) {
     // gamescope only listens once it knows the window, which it has when it makes it active.
     QObject::connect(&view, &QWindow::activeChanged, &view, [&view] { giveWay(view); });
     QTimer::singleShot(2000, &view, [&view] { giveWay(view); });
+
+    // gamescope tries once to light the screen, which can fail while the top one
+    // changes too. It tries again with the next picture, and ours stands still.
+    QTimer light;
+    QObject::connect(&light, &QTimer::timeout, &view, [&view] {
+        if (!isLit())
+            view.update();
+    });
+    light.start(1000);
     return app.exec();
 }
