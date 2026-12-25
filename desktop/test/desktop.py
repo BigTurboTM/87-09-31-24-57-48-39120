@@ -245,9 +245,9 @@ def main():
                  lambda got: got == pangram * 2, lambda: type_fast(pangram * 2, apart, held, interval))
     reported("double letters with two thumbs", lambda got: got == "balloon sleep little " * 2,
              lambda: type_fast("balloon sleep little " * 2, 70, 100))
-    # Longer than programs wait before they repeat a key.
-    reported("a key whose finger is gone goes up by itself", lambda got: 1 < len(got) < 100 and set(got) == {"e"},
-             lambda: type_fast("e", 100, 6000))
+    # Programs repeat it about 25 times a second until then.
+    reported("a key whose finger doesn't move goes up by itself", lambda got: 1 < len(got) < 80 and set(got) == {"e"},
+             lambda: touch("bottom", *e, seconds=6))
     # "teh" as a new word, with the suggestion at the lower left of the trackpad. It goes back over "eh ".
     h, space = (0.597, 0.616), (0.59, 0.912)
     reported("a word with a mistake can be fixed", lambda got: got == " teh \x7f\x7f\x7fhe ",
