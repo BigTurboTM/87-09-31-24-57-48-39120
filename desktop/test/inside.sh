@@ -49,7 +49,7 @@ sed '/^matches:/,/^$/c matches: []\n' /usr/share/inputplumber/devices/50-ayn_tho
 systemctl start inputplumber.service || true
 
 status=0
-run /test/pad.sh || status=$?
+run /test/pad.sh || { status=$?; journalctl -b -u inputplumber --no-pager | tail -60; }
 run /test/default.sh || status=$?
 run /test/desktop.py || status=$?
 # Armada's Plasma desktops, on two screens of KWin's own.

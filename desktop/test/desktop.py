@@ -218,10 +218,10 @@ def main():
     time.sleep(4)
     picture("1-start")
 
-    def controller(vendor):
-        return f"Vendor={vendor}" in pathlib.Path("/proc/bus/input/devices").read_text()
+    def xbox():
+        return "Vendor=045e Product=0b12" in pathlib.Path("/proc/bus/input/devices").read_text()
 
-    wait("games get an Xbox controller", lambda: controller("045e"), 10)
+    wait("games get an Xbox controller", xbox, 10)
 
     helper = subprocess.run(["python3", "/usr/share/pond-interface/shell/settings/system/control.py", "load"],
                             capture_output=True, text=True, check=False).stdout
@@ -494,7 +494,7 @@ def main():
     # steamos-manager leaves a desktop by stopping this target.
     subprocess.run(["systemctl", "--user", "stop", "graphical-session.target"], check=False)
     wait("leaving for Game Mode ends the session", lambda: session.poll() is not None)
-    wait("and gives the controller back", lambda: not controller("045e"), 10)
+    wait("and gives the controller back", lambda: not xbox(), 10)
 
 
 if __name__ == "__main__":

@@ -62,13 +62,13 @@ def create_mouse():
     return fd
 
 
-def create_key(name, key, phys=None):
+def create_key(name, key, phys=None, bus=0x19):
     fd = os.open("/dev/uinput", os.O_WRONLY)
     fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
     fcntl.ioctl(fd, UI_SET_KEYBIT, key)
     if phys:
         fcntl.ioctl(fd, UI_SET_PHYS, phys + b"\0")
-    fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("4H80sI", 0x19, 1, 1, 0x100, name, 0))
+    fcntl.ioctl(fd, UI_DEV_SETUP, struct.pack("4H80sI", bus, 1, 1, 0x100, name, 0))
     fcntl.ioctl(fd, UI_DEV_CREATE)
     return fd
 
@@ -117,7 +117,8 @@ def main(pipe):
     devices = {name: create(f"{name}_touchscreen", size) for name, size in SIZES.items()}
     mouse = create_mouse()
     keys = {"ayn": (create_key(b"test_ayn", KEY_F14), KEY_F14),
-            "aynkey": (create_key(b"gpio-keys-ayn", KEY_F24, b"gpio-keys/input0"), KEY_F24)}
+            # InputPlumber skips virtual devices, except on the Bluetooth bus.
+            "aynkey": (create_key(b"gpio-keys-ayn", KEY_F24, b"gpio-keys/input0", bus=5), KEY_F24)}
     os.mkfifo(pipe)
     os.chmod(pipe, 0o666)
     tracking = 0
