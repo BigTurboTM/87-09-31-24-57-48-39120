@@ -45,6 +45,7 @@ Item {
     // Comes once something has changed there.
     onLooked: if (view.hasContent) view.captureFrame()
     onAction: name => {
+      console.warn("TEMPORARY action", name);
       if (name === "Apps") Deck.State.toggle();
       else if (name === "Overview") Quickshell.execDetached(["niri", "msg", "action", "toggle-overview"]);
       else if (name === "Resize") Deck.State.act("switch-preset-window-width");

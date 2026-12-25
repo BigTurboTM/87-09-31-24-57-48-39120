@@ -222,8 +222,33 @@ def game_keyboard():
     wait("nothing was lost", lambda: " dropped " not in seen.read_text(), 1)
 
 
+def again_and_again():
+    """TEMPORARY: a new desktop each time, a notification, and then the Overview key."""
+    runtime = pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
+    for n in range(12):
+        session = start()
+        time.sleep(1)
+        socket = wait(f"{n}: niri starts", lambda: next(iter(runtime.glob("niri.*.sock")), None))
+        os.environ["NIRI_SOCKET"], os.environ["WAYLAND_DISPLAY"] = str(socket), socket.name.split(".")[1]
+        with open(RESULTS / "events", "w", encoding="utf-8") as events:
+            subprocess.Popen(["sh", "-c", "niri msg -j event-stream | while read -r line; do echo \"$(date +%s.%N) $line\"; done"], stdout=events)
+        wait(f"{n}: keyboard", lambda: layers(BOTTOM).get("pond-deck") == "Top")
+        time.sleep(5)
+        if n % 3 != 2:
+            subprocess.run(["notify-send", "-u", "low", "-a", "Steam", "Download finished"], check=False)
+            wait(f"{n}: a notification", lambda: "pond-island" in layers(TOP), 5)
+            wait(f"{n}: is gone", lambda: "pond-island" not in layers(TOP), 10)
+        for turn in range(2):
+            touch("bottom", 0.806, 0.18)
+            wait(f"{n}: overview {turn}", lambda: niri("overview-state")["is_open"] == (turn == 0), 5)
+        subprocess.run(["systemctl", "--user", "stop", "graphical-session.target"], check=False)
+        wait(f"{n}: ends", lambda: session.poll() is not None)
+        time.sleep(1)
+
+
 def main():
     prepare()
+    again_and_again()
     session = start()
     runtime = pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
     socket = wait("niri starts", lambda: next(iter(runtime.glob("niri.*.sock")), None))
