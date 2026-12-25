@@ -26,7 +26,7 @@ qt_add_qml_module(thor_input
     VERSION 1.0
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Thor/Input"
     SOURCES InputSink.h KeyReader.h VirtualInput.h VirtualInput.cpp KernelInput.h KernelInput.cpp Globals.h Globals.cpp TextField.h TextField.cpp PadArea.h PadArea.cpp
-        ScreenLight.h ScreenLight.cpp ImageTexture.h ImageTexture.cpp ${pad}
+        Gamepad.h Gamepad.cpp ScreenLight.h ScreenLight.cpp ImageTexture.h ImageTexture.cpp ${pad}
     QML_FILES PadView.qml GameKeyboard.qml
 )
 qt_add_shaders(thor_input shaders PREFIX /thor/input BASE pad FILES pad/glass.frag)
@@ -49,4 +49,7 @@ if(Qt6Test_FOUND AND Qt6GuiPrivate_FOUND)
     target_compile_definitions(area_test PRIVATE WORDS="${CMAKE_CURRENT_SOURCE_DIR}/pad/words-en.txt")
     target_include_directories(area_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_libraries(area_test PRIVATE Qt6::GuiPrivate Qt6::Quick Qt6::Test PkgConfig::XKBCOMMON PkgConfig::WAYLAND)
+
+    qt_add_executable(gamepad_test gamepad_test.cpp Gamepad.h Gamepad.cpp)
+    target_link_libraries(gamepad_test PRIVATE Qt6::Qml Qt6::Test)
 endif()

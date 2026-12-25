@@ -51,6 +51,20 @@ printf '[Service]\nEnvironment=LOG_LEVEL=debug\n' >/run/systemd/system/inputplum
 systemctl daemon-reload
 systemctl start inputplumber.service || true
 
+# The container only has the devices from before it started. This brings the controllers that InputPlumber makes.
+while sleep 0.3; do
+    for node in /dev/input/{event,js}*; do
+        [[ -e /sys/class/input/${node##*/} ]] || rm -f "$node" || true
+    done
+    for device in /sys/class/input/{event,js}*; do
+        node=/dev/input/${device##*/}
+        [[ ! -e $node ]] && IFS=: read -r major minor <"$device/dev" || continue
+        mknod -m 0666 "$node" c "$major" "$minor" || true
+    done
+done 2>/dev/null &
+nodes=$!
+trap 'kill "$nodes"' EXIT
+
 cat /pipes/core_pattern >/proc/sys/kernel/core_pattern
 
 status=0

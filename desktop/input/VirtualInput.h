@@ -39,6 +39,8 @@ public:
     void move(qreal dx, qreal dy) override;
     void button(int code, bool pressed) override;
     void scroll(qreal dx, qreal dy) override;
+    // Scrolls the window with the focus, wherever the mouse is.
+    Q_INVOKABLE void scrollFocused(qreal dx, qreal dy);
 
 signals:
     void screenChanged();
@@ -48,6 +50,7 @@ private:
     bool createKeyboard();
     void createPointer();
     void destroyPointer();
+    void scroll(zwlr_virtual_pointer_v1 *pointer, qreal dx, qreal dy);
     void flush();
 
     QString m_screen;
@@ -58,4 +61,5 @@ private:
     zwp_virtual_keyboard_v1 *m_keyboard = nullptr;
     zwlr_virtual_pointer_manager_v1 *m_pointerManager = nullptr;
     zwlr_virtual_pointer_v1 *m_pointer = nullptr;
+    zwlr_virtual_pointer_v1 *m_focusPointer = nullptr;
 };

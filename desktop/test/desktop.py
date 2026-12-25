@@ -97,6 +97,13 @@ def mouse(*moves):
         time.sleep(1)
 
 
+def pad(kind, code, value, seconds=0.1):
+    """Hold something on the controller."""
+    with open("/pipes/touch", "w", encoding="ascii") as pipe:
+        pipe.write(f"pad {kind} {code} {value} {seconds}\n")
+    time.sleep(seconds + 0.4)
+
+
 def ayn():
     with open("/pipes/touch", "w", encoding="ascii") as pipe:
         pipe.write("ayn\n")
@@ -382,6 +389,49 @@ def main():
     picture("4-trackpad")
     wait("the window keeps the focus",
          lambda: niri("focused-window")["id"] == focused["id"] and niri("focused-output")["name"] == TOP)
+
+    # InputPlumber gets these from the Thor's own controller, as its driver sends them.
+    button, stick = 1, 3
+    enter = lambda: pad(button, 0x130, 1)
+    up, right_arrow = lambda: pad(button, 0x220, 1), lambda: pad(button, 0x223, 1)
+    reported("the d-pad is the arrow keys", lambda got: got == "\x1b[A\x1b[C", up, right_arrow)
+    reported("the lower button is Enter", lambda got: got == "\r", enter)
+    reported("the other buttons do nothing", lambda got: got == "\r", lambda: pad(button, 0x131, 1), enter)
+    mouse((0, 5000))
+    reported("the right stick scrolls the window with the focus, wherever the mouse is",
+             lambda got: "\x1b[<65;" in got and "\x1b[<64;" not in got, lambda: pad(stick, 4, 1200, 0.3))
+    reported("and back up", lambda got: "\x1b[<64;" in got and "\x1b[<65;" not in got, lambda: pad(stick, 4, -1200, 0.3))
+    picture("4-gamepad")
+
+    # A game is a program that has the controller open.
+    node = next(event.name for event in pathlib.Path("/sys/class/input").glob("event*")
+                if (event / "device/id/product").read_text().strip() == "0b12")
+    with open(f"/dev/input/{node}", "rb") as opened:
+        game = subprocess.Popen(["sleep", "1000"], stdin=opened)
+    time.sleep(1)
+    before = len(log.read_bytes())
+    for step in (enter, up, lambda: pad(stick, 4, 1200, 0.3)):
+        step()
+    wait("a game has the controller for itself", lambda: len(log.read_bytes()) == before, 1)
+    web = HOME / "typed-web"
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty", "--class", "org.mozilla.firefox", "-o", "background_opacity=1",
+                    "sh", "-c", f"stty raw -echo; cat > {web}"], check=True, stdout=subprocess.DEVNULL)
+    wait("a browser opens", lambda: niri("focused-window")["app_id"] == "org.mozilla.firefox" and web.exists(), 30)
+    time.sleep(1)
+    enter()
+    wait("the controller works in it all the same", lambda: web.read_bytes() == b"\r", 5)
+    browser = niri("focused-window")["id"]
+    subprocess.run(["niri", "msg", "action", "fullscreen-window", "--id", str(browser)], check=False)
+    time.sleep(2)
+    enter()
+    wait("but not in a full-screen page that uses it", lambda: web.read_bytes() == b"\r", 1)
+    subprocess.run(["niri", "msg", "action", "close-window", "--id", str(browser)], check=False)
+    game.kill()
+    game.wait()
+    wait("the browser closes", lambda: browser not in [w["id"] for w in windows()], 5)
+    subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
+    time.sleep(1)
+    reported("after the game, the controller works again", lambda got: got == "\r", enter)
 
     reported("the Apps key brings the letters back too", lambda got: got == "e", tap(*apps), tap(*apps), tap(*e))
 

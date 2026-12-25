@@ -42,6 +42,8 @@ VirtualInput::~VirtualInput() {
     // Without a connection, Qt has cleaned up already.
     if (qGuiApp && wayland()) {
         destroyPointer();
+        if (m_focusPointer)
+            zwlr_virtual_pointer_v1_destroy(m_focusPointer);
         if (m_keyboard)
             zwp_virtual_keyboard_v1_destroy(m_keyboard);
         if (m_keyboardManager)
@@ -147,15 +149,26 @@ void VirtualInput::button(int code, bool pressed) {
 
 void VirtualInput::scroll(qreal dx, qreal dy) {
     createPointer();
-    if (!m_pointer)
-        return;
+    if (m_pointer)
+        scroll(m_pointer, dx, dy);
+}
+
+void VirtualInput::scrollFocused(qreal dx, qreal dy) {
+    // Our niri takes one that is for no screen to the window with the focus.
+    if (!m_focusPointer && m_pointerManager)
+        m_focusPointer = zwlr_virtual_pointer_manager_v1_create_virtual_pointer(m_pointerManager, wayland()->seat());
+    if (m_focusPointer)
+        scroll(m_focusPointer, dx, dy);
+}
+
+void VirtualInput::scroll(zwlr_virtual_pointer_v1 *pointer, qreal dx, qreal dy) {
     if (dx)
-        zwlr_virtual_pointer_v1_axis(m_pointer, time(), WL_POINTER_AXIS_HORIZONTAL_SCROLL, wl_fixed_from_double(dx));
+        zwlr_virtual_pointer_v1_axis(pointer, time(), WL_POINTER_AXIS_HORIZONTAL_SCROLL, wl_fixed_from_double(dx));
     if (dy)
-        zwlr_virtual_pointer_v1_axis(m_pointer, time(), WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_double(dy));
+        zwlr_virtual_pointer_v1_axis(pointer, time(), WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_double(dy));
     // niri drops a source that comes before the movement. The trackpad glides by
     // itself, which programs would add to if this were called a finger.
-    zwlr_virtual_pointer_v1_axis_source(m_pointer, WL_POINTER_AXIS_SOURCE_CONTINUOUS);
-    zwlr_virtual_pointer_v1_frame(m_pointer);
+    zwlr_virtual_pointer_v1_axis_source(pointer, WL_POINTER_AXIS_SOURCE_CONTINUOUS);
+    zwlr_virtual_pointer_v1_frame(pointer);
     flush();
 }

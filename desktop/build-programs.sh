@@ -169,7 +169,7 @@ build_input() {
     cmake -S "$repo/desktop/input" -B "$work/input" -DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON >/dev/null
     cmake --build "$work/input" -j"$(nproc)" >/dev/null
     local test
-    for test in pad_test area_test; do
+    for test in pad_test area_test gamepad_test; do
         QT_QPA_PLATFORM=offscreen "$work/input/$test" >"$work/pad.log" 2>&1 || { cat "$work/pad.log"; die "the keyboard's tests failed"; }
     done
     mkdir -p "$qml"
