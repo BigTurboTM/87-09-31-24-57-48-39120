@@ -407,6 +407,7 @@ class SuspendTest(Case):
     def setUp(self):
         super().setUp()
         self.put("wakeup_count", "7\n")
+        self.put("uptime", "812.34 3000.10\n")
         self.put("state", "closed")
         self.put("journal", "")
         # Each run of Armada's program records the armed count and takes its result from a list.
@@ -432,6 +433,7 @@ exit "$(sed -n "${n}p" "$ROOT/results")"
                                ARMADA_INPUT_LIB=str(self.root / "input-lib"),
                                THOR_DISPATCH=str(self.root / "bin/dispatch"),
                                THOR_WAKEUP_COUNT=str(self.root / "wakeup_count"),
+                               THOR_UPTIME=str(self.root / "uptime"),
                                PATH=f"{self.root / 'bin'}:{os.environ['PATH']}", **env)
         runs = self.root / "runs"
         return result.returncode, runs.read_text().split() if runs.exists() else []
@@ -452,6 +454,23 @@ exit "$(sed -n "${n}p" "$ROOT/results")"
     def test_skips_sleep_when_the_lid_was_reopened_before_it_began(self):
         self.put("state", "open")
         self.put("journal", "Lid closed.\n")
+        self.assertEqual(self.sleep(0), (0, []))
+
+    def test_the_power_button_still_sleeps_right_after_opening_the_lid(self):
+        self.put("state", "open")
+        self.put("journal", "Lid closed.\nLid opened.\nPower key pressed short.\n")
+        self.assertEqual(self.sleep(0)[0], 0)
+        self.assertTrue((self.root / "runs").exists())
+
+    def test_waits_for_startup_to_finish_with_the_lid_closed(self):
+        self.put("uptime", "12.00 3.00\n")
+        self.put("bin/sleep", '#!/bin/bash\necho "31.00 3.00" >"$ROOT/uptime"\necho slept >>"$ROOT/waited"\n', 0o755)
+        self.assertEqual(self.sleep(0), (0, ["7"]))
+        self.assertEqual((self.root / "waited").read_text(), "slept\n")
+
+    def test_stays_awake_when_the_lid_opens_during_startup(self):
+        self.put("uptime", "12.00 3.00\n")
+        self.put("bin/sleep", '#!/bin/bash\necho open >"$ROOT/state"\n', 0o755)
         self.assertEqual(self.sleep(0), (0, []))
 
     def test_notices_the_lid_opening_while_it_arms(self):
