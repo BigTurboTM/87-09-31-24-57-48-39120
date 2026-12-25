@@ -68,7 +68,7 @@ steam=/usr/libexec/armada/launch-steam
 sed -i 's|^    steam_args=(-steamdeck)$|&\n    systemctl --user --no-block start thor-desktop-steam.service 2>/dev/null \|\| true|' "$steam"
 bash -n "$steam"
 [[ $(/usr/libexec/armada/controller-type get) == deck-uhid ]] || die "Armada has another default controller"
-for name in load_type available_types apply_with_retry; do
+for name in load_type available_types target_devices apply_with_retry; do
     grep -q "^def $name(" /usr/libexec/armada/controller-type || die "controller-type has no $name any more"
 done
 
@@ -105,6 +105,8 @@ systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch}.service
 runtime=$(mktemp -d)
 XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-desktop-{pad,steam}.service
 rm -rf "$runtime"
+[[ $(systemd-analyze cat-config systemd/logind.conf | grep '^HoldoffTimeoutSec=' | tail -n 1) == HoldoffTimeoutSec=5s ]] ||
+    die "something else sets how long the lid is ignored"
 
 # --- Updates ---
 "$repo/build/own-updates.py" "$THOR_IMAGE" "$THOR_VERSION"

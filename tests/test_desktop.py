@@ -215,7 +215,9 @@ class PadTest(Case):
         control = self.put("controller-type", f"""
 def available_types(): return ["deck-uhid", "xbox-series"]
 def load_type(types): return "{chosen}"
+def target_devices(value): return [value, "keyboard", "mouse", "touchpad"]
 def apply_with_retry(value):
+    assert target_devices(value) == [value, "keyboard", "mouse"]
     print(value, file=open("{self.log}", "a"))
     return True
 """)

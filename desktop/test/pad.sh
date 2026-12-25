@@ -45,6 +45,13 @@ wait_for "after Steam, the Xbox controller is back" 30 xbox
 systemctl --user stop thor-desktop-pad.service
 wait_for "after the desktop, the chosen one is back" 5 deck
 
+for round in {1..10}; do
+    systemctl --user start thor-desktop-pad.service
+    wait_for "round $round: Xbox" 5 xbox
+    systemctl --user stop thor-desktop-pad.service
+    wait_for "round $round: the chosen one" 5 deck
+done
+
 if ((failed)); then
     systemctl --user status --no-pager -l thor-desktop-pad.service thor-desktop-steam.service
     grep -E '^(I|N):' /proc/bus/input/devices
