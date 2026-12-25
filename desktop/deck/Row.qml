@@ -31,7 +31,6 @@ Rectangle {
     IconImage {
       anchors.fill: parent
       visible: root.isApp
-      asynchronous: true
       source: root.isApp ? root.icon : ""
     }
     Image {

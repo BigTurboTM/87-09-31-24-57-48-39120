@@ -888,7 +888,7 @@ index 826587a..83fc13e 100644
      }
  
 diff --git a/shell/minimap/Map.qml b/shell/minimap/Map.qml
-index 1739db1..c45a616 100644
+index 1739db1..ca9c762 100644
 --- a/shell/minimap/Map.qml
 +++ b/shell/minimap/Map.qml
 @@ -21,6 +21,13 @@ Shell.Card {
@@ -905,7 +905,15 @@ index 1739db1..c45a616 100644
    readonly property real expandedOpacity:
        collapseProgress < 0.56 ? 1 : 0
    readonly property real collapsedOpacity:
-@@ -136,7 +143,7 @@ Shell.Card {
+@@ -79,7 +86,6 @@ Shell.Card {
+     width: 32
+     height: 32
+     visible: false
+-    asynchronous: true
+     source: root.iconColorQueue[0] ?? ""
+     onReadyChanged: if (ready) Qt.callLater(capture)
+     onSourceChanged: if (ready) Qt.callLater(capture)
+@@ -136,7 +142,7 @@ Shell.Card {
    width: Shell.Theme.lerp(Shell.Theme.sidebarCardExpandedWidth,
        Shell.Theme.sidebarCardCollapsedWidth, widthProgress)
    height: Math.min(maximumHeight, naturalHeight)
@@ -914,7 +922,7 @@ index 1739db1..c45a616 100644
        ? Shell.Theme.lerp(12, Shell.Theme.sidebarCardRadius, widthProgress)
        : Shell.Theme.sidebarCardRadius
    color: Shell.Theme.translucent
-@@ -177,21 +184,24 @@ Shell.Card {
+@@ -177,21 +183,24 @@ Shell.Card {
            required property string modelData
  
            readonly property bool own: index === 0
@@ -944,7 +952,7 @@ index 1739db1..c45a616 100644
                ? Shell.Theme.workspaceGridMinimumHeight
                : Shell.Theme.workspaceContentPadding * 2
                  + visibleRowCount * Shell.Theme.workspaceControlSize
-@@ -216,7 +226,7 @@ Shell.Card {
+@@ -216,7 +225,7 @@ Shell.Card {
            visible: shownProgress > 0
            width: sections.width
            height: shownProgress * (header
@@ -953,7 +961,7 @@ index 1739db1..c45a616 100644
            Behavior on shownProgress { Shell.Motion { duration: 220 } }
            Behavior on openProgress { Shell.Motion { duration: 220 } }
  
-@@ -235,7 +245,7 @@ Shell.Card {
+@@ -235,7 +244,7 @@ Shell.Card {
              visible: section.header && root.collapseProgress === 0
              x: -expandedLayer.x
              width: Shell.Theme.sidebarCardExpandedWidth
@@ -962,7 +970,7 @@ index 1739db1..c45a616 100644
  
              FontMetrics {
                id: displayMetrics
-@@ -246,25 +256,28 @@ Shell.Card {
+@@ -246,25 +255,28 @@ Shell.Card {
                id: displayName
                x: 12
                y: 15 + displayMetrics.capitalHeight - baselineOffset
@@ -999,7 +1007,7 @@ index 1739db1..c45a616 100644
              DropArea {
                id: displayDrop
                anchors.fill: parent
-@@ -275,7 +288,7 @@ Shell.Card {
+@@ -275,7 +287,7 @@ Shell.Card {
  
            Item {
              id: sectionBody
@@ -1008,7 +1016,7 @@ index 1739db1..c45a616 100644
              width: parent.width
              height: section.shownProgress * section.openProgress * section.gridHeight
              clip: section.openProgress < 1 || section.shownProgress < 1
-@@ -287,7 +300,7 @@ Shell.Card {
+@@ -287,7 +299,7 @@ Shell.Card {
                // pointer delivery inside the delegate instead of depending on an
                // out-of-bounds child to receive the grab.
                x: 0
@@ -1017,7 +1025,7 @@ index 1739db1..c45a616 100644
                width: expandedLayer.width
                spacing: Shell.Theme.workspaceRowGap
  
-@@ -309,6 +322,10 @@ Shell.Card {
+@@ -309,6 +321,10 @@ Shell.Card {
                        return [];
                      }
                    }
@@ -1028,7 +1036,7 @@ index 1739db1..c45a616 100644
                    readonly property var activeWindowId: model.activeWindowId
                    property int windowStart: 0
                    property var firstWindowId: null
-@@ -347,7 +364,7 @@ Shell.Card {
+@@ -347,7 +363,7 @@ Shell.Card {
                    property real dragOffset: root.rowOffset(Number(model.workspaceId), workspaceNumber, model.outputName)
                    visible: matchesOutput
                    width: expandedColumn.width
@@ -1037,7 +1045,7 @@ index 1739db1..c45a616 100644
                    z: dragSession.source?.kind === "workspace"
                        && dragSession.source.workspaceId === Number(model.workspaceId) ? 20 : 0
                    transform: Translate { y: expandedWorkspace.dragOffset }
-@@ -358,12 +375,13 @@ Shell.Card {
+@@ -358,12 +374,13 @@ Shell.Card {
                    }
                    Rectangle {
                      x: Shell.Theme.workspaceActiveIndicatorInset - expandedLayer.x
@@ -1054,7 +1062,7 @@ index 1739db1..c45a616 100644
                          : Qt.rgba(Shell.Theme.workspaceActiveIndicatorColor.r,
                                    Shell.Theme.workspaceActiveIndicatorColor.g,
                                    Shell.Theme.workspaceActiveIndicatorColor.b, 0)
-@@ -380,11 +398,14 @@ Shell.Card {
+@@ -380,11 +397,14 @@ Shell.Card {
                      x: -expandedLayer.x
                      y: -Shell.Theme.workspaceRowGap / 2
                      width: Shell.Theme.sidebarCardExpandedWidth
@@ -1072,7 +1080,7 @@ index 1739db1..c45a616 100644
                    }
  
                    HoverHandler { id: rowHover; enabled: expandedLayer.enabled }
-@@ -422,7 +443,7 @@ Shell.Card {
+@@ -422,7 +442,7 @@ Shell.Card {
                            readonly property bool hasWindow:
                                index < expandedWorkspace.windowItems.length
                            readonly property bool addSlot: index === expandedWorkspace.windowItems.length
@@ -1081,7 +1089,7 @@ index 1739db1..c45a616 100644
                                && expandedWorkspace.matchesOutput && !dragSession.active && (rowHover.hovered
                                    || (!expandedWorkspace.model.outputHasWindows && expandedWorkspace.model.isCreationRow))
                            readonly property var windowData: hasWindow
-@@ -458,7 +479,7 @@ Shell.Card {
+@@ -458,7 +478,7 @@ Shell.Card {
  
                            Rectangle {
                              anchors.centerIn: parent
@@ -1090,7 +1098,7 @@ index 1739db1..c45a616 100644
                                  && (!dragSession.active || Shell.Theme.translucent) && !workspaceSlot.translucentDropTarget
                              width: Shell.Theme.workspacePlaceholderDotSize
                              height: Shell.Theme.workspacePlaceholderDotSize
-@@ -476,6 +497,8 @@ Shell.Card {
+@@ -476,6 +496,8 @@ Shell.Card {
                                  && dragSession.source.windowData.winId === workspaceSlot.windowData.winId ? 0 : 1
                              controlSize: workspaceSlot.width
                              windowData: workspaceSlot.windowData
@@ -1099,7 +1107,7 @@ index 1739db1..c45a616 100644
                              onActivated: windowId => root.windowRequested(windowId)
  
                              DragHandler {
-@@ -571,7 +594,11 @@ Shell.Card {
+@@ -571,7 +593,11 @@ Shell.Card {
                            dashPattern: [3, 3]
                            capStyle: ShapePath.RoundCap
                            fillColor: Shell.Theme.workspaceDropFill
@@ -1112,7 +1120,7 @@ index 1739db1..c45a616 100644
                          }
                        }
                      }
-@@ -665,7 +692,23 @@ Shell.Card {
+@@ -665,7 +691,23 @@ Shell.Card {
              }
  
              Column {
@@ -1138,7 +1146,7 @@ index 1739db1..c45a616 100644
                y: Shell.Theme.workspaceContentPadding
                    + section.visibleRowCount * Shell.Theme.workspaceRowPitch
 diff --git a/shell/minimap/WindowIcon.qml b/shell/minimap/WindowIcon.qml
-index 25dea1e..242b506 100644
+index 25dea1e..89d226a 100644
 --- a/shell/minimap/WindowIcon.qml
 +++ b/shell/minimap/WindowIcon.qml
 @@ -13,6 +13,7 @@ Item {
@@ -1167,6 +1175,26 @@ index 25dea1e..242b506 100644
      border.width: root.hovered ? 0 : Shell.Theme.sidebarStrokeWidth
      layer.enabled: root.lifted && !Shell.Theme.translucent
      layer.effect: MultiEffect {
+@@ -61,7 +63,6 @@ Item {
+     width: Shell.Theme.workspaceIconSize * (root.lifted ? Shell.Theme.workspaceDragGlyphScale : 1)
+     height: width
+     source: root.windowData.iconSource || ""
+-    asynchronous: true
+     smooth: true
+     opacity: Shell.Theme.translucent || root.hovered || root.lifted ? 1.0 : 0.9
+ 
+diff --git a/shell/notifications/Card.qml b/shell/notifications/Card.qml
+index f55485c..a3d8539 100644
+--- a/shell/notifications/Card.qml
++++ b/shell/notifications/Card.qml
+@@ -65,7 +65,6 @@ Item {
+     width: root.iconSize
+     height: width
+     source: Notifications.State.iconSource(root.notification || ({}))
+-    asynchronous: true
+     smooth: true
+   }
+ 
 diff --git a/shell/notifications/CloseButton.qml b/shell/notifications/CloseButton.qml
 index 7386987..5bf5b24 100644
 --- a/shell/notifications/CloseButton.qml
@@ -1181,7 +1209,7 @@ index 7386987..5bf5b24 100644
    antialiasing: true
  
 diff --git a/shell/notifications/SidebarCard.qml b/shell/notifications/SidebarCard.qml
-index 3eadba8..72fc965 100644
+index 3eadba8..5655c68 100644
 --- a/shell/notifications/SidebarCard.qml
 +++ b/shell/notifications/SidebarCard.qml
 @@ -10,21 +10,21 @@ Item {
@@ -1231,7 +1259,15 @@ index 3eadba8..72fc965 100644
            font.pixelSize: 13
            verticalAlignment: Text.AlignVCenter
            horizontalAlignment: root.empty ? Text.AlignLeft : Text.AlignHCenter
-@@ -120,7 +120,7 @@ Item {
+@@ -96,7 +96,6 @@ Item {
+             width: Notifications.Style.summaryIconSize
+             height: Notifications.Style.summaryIconSize
+             source: modelData.iconSource || ""
+-            asynchronous: true
+             smooth: true
+             opacity: index === 0 ? 1 : Notifications.Style.secondaryIconOpacity
+           }
+@@ -120,7 +119,7 @@ Item {
  
    MouseArea {
      width: parent.width
@@ -1443,6 +1479,18 @@ index a20f0e1..c7d4209 100644
    readonly property int categoryRadius: 16
    readonly property int staggerInterval: 28
    readonly property int revealDuration: 32
+diff --git a/shell/settings/Tray.qml b/shell/settings/Tray.qml
+index da8be71..a6d9190 100644
+--- a/shell/settings/Tray.qml
++++ b/shell/settings/Tray.qml
+@@ -138,7 +138,6 @@ Item {
+             width: 16
+             height: 16
+             source: button.modelData.icon
+-            asynchronous: true
+             opacity: 0.7
+           }
+ 
 diff --git a/shell/settings/appearance/Accordion.qml b/shell/settings/appearance/Accordion.qml
 index 6edaaab..00a69ff 100644
 --- a/shell/settings/appearance/Accordion.qml

@@ -93,6 +93,8 @@ PadArea::PadArea(QQuickItem *parent) : QQuickItem(parent), m_keyboard(this), m_t
 }
 
 PadArea::~PadArea() {
+    // It still says that the text field is left, when the corrections are gone.
+    m_field.disconnect(this);
     releaseAll();
     // What was typed is learned once it's over.
     forgetText();

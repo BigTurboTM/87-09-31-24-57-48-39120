@@ -28,6 +28,12 @@ cp -r "$theme/icons" "$pond/shell/assets/glass"
 cp "$theme/glass-symbol.svg" "$pond/shell/assets/appearance/"
 cp "$theme/kitty.conf" "$pond/config/kitty/current-theme.conf"
 install -D -m 0644 "$theme/90-thor.gschema.override" -t "$out/usr/share/glib-2.0/schemas"
+# KDE's icon loader crashes the shell if two threads use it, so only ordinary pictures may load in the background.
+background=$(cd "$pond/shell" && grep -rlE 'asynchronous: *true' --include='*.qml' . | sed 's,^\./,,' | sort | xargs)
+if [[ $background != "media/Player.qml settings/appearance/WallpaperTile.qml" ]]; then
+    echo "ERROR: icons may load in the background in one of: $background" >&2
+    exit 1
+fi
 # The words that the keyboard suggests.
 cp "$repo"/desktop/input/pad/{words-en.txt,word-model-en.bin} "$pond/shell/deck/"
 install -D -m 0644 "$repo/desktop/input/pad/words-en.LICENSE.txt" "$out/usr/share/licenses/thor-input/words-en.txt"
