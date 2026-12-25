@@ -53,10 +53,10 @@ XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg fastfetch --show-errors | tee /dev
 fastfetch --show-errors -c "$HOME/.cache/thor/details.jsonc" | grep -q 'OS Age' || die "fastfetch can't read what thor-art made"
 
 # Pond's helpers are Python: everything they import has to be here.
-python3 -I - /usr/share/pond-interface/shell <<'PY' || die "Pond's helpers miss Python modules"
+python3 -I - /usr/share/pond-interface/{shell,wallpaper} <<'PY' || die "Pond's helpers miss Python modules"
 import ast, importlib.util, pathlib, sys
 missing = set()
-for path in pathlib.Path(sys.argv[1]).rglob("*.py"):
+for path in (p for folder in sys.argv[1:] for p in pathlib.Path(folder).rglob("*.py")):
     own = {p.stem for p in [*path.parent.glob("*.py"), *path.parent.parent.glob("*.py")]}
     for node in ast.walk(ast.parse(path.read_text())):
         names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
@@ -65,6 +65,10 @@ for path in pathlib.Path(sys.argv[1]).rglob("*.py"):
                     if n.split(".")[0] not in own and not importlib.util.find_spec(n.split(".")[0])}
 sys.exit("\n".join(sorted(missing)) if missing else 0)
 PY
+
+# Choosing a wallpaper. The helper answers with an error as JSON, too.
+python3 /usr/share/pond-interface/wallpaper/control.py set custom /usr/share/thor/terminal-art/color.png |
+    jq -e '.mode == "custom"' >/dev/null || die "a wallpaper can't be chosen"
 
 # The config the first start writes has to load.
 export THOR_NIRI_SESSION=/usr/bin/true ARMADA_SYSTEMCTL=/usr/bin/true ARMADA_MODEL="AYN Thor"

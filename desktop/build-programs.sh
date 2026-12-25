@@ -24,7 +24,8 @@ fetch() { # <url> <commit> <directory>
 # Installing them would pull newer versions of Armada's own packages into the
 # layer. Anything that is already in the image must therefore not appear here.
 unpack_packages() {
-    local packages=(niri jemalloc xwayland-satellite fastfetch)
+    # PyQt6 reads pictures for Pond's wallpaper settings and thor-art.
+    local packages=(niri jemalloc xwayland-satellite fastfetch python3-pyqt6-base)
 
     # Only needed by the on-screen keyboard, which newer Armada releases have.
     [[ -x /usr/bin/wheekboard ]] || packages+=(gnome-desktop3)
