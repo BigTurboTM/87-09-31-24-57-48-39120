@@ -402,6 +402,20 @@ def main():
     wait("and the keyboard is back", lambda: layers(BOTTOM).get("pond-deck") == "Top" and "osk" not in layers(BOTTOM))
     wait("the sidebar is back on top", lambda: "pond-sidebar" in layers(TOP) and "pond-sidebar" not in layers(BOTTOM))
     picture("4-both-again")
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty"], check=False)
+    wait("a new terminal opens", lambda: len(windows()) == 6, 30)
+    time.sleep(5)
+    picture("4-new-terminal")
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty", "sh", "-c",
+                    f"sleep 3; stty size > {HOME}/terminal-size"], check=False)
+    size = HOME / "terminal-size"
+    wait("a terminal has room for the picture and its frame",
+         lambda: size.exists() and (s := size.read_text().split()) and 23 <= int(s[0]) <= 25 and int(s[1]) >= 75, 20)
+    print("      terminal:", size.read_text().strip(), "(rows, columns)")
+    wait("and that terminal is gone", lambda: len(windows()) == 6, 10)
+    # At its prompt, kitty closes without asking.
+    subprocess.run(["niri", "msg", "action", "close-window"], check=False)
+    wait("and closes without a question", lambda: len(windows()) == 5, 10)
     subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
     time.sleep(1)
     reported("its keys still reach the top screen", lambda got: got == "e", tap(*e))

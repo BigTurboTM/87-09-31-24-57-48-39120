@@ -1,0 +1,30 @@
+#!/usr/bin/bash
+# What kitty opens: a picture with details about the Thor, then the user's shell.
+
+greet() {
+    local rows columns details=(-c ~/.cache/thor/details.jsonc)
+
+    # In a window that shares the screen there is no room for it.
+    read -r rows columns < <(stty size)
+    ((columns >= 72 && rows >= 22)) || return 0
+    timeout --foreground 3 thor-art update
+    # The user's own settings come first.
+    if [[ -e ${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch/config.jsonc || ! -e ${details[1]} ]]; then
+        details=()
+    elif ((columns >= 75 && rows >= 23)); then
+        frame "$columns"
+    fi
+    # fastfetch takes the first program above it that isn't a shell for the terminal.
+    echo bash >/proc/self/comm
+    timeout --foreground 3 fastfetch "${details[@]}"
+    # It leaves its last color on.
+    printf '\e[0m'
+}
+
+# Kitty draws it behind the text. It is open at the bottom, where the prompt is.
+frame() { # <columns>
+    printf '\e_Ga=T,f=100,t=f,c=%d,r=22,C=1,z=-1,q=2;%s\e\\\n' "$1" "$(printf %s ~/.cache/thor/frame.png | base64 -w0)"
+}
+
+[[ "$TERM" != xterm-kitty ]] || greet
+exec kitten run-shell --shell "${SHELL:-/bin/bash}"

@@ -1,0 +1,42 @@
+// Pond's config/fastfetch/config.jsonc, made to fit the Thor's top screen: 75 by 23
+// characters. It can't read the image without ImageMagick, so kitty does that.
+// thor-art makes the picture, and a copy of this file in the wallpaper's color.
+{
+  "logo": {
+    "type": "kitty-direct",
+    "source": "~/.cache/thor/terminal-art.png",
+    "padding": {"top": 0, "left": 3, "right": 3},
+    "width": 26,
+    "height": 20
+  },
+  // Asking kitty for its version can end up as typed text in the shell when kitty answers late.
+  "general": {"detectVersion": false},
+  "display": {
+    "separator": "  ",
+    "brightColor": false,
+    "disableLinewrap": true,
+    "color": {"output": "38;2;158;115;120"},
+    "percent": {"color": {"green": "38;2;158;115;120", "yellow": "38;2;158;115;120", "red": "38;2;158;115;120"}}
+  },
+  "modules": [
+    "break",
+    "break",
+    "break",
+    {"type": "os", "key": "\u001b[1;38;2;226;164;172mOS", "format": "{pretty-name}"},
+    {"type": "kernel", "key": "\u001b[1;38;2;226;164;172mKernel", "format": "{release}"},
+    {"type": "wm", "key": "\u001b[1;38;2;226;164;172mWindow manager", "format": "{pretty-name}"},
+    {"type": "command", "key": "\u001b[1;38;2;226;164;172mTerminal", "text": "kitty --version | cut -d' ' -f1,2"},
+    "break",
+    {"type": "host", "key": "\u001b[1;38;2;226;164;172mDevice", "format": "{name}"},
+    {"type": "cpu", "key": "\u001b[1;38;2;226;164;172mCPU", "format": "{name}"},
+    {"type": "gpu", "key": "\u001b[1;38;2;226;164;172mGPU", "format": "{name}"},
+    {"type": "display", "key": "\u001b[1;38;2;226;164;172mDisplays", "compactType": "original"},
+    // The system itself is a read-only image, so its own disk is always full.
+    {"type": "disk", "key": "\u001b[1;38;2;226;164;172mStorage", "folders": "/var", "format": "{size-used} / {size-total} ({size-percentage})"},
+    {"type": "memory", "key": "\u001b[1;38;2;226;164;172mMemory"},
+    {"type": "swap", "key": "\u001b[1;38;2;226;164;172mSwap"},
+    "break",
+    {"type": "disk", "key": "\u001b[1;38;2;226;164;172mOS Age", "folders": "/var", "format": "{days} days"},
+    {"type": "uptime", "key": "\u001b[1;38;2;226;164;172mUptime"}
+  ]
+}

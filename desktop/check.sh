@@ -42,12 +42,22 @@ printf '[Colors:View]\nBackgroundNormal=255,255,255\n' >"$HOME/.config/kdeglobal
     die "GTK's apps would not be dark"
 # Not grep -q: fc-list fails when nobody reads the rest of its list.
 fc-list | grep '/pond/inter/' >/dev/null || die "the theme's font is missing"
+fc-list | grep 'LibertinusMono' >/dev/null || die "the terminal's font is missing"
+
+# A new terminal's picture takes its color from the wallpaper. Any picture will do as one.
+mkdir -p "$HOME/.config/pond-interface"
+echo '{"mode": "custom", "path": "/usr/share/thor/terminal-art/color.png"}' >"$HOME/.config/pond-interface/wallpaper.json"
+thor-art update || die "thor-art can't color the picture"
+
+# What a new terminal shows. A mistake in the settings would bring back fastfetch's own.
+XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg fastfetch --show-errors | tee /dev/stderr | grep -q 'OS Age' || die "fastfetch doesn't use our settings"
+fastfetch --show-errors -c "$HOME/.cache/thor/details.jsonc" | grep -q 'OS Age' || die "fastfetch can't read what thor-art made"
 
 # Pond's helpers are Python: everything they import has to be here.
-python3 -I - /usr/share/pond-interface/shell <<'PY' || die "Pond's helpers miss Python modules"
+python3 -I - /usr/share/pond-interface/{shell,wallpaper} <<'PY' || die "Pond's helpers miss Python modules"
 import ast, importlib.util, pathlib, sys
 missing = set()
-for path in pathlib.Path(sys.argv[1]).rglob("*.py"):
+for path in (p for folder in sys.argv[1:] for p in pathlib.Path(folder).rglob("*.py")):
     own = {p.stem for p in [*path.parent.glob("*.py"), *path.parent.parent.glob("*.py")]}
     for node in ast.walk(ast.parse(path.read_text())):
         names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
@@ -56,6 +66,10 @@ for path in pathlib.Path(sys.argv[1]).rglob("*.py"):
                     if n.split(".")[0] not in own and not importlib.util.find_spec(n.split(".")[0])}
 sys.exit("\n".join(sorted(missing)) if missing else 0)
 PY
+
+# Choosing a wallpaper. The helper answers with an error as JSON, too.
+python3 /usr/share/pond-interface/wallpaper/control.py set custom /usr/share/thor/terminal-art/color.png |
+    jq -e '.mode == "custom"' >/dev/null || die "a wallpaper can't be chosen"
 
 # The config the first start writes has to load.
 export THOR_NIRI_SESSION=/usr/bin/true ARMADA_SYSTEMCTL=/usr/bin/true ARMADA_MODEL="AYN Thor"

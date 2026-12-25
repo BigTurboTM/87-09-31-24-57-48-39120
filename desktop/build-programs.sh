@@ -32,6 +32,10 @@ unpack_packages() {
     dnf5 -yq download --resolve --setopt=install_weak_deps=False --destdir "$work/rpms" \
         --arch=aarch64 --arch=noarch --disable-repo='terra*' \
         "${packages[@]}"
+    # PyQt6 reads pictures for Pond's wallpaper settings and thor-art. It can ask for a
+    # slightly newer Qt than the image has, so take it alone; check.sh tries it out.
+    dnf5 -yq download --destdir "$work/rpms" --arch=aarch64 --disable-repo='terra*' \
+        python3-pyqt6-base python3-pyqt6-sip
     for rpm in "$work"/rpms/*.rpm; do
         name=$(rpm -qp --qf '%{name}' "$rpm")
         ! rpm -q "$name" >/dev/null || die "$name would replace Armada's own"
@@ -192,7 +196,7 @@ fetch_fonts() {
     fetch_font ibmplexmono/IBMPlexMono-Regular.ttf "$PLEX_MONO_SHA256" IBMPlexMono-Regular.ttf
     fetch_font ibmplexmono/IBMPlexMono-Medium.ttf "$PLEX_MONO_MEDIUM_SHA256" IBMPlexMono-Medium.ttf
     # The terminal.
-    fetch_font 'jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf' "$JETBRAINS_MONO_SHA256" JetBrainsMono.ttf
+    fetch_font libertinusmono/LibertinusMono-Regular.ttf "$LIBERTINUS_MONO_SHA256" LibertinusMono-Regular.ttf
 }
 
 fetch_fonts
