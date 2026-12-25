@@ -62,7 +62,9 @@ Apps that use both screens are the exception. When one fills both, its lower win
 - **Close** closes the app on the top screen.
 - **The AYN button** opens the action center, and closes it again: volume, brightness, a switch for each screen, and Game Mode. If the bottom screen is off, it turns it on first.
 - **Notifications** come down from the top edge in a black bar. Tap one to open it, or push it back up. They stay in the sidebar after that.
-- **Suggestions** for a word with a mistake appear on the trackpad after the space. Tap one to use it, or swipe it away. They are for English, and never appear for passwords.
+- **Numbers and symbols** are small above the letters. Swipe down on a letter to type the one above it. The 123 key has the rest.
+- **Suggestions** are in the bar above the letters: how the word goes on, which one may come next, and fixes for words with a mistake. Tap one to use it, or swipe a fix away to keep your word. A missing apostrophe, as in "dont", is put in by itself if the app tells what is in its text field, and can be undone in the bar. They are for English, and never appear for passwords.
+- **It learns** the words you use and which follow each other, but only from apps that tell what is in their text field, and never from passwords. This stays on the Thor, in `~/.local/share/pond-interface/learned-words.json`. Delete that file to make it forget.
 - **Trackpad:** one finger moves the mouse on the top screen, and a tap clicks. Two fingers scroll, and tap for a right click. Tap and then hold to drag.
 - **Shift, Ctrl and Alt** stay down for the next key when tapped, or work like real ones when held. The keys are a US layout.
 - **Swipe along the bottom edge** of the top screen to move between its windows.
@@ -94,7 +96,7 @@ Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a c
 The bottom screen is the same keyboard and trackpad, in place of Armada's Plasma. Games and Steam see an ordinary keyboard and mouse. It appears while Bottom Screen is on in Armada Control, under Settings; its brightness is there too.
 
 - **Games that use both screens** get the bottom one while they run, and the keyboard returns afterwards. This works for the DS and 3DS emulators (melonDS and Azahar) from Armada's store, and for anything else that opens its own window there, such as Android games and streaming apps.
-- **Suggestions** can't tell a password from other text here, so a word in one could get a suggestion.
+- **Suggestions** can't tell a password from other text here, so a word in one could get a suggestion. It learns nothing here.
 - The keys don't reflect the top screen, as they do on the desktop.
 
 The AYN button does nothing here yet, as before.
@@ -156,4 +158,4 @@ That list is `build/hidden-apps.txt`.
 - `build/`: how the changes (and the early boot image, which has its own copy of the stick driver) are applied and packed
 - `tests/`: `cc -o /tmp/t tests/test_curve.c && /tmp/t`, the same with `test_touch.c`, and `python3 -m unittest discover tests`
 
-The driver patch and the touch driver are GPL-2.0-only, like the drivers they come from. The niri patch is GPL-3.0-or-later, like niri. Pond is BSD-3-Clause, Quickshell is LGPL-3.0-only and its fonts are OFL-1.1. The keyboard and trackpad in `desktop/input/pad` are GPL-3.0-only; its list of words has its own [license](desktop/input/pad/words-en.LICENSE.txt). Images are not signed yet.
+The driver patch and the touch driver are GPL-2.0-only, like the drivers they come from. The niri patch is GPL-3.0-or-later, like niri. Pond is BSD-3-Clause, Quickshell is LGPL-3.0-only and its fonts are OFL-1.1. The keyboard and trackpad in `desktop/input/pad` are GPL-3.0-only; its words, and what it knows about which follow each other, have their own [license](desktop/input/pad/words-en.LICENSE.txt). Images are not signed yet.

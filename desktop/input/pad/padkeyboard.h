@@ -16,6 +16,8 @@ public:
 
     bool isActive(const PadKey* key) const;
     bool isShiftActive() const;
+    // True if no key is down and no modifier waits for the next one
+    bool isIdle() const { return m_Down.isEmpty() && m_Pressed.isEmpty() && m_Latched.isEmpty(); }
 
     void press(const PadKey* key);
     void release(const PadKey* key);
@@ -36,6 +38,9 @@ public:
     void releaseAll();
 
 private:
+    // Shift is only down for a symbol that needs it
+    bool isShiftBrought() const { return m_Pressed.values().contains(true); }
+
     void releaseSpent();
     void modifierDown(int vk);
     void modifierUp(int vk);

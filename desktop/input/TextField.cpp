@@ -24,7 +24,8 @@ struct TextField::Listener {
             self(data)->m_isNew = true;
         },
         .surrounding_text = [](void *data, zwp_input_method_v2 *, const char *text, uint32_t cursor, uint32_t) {
-            self(data)->m_pending.before = QByteArray(text).left(cursor);
+            // Web pages end a line with a space that doesn't break.
+            self(data)->m_pending.before = QByteArray(text).left(cursor).replace("\xC2\xA0", " ");
         },
         .text_change_cause = [](void *, zwp_input_method_v2 *, uint32_t) {},
         .content_type = [](void *data, zwp_input_method_v2 *, uint32_t hint, uint32_t purpose) {

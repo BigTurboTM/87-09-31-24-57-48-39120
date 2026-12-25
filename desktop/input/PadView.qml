@@ -19,6 +19,7 @@ Item {
   // This key stays lit.
   property string litKey: ""
   readonly property color ink: "white"
+  readonly property color softInk: Qt.rgba(1, 1, 1, 0.7)
   readonly property color inkContrast: "#1D1D1F"
 
   // What the ground reflects, or null.
@@ -59,7 +60,6 @@ Item {
     id: area
     anchors.fill: parent
     pixelScale: Screen.devicePixelRatio
-    suggestionFont: Qt.font({family: root.fontFamily, weight: Font.Medium})
     onAction: name => root.action(name)
 
     Rectangle {
@@ -90,63 +90,90 @@ Item {
         Accessible.role: Accessible.Button
         Accessible.name: modelData.label || "Space"
 
+        // The symbol is small above the letter. A swipe pulls it down in the letter's
+        // place, as on an iPad.
+        readonly property string label: area.shift ? modelData.shifted : modelData.label
+        readonly property string symbol: area.shift ? modelData.shiftedSymbol : modelData.symbol
+        readonly property bool hasSymbol: symbol !== "" && symbol !== label
+        readonly property real swipe: hasSymbol ? area.swipeOn(index, area.revision) : 0
+
         Text {
-          anchors.fill: parent
-          anchors.margins: parent.width * 0.04
-          text: area.shift ? slot.modelData.shifted : slot.modelData.label
+          x: parent.width * 0.04
+          y: slot.hasSymbol ? (0.1 + 0.3 * slot.swipe) * height : 0
+          width: parent.width * 0.92
+          height: parent.height
+          opacity: 1 - slot.swipe
+          text: slot.label
           textFormat: Text.PlainText
           color: slot.lit ? root.inkContrast : root.ink
           horizontalAlignment: Text.AlignHCenter
           verticalAlignment: Text.AlignVCenter
           font.family: root.fontFamily
           font.weight: Font.Medium
-          font.pixelSize: Math.max(1, Math.round((slot.modelData.named ? 3 : 5.2) * area.unit))
+          font.pixelSize: Math.max(1, Math.round((slot.modelData.named ? 3 : 5.2 * (1 - 0.4 * slot.swipe)) * area.unit))
           fontSizeMode: Text.HorizontalFit
           minimumPixelSize: 8
+        }
+        Text {
+          visible: slot.hasSymbol
+          y: -0.27 * height * (1 - slot.swipe)
+          width: parent.width
+          height: parent.height
+          text: slot.symbol
+          textFormat: Text.PlainText
+          color: slot.lit ? root.inkContrast : root.softInk
+          horizontalAlignment: Text.AlignHCenter
+          verticalAlignment: Text.AlignVCenter
+          font.family: root.fontFamily
+          font.weight: Font.Medium
+          font.pixelSize: Math.max(1, Math.round((3 + 2.2 * slot.swipe) * area.unit))
         }
       }
     }
 
     Repeater {
       model: area.suggestions
-      Rectangle {
+      // Only text, so that it stays in the background until it's wanted.
+      Text {
         id: suggestion
         required property var modelData
+        required property int index
         x: modelData.x
         y: modelData.y
         width: modelData.width
         height: modelData.height
-        radius: height / 2
-        color: modelData.active ? root.ink : Qt.rgba(0, 0, 0, 0.7)
-        border.width: Math.max(1, 0.25 * area.unit)
-        border.color: Qt.rgba(1, 1, 1, 0.25)
+        leftPadding: 2 * area.unit
+        rightPadding: 2 * area.unit
+        text: modelData.label
+        textFormat: Text.PlainText
+        color: modelData.active ? root.ink : root.softInk
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        font.family: root.fontFamily
+        font.weight: Font.Medium
+        font.pixelSize: Math.max(1, Math.round(4 * area.unit))
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: 8
         Accessible.role: Accessible.Button
         Accessible.name: modelData.label
 
-        Text {
-          anchors.fill: parent
-          anchors.leftMargin: 2 * area.unit
-          anchors.rightMargin: 2 * area.unit
-          text: suggestion.modelData.label
-          textFormat: Text.PlainText
-          color: suggestion.modelData.active ? root.inkContrast : root.ink
-          horizontalAlignment: Text.AlignHCenter
-          verticalAlignment: Text.AlignVCenter
-          font.family: root.fontFamily
-          font.weight: Font.Medium
-          font.pixelSize: Math.max(1, Math.round(4.4 * area.unit))
-          fontSizeMode: Text.HorizontalFit
-          minimumPixelSize: 8
+        Rectangle {
+          visible: suggestion.index > 0
+          x: -width / 2
+          y: parent.height / 4
+          width: Math.max(1, 0.2 * area.unit)
+          height: parent.height / 2
+          color: Qt.rgba(1, 1, 1, 0.2)
         }
       }
     }
 
     Text {
       visible: area.refused
-      x: area.trackpad.x
-      y: area.trackpad.y + area.trackpad.height - height
-      width: area.trackpad.width
-      height: Math.min(11 * area.unit, area.trackpad.height)
+      x: area.bar.x
+      y: area.bar.y
+      width: area.bar.width
+      height: area.bar.height
       text: "Not corrected. There is other text now."
       color: Qt.rgba(1, 1, 1, 0.8)
       horizontalAlignment: Text.AlignHCenter

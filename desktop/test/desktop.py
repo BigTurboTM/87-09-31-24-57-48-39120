@@ -71,8 +71,10 @@ def touch(screen, x0, y0, x1=None, y1=None, seconds=0.08, fingers=1, pause=0.6):
     time.sleep(seconds + pause)
 
 
-ROWS = ("qwertyuiop", 0.466, 0.06), ("asdfghjkl", 0.616, 0.113), ("zxcvbnm", 0.764, 0.205)
-KEYS = {letter: (x + 0.0978 * i, y) for row, y, x in ROWS for i, letter in enumerate(row)} | {" ": (0.59, 0.912)}
+ROWS = ("qwertyuiop", 0.442, 0.06), ("asdfghjkl", 0.598, 0.113), ("zxcvbnm", 0.753, 0.205)
+KEYS = {letter: (x + 0.0978 * i, y) for row, y, x in ROWS for i, letter in enumerate(row)} | {" ": (0.59, 0.909)}
+# The first of the three suggestions above the letters.
+SUGGESTION = (0.18, 0.305)
 
 
 def type_fast(text, apart, held, interval=8):
@@ -206,12 +208,12 @@ def game_keyboard():
         return [f"keyboard {code} 1", f"keyboard {code} 0"]
 
     letter_e, letter_r, shift, left, wheel = 18, 19, 42, 272, 8
-    sent("a key is typed", lambda got: got == key(letter_e), ((0.256, 0.466), {}))
+    sent("a key is typed", lambda got: got == key(letter_e), (KEYS["e"], {}))
     sent("Shift applies to one letter", lambda got: got[:2] == [f"keyboard {shift} 1", f"keyboard {letter_e} 1"]
          and sorted(got) == sorted(key(shift) + key(letter_e)),
-         ((0.083, 0.764), {}), ((0.256, 0.466), {}))
+         ((0.083, 0.753), {}), (KEYS["e"], {}))
     sent("two keys at once are both typed", lambda got: sorted(got) == sorted(key(letter_e) + key(letter_r)),
-         ((0.256, 0.466), {"fingers": 2}))
+         (KEYS["e"], {"fingers": 2}))
     sent("the trackpad moves the mouse", lambda got: got and all(line.split()[:2] in (["trackpad", "0"], ["trackpad", "1"]) for line in got),
          ((0.4, 0.1, 0.5, 0.12, 0.2), {}))
     time.sleep(1)
@@ -323,12 +325,15 @@ def main():
     def swipe(x0, y0, x1, y1, seconds=0.2, fingers=1):
         return lambda: touch("bottom", x0, y0, x1, y1, seconds, fingers)
 
-    e, t, u, a = (0.256, 0.466), (0.452, 0.466), (0.646, 0.466), (0.113, 0.616)
-    shift, ctrl, page = (0.083, 0.764), (0.19, 0.912), (0.074, 0.912)
+    e, t, u, a, h, space = (KEYS[letter] for letter in "etuah ")
+    shift, ctrl, page = (0.083, 0.753), (0.19, 0.909), (0.074, 0.909)
     reported("its keys reach the window on the top screen", lambda got: got == "etu", tap(*e), tap(*t), tap(*u))
     reported("Shift applies to one letter", lambda got: got == "Aa", tap(*shift), tap(*a), tap(*a))
     reported("Ctrl makes a shortcut", lambda got: got == "\x05e", tap(*ctrl), tap(*e), tap(*e))
-    reported("the second page has symbols", lambda got: got == "!a", tap(*page), tap(0.06, 0.466), tap(*page), tap(*a))
+    reported("the second page has symbols", lambda got: got == "1[a", tap(*page), tap(*KEYS["q"]),
+             tap(0.236, 0.598), tap(*page), tap(*a))
+    reported("a swipe down on a letter types the symbol above it", lambda got: got == "3@",
+             swipe(*e, e[0], e[1] + 0.12, 0.1), swipe(*a, a[0], a[1] + 0.12, 0.05))
     pangram = "the quick brown fox jumps over the lazy dog "
     # The last ones with a panel that is read slowly, like the Thor's.
     for apart, held, interval in ((130, 70, 8), (70, 100, 8), (45, 80, 8), (90, 62, 20), (70, 48, 20)):
@@ -339,15 +344,16 @@ def main():
     # Programs repeat it about 25 times a second until then.
     reported("a key whose finger doesn't move goes up by itself", lambda got: 1 < len(got) < 80 and set(got) == {"e"},
              lambda: touch("bottom", *e, seconds=6))
-    # "teh" as a new word, with the suggestion at the lower left of the trackpad. It goes back over "eh ".
-    h, space = (0.597, 0.616), (0.59, 0.912)
+    # "teh" as a new word. It goes back over "eh ".
     reported("a word with a mistake can be fixed", lambda got: got == " teh \x7f\x7f\x7fhe ",
-             tap(*space), tap(*t), tap(*e), tap(*h), tap(*space), lambda: picture("3-suggestion"), tap(0.24, 0.17))
+             tap(*space), tap(*t), tap(*e), tap(*h), tap(*space), lambda: picture("3-suggestion"), tap(*SUGGESTION))
+    # Until the next word is finished, the first place is for undoing the fix.
+    reported("a word can be finished with a tap", lambda got: got == "keyboard ",
+             *(tap(*KEYS[letter]) for letter in "keyb"), lambda: picture("3-word"), tap(0.5, SUGGESTION[1]))
     picture("3-keyboard")
 
     # xterm's mouse reports: ESC [ < what ; column ; row, then M for pressed and m for let go.
     move, left, right, drag = "\x1b[<35;", "\x1b[<0;", "\x1b[<2;", "\x1b[<32;"
-    # To the right of the suggestion to undo that, which a swipe would take away.
     reported("the trackpad moves the mouse on the top screen", lambda got: move in got, swipe(0.5, 0.1, 0.6, 0.12))
     reported("a tap clicks", lambda got: got.count(left) == 2 and got.endswith("m"), tap(0.5, 0.1))
     reported("two fingers right-click", lambda got: right in got and left not in got, tap(0.4, 0.1, 2))

@@ -2,6 +2,7 @@
 #include "PadArea.h"
 
 #include <QQuickWindow>
+#include <QStandardPaths>
 #include <QtTest>
 #include <qpa/qwindowsysteminterface.h>
 
@@ -56,7 +57,7 @@ private slots:
         touch().stationary(0).press(1, key("h"));
         touch().release(0, key("t")).stationary(1);
         touch().release(1, key("h"));
-        QCOMPARE(typed(), "th");
+        QTRY_COMPARE(typed(), "th");
     }
 
     // A finger can still be down when the keys go somewhere else.
@@ -65,14 +66,35 @@ private slots:
         QString text;
         connect(&reader, &KeyReader::typed, this, [&text](const QString &typed) { text += typed; });
         touch().press(0, key("t"));
+        // Held long enough to be typed.
+        QTRY_COMPARE(typed(), "t still down");
         m_area->setProperty("output", QVariant::fromValue<InputSink *>(&reader));
+        QCOMPARE(typed(), "t");
         touch().stationary(0).press(1, key("h"));
         touch().release(0, key("t")).release(1, key("h"));
         m_area->setProperty("output", QVariant::fromValue<InputSink *>(&m_output));
         touch().press(0, key("e"));
         touch().release(0, key("e"));
-        QCOMPARE(typed(), "te");
+        QTRY_COMPARE(typed(), "te");
         QCOMPARE(text, "h");
+    }
+
+    // The name of an app is no text to learn from or to correct.
+    void suggestsNothing() {
+        const auto count = [this]() { return m_area->property("suggestions").toList().size(); };
+        touch().press(0, key("t"));
+        touch().release(0, key("t"));
+        QTRY_VERIFY(count() > 0);
+        m_area->setProperty("corrects", false);
+        QCOMPARE(count(), 0);
+        touch().press(0, key("t"));
+        touch().release(0, key("t"));
+        QTest::qWait(300);
+        QCOMPARE(count(), 0);
+        m_area->setProperty("corrects", true);
+        touch().press(0, key("t"));
+        touch().release(0, key("t"));
+        QTRY_VERIFY(count() > 0);
     }
 
     void keysOfTheReader() {
@@ -88,7 +110,7 @@ private slots:
         touch().release(0, key("t")).press(1, key("h"));
         touch().press(0, key("e")).release(1, key("h"));
         touch().release(0, key("e"));
-        QCOMPARE(typed(), "the");
+        QTRY_COMPARE(typed(), "the");
     }
 
     void shiftAsAnotherLifts() {
@@ -106,7 +128,7 @@ private slots:
         touch().stationary(0).press(1, key("l"));
         touch().release(0, key("l")).stationary(1);
         touch().release(1, key("l"));
-        QCOMPARE(typed(), "ll");
+        QTRY_COMPARE(typed(), "ll");
     }
 
     // The panel missed the first lift.
@@ -116,7 +138,7 @@ private slots:
         touch().move(0, key("h"));
         touch().move(0, key("e"));
         touch().release(0, key("e"));
-        QCOMPARE(typed(), "the");
+        QTRY_COMPARE(typed(), "the");
     }
 
     void slidingFingerTypesOnce() {
@@ -124,29 +146,29 @@ private slots:
         for (int i = 1; i <= 20; i++)
             touch().move(0, key("t") + (key("h") - key("t")) * i / 20);
         touch().release(0, key("h"));
-        QCOMPARE(typed(), "t");
+        QTRY_COMPARE(typed(), "t");
     }
 
     // The panel missed the last lift.
     void keyGoesUpWithoutTheFinger() {
         touch().press(0, key("t"));
         QTRY_VERIFY(!m_area->typing());
-        QCOMPARE(typed(), "t");
+        QTRY_COMPARE(typed(), "t");
         QVERIFY(!lit("t"));
         // The panel has the next finger at the same place in its list.
         touch().move(0, key("h"));
         touch().release(0, key("h"));
-        QCOMPARE(typed(), "th");
+        QTRY_COMPARE(typed(), "th");
     }
 
     void nextLetterTakesOver() {
         touch().press(0, key("t"));
         touch().stationary(0).press(1, key("t"));
         touch().stationary(0).release(1, key("t"));
-        QCOMPARE(typed(), "tt");
+        QTRY_COMPARE(typed(), "tt");
         QVERIFY(!lit("t"));
         touch().release(0, key("t"));
-        QCOMPARE(typed(), "tt");
+        QTRY_COMPARE(typed(), "tt");
     }
 
     void heldShiftStays() {
@@ -158,11 +180,136 @@ private slots:
         QVERIFY(!lit("Shift"));
     }
 
-    void cancelledTouch() {
+    // The letter waits for the lift, or for the end of the wait.
+    void letterIsTypedOnce() {
+        touch().press(0, key("t"));
+        QVERIFY(sent.isEmpty());
+        QVERIFY(lit("t"));
+        touch().release(0, key("t"));
+        QCOMPARE(sent.size(), 1);
+        QTRY_COMPARE(typed(), "t");
+        QTest::qWait(300);
+        QCOMPARE(typed(), "t");
+    }
+
+    void heldLetterStaysDown() {
+        touch().press(0, key("t"));
+        QTRY_COMPARE(typed(), "t still down");
+        QTest::qWait(100);
+        touch().release(0, key("t"));
+        QCOMPARE(typed(), "t");
+    }
+
+    void swipeDownTypesTheSymbol() {
+        touch().press(0, key("t"));
+        for (int i = 1; i <= 5; i++)
+            touch().move(0, key("t") + QPoint(0, 5 * i));
+        QCOMPARE(m_area->swipeOn(slot("t"), 0), 1.0);
+        touch().release(0, key("t") + QPoint(0, 25));
+        QTRY_COMPARE(typed(), "5");
+    }
+
+    // The panel is read so slowly that there is only one step.
+    void quickSwipe() {
+        touch().press(0, key("t"));
+        touch().move(0, key("t") + QPoint(4, 40));
+        touch().move(0, key("t") + QPoint(6, 70));
+        touch().release(0, key("t") + QPoint(6, 70));
+        QTRY_COMPARE(typed(), "5");
+    }
+
+    // That is another finger again.
+    void jumpToTheKeyBelow() {
+        touch().press(0, key("t"));
+        touch().move(0, key("g"));
+        touch().release(0, key("g"));
+        QTRY_COMPARE(typed(), "tg");
+    }
+
+    void smallRollIsNoSwipe() {
+        touch().press(0, key("t"));
+        touch().move(0, key("t") + QPoint(1, 4));
+        touch().release(0, key("t") + QPoint(2, 8));
+        QTRY_COMPARE(typed(), "t");
+    }
+
+    // The next letter ends the wait, so the order stays.
+    void nextLetterEndsASwipe() {
+        touch().press(0, key("t"));
+        touch().move(0, key("t") + QPoint(0, 5));
+        touch().move(0, key("t") + QPoint(0, 25));
+        touch().stationary(0).press(1, key("h"));
+        touch().release(0, key("t") + QPoint(0, 25)).stationary(1);
+        touch().release(1, key("h"));
+        QTRY_COMPARE(typed(), "5h");
+    }
+
+    void spaceEndsTheWait() {
+        touch().press(0, key("t"));
+        touch().stationary(0).press(1, key("Space"));
+        touch().release(0, key("t")).stationary(1);
+        touch().release(1, key("Space"));
+        QTRY_COMPARE(typed(), "t ");
+    }
+
+    void swipeWithoutALift() {
+        touch().press(0, key("t"));
+        for (int i = 1; i <= 5; i++)
+            touch().move(0, key("t") + QPoint(0, 5 * i));
+        QTRY_COMPARE(typed(), "5");
+        QVERIFY(!lit("t"));
+    }
+
+    void shortcutsDoNotWait() {
+        touch().press(0, key("Ctrl"));
+        touch().stationary(0).press(1, key("t"));
+        QCOMPARE(sent.size(), 2);
+        touch().stationary(0).release(1, key("t"));
+        touch().release(0, key("Ctrl"));
+    }
+
+    void suggestionGoesOnWithTheWord() {
+        const QRectF bar = m_area->bar();
+        for (const char *letter : {"t", "h"}) {
+            touch().press(0, key(letter));
+            touch().release(0, key(letter));
+        }
+        QTRY_VERIFY(!m_area->suggestions().isEmpty() && m_area->suggestions().first().toMap()["label"] == "the");
+        const QPoint first = (bar.topLeft() + QPointF(bar.width() / 6, bar.height() / 2)).toPoint();
+        touch().press(0, first);
+        touch().release(0, first);
+        QTRY_COMPARE(typed(), "the ");
+    }
+
+    // Overlapping thumbs again.
+    void letterRightAfterASuggestion() {
+        const QRectF bar = m_area->bar();
+        for (const char *letter : {"t", "h"}) {
+            touch().press(0, key(letter));
+            touch().release(0, key(letter));
+        }
+        QTRY_VERIFY(!m_area->suggestions().isEmpty() && m_area->suggestions().first().toMap()["label"] == "the");
+        const QPoint first = (bar.topLeft() + QPointF(bar.width() / 6, bar.height() / 2)).toPoint();
+        touch().press(0, first);
+        touch().stationary(0).press(1, key("t"));
+        touch().release(0, first).stationary(1);
+        touch().release(1, key("t"));
+        QTRY_COMPARE(typed(), "the t");
+    }
+
+    void cancelledWait() {
         touch().press(0, key("t"));
         QWindowSystemInterface::handleTouchCancelEvent(m_window.get(), m_device.get());
-        QCoreApplication::processEvents();
-        QCOMPARE(typed(), "t");
+        QTest::qWait(300);
+        QVERIFY(sent.isEmpty());
+        QVERIFY(!lit("t"));
+    }
+
+    void cancelledTouch() {
+        touch().press(0, key("t"));
+        QTRY_COMPARE(sent.size(), 1);
+        QWindowSystemInterface::handleTouchCancelEvent(m_window.get(), m_device.get());
+        QTRY_COMPARE(typed(), "t");
         QVERIFY(!lit("t"));
     }
 
@@ -180,23 +327,24 @@ private:
     QPoint key(const QString &label) const {
         for (const QVariant &key : m_area->keys()) {
             const QVariantMap map = key.toMap();
-            if (map["label"] == label)
+            if (map["label"].toString() == (label == "Space" ? QString() : label))
                 return QRectF(map["x"].toReal(), map["y"].toReal(), map["width"].toReal(), map["height"].toReal()).center().toPoint();
         }
         return {};
     }
 
-    bool lit(const QString &label) const {
+    int slot(const QString &label) const {
         const QVariantList keys = m_area->keys();
         for (int i = 0; i < keys.size(); i++)
             if (keys[i].toMap()["label"] == label)
-                return m_area->isActive(i, 0);
-        return false;
+                return i;
+        return -1;
     }
+    bool lit(const QString &label) const { return m_area->isActive(slot(label), 0); }
 
     // What programs make of it, and "?" for a key that was already down.
     static QString typed() {
-        static const QHash<int, QChar> letters = {{KEY_T, 't'}, {KEY_H, 'h'}, {KEY_E, 'e'}, {KEY_L, 'l'}};
+        static const QHash<int, QChar> letters = {{KEY_T, 't'}, {KEY_H, 'h'}, {KEY_E, 'e'}, {KEY_L, 'l'}, {KEY_G, 'g'}, {KEY_5, '5'}, {KEY_SPACE, ' '}};
         QString text;
         QSet<int> down;
         for (const auto &[code, pressed] : std::as_const(sent)) {
@@ -214,8 +362,7 @@ private:
 };
 
 int main(int argc, char **argv) {
-    // Otherwise Qt drops all but the last of the moves between two pictures.
-    qputenv("QML_NO_TOUCH_COMPRESSION", "1");
+    QStandardPaths::setTestModeEnabled(true);
     QGuiApplication app(argc, argv);
     AreaTest test;
     return QTest::qExec(&test, argc, argv);

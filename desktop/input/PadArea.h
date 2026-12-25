@@ -5,6 +5,7 @@
 #include "pad/corrections.h"
 #include "pad/padkeyboard.h"
 #include "pad/trackpad.h"
+#include "pad/typingmemory.h"
 
 #include <QHash>
 #include <QImage>
@@ -23,7 +24,7 @@ class PadArea : public QQuickItem, private PadOutput {
     // Physical pixels in one of ours, here and on the top screen.
     Q_PROPERTY(qreal pixelScale READ pixelScale WRITE setPixelScale NOTIFY arranged)
     Q_PROPERTY(qreal topScale MEMBER m_topScale)
-    // Where to find the words that suggestions come from.
+    // The words that suggestions come from. word-model-en.bin is beside them.
     Q_PROPERTY(QString words MEMBER m_words)
     // False suggests nothing for words with a mistake.
     Q_PROPERTY(bool corrects MEMBER m_corrects WRITE setCorrects)
@@ -33,12 +34,14 @@ class PadArea : public QQuickItem, private PadOutput {
     Q_PROPERTY(bool lettersHidden MEMBER m_lettersHidden WRITE setLettersHidden NOTIFY arranged)
     // False leaves out the keys that do something here instead of typing.
     Q_PROPERTY(bool hasActions MEMBER m_hasActions WRITE setHasActions NOTIFY arranged)
-    Q_PROPERTY(QFont suggestionFont MEMBER m_suggestionFont)
 
-    // One map per key: x, y, width, height, label, shifted and named.
+    // One map per key: x, y, width, height, label, shifted and named, and symbol
+    // and shiftedSymbol, which a swipe down types.
     Q_PROPERTY(QVariantList keys READ keys NOTIFY arranged)
     Q_PROPERTY(QRectF trackpad READ trackpad NOTIFY arranged)
     Q_PROPERTY(QRectF letters READ letters NOTIFY arranged)
+    // The bar with suggestions, or empty.
+    Q_PROPERTY(QRectF bar READ bar NOTIFY arranged)
     // A hundredth of the narrow side.
     Q_PROPERTY(qreal unit READ unit NOTIFY arranged)
     // See GlassShape.
@@ -69,16 +72,19 @@ public:
     QVariantList keys() const { return m_keyMaps; }
     QRectF trackpad() const { return m_trackpadBounds; }
     QRectF letters() const { return m_lettersBounds; }
+    QRectF bar() const { return m_barBounds; }
     qreal unit() const { return qMin(width(), height()) / 100; }
     QImage shape() const { return m_shape; }
     int revision() const { return m_revision; }
     bool shift() const { return m_keyboard.isShiftActive(); }
     bool typing() const { return m_typing; }
     QVariantList suggestions() const { return m_suggestions; }
-    bool refused() const { return m_suggestions.isEmpty() && m_corrections && m_corrections->wasRefused(); }
+    bool refused() const { return !m_barBounds.isEmpty() && m_corrections && m_corrections->wasRefused(); }
 
     // The revision is only there so that QML asks again.
     Q_INVOKABLE bool isActive(int index, int revision) const;
+    // How far a swipe down on the key is, up to 1 for the symbol.
+    Q_INVOKABLE qreal swipeOn(int index, int revision) const;
     // The text may be another one now.
     Q_INVOKABLE void forgetText();
 
@@ -109,7 +115,15 @@ private:
         QRectF bounds;
     };
     struct Finger {
-        const PadKey *key;
+        const PadKey *key = nullptr;
+        QPointF landed;
+        // Nothing is typed yet, because this can become a swipe.
+        bool waiting = false;
+        qreal swipe = 0;
+        // What programs got, or null.
+        const PadKey *typed = nullptr;
+        // Runs out when it is no swipe.
+        std::unique_ptr<QTimer> hold;
         // Runs out when the key counts as held.
         std::unique_ptr<QTimer> held;
         // Runs out when the finger is probably gone.
@@ -130,13 +144,21 @@ private:
     // Returns how much of the area the columns take.
     qreal arrangeColumns(const QList<QList<const PadKey *>> &columns, QRectF area, qreal gap);
     void arrangeSuggestions();
-    int suggestionAt(QPointF at) const;
+    int suggestionAt(qreal x) const;
     const PadKey *keyAt(QPointF at) const;
     QPoint toTrackpad(QPointF at) const;
     void fingerDown(int id, QPointF at, qint64 time);
     void fingerMoved(int id, QPointF at, qint64 time);
     void fingerUp(int id, QPointF at, qint64 time);
+    void type(Finger &finger, const PadKey *key);
+    // Types the letter, or the symbol if the swipe got as far as this.
+    void typeWaiting(Finger &finger, qreal enough);
+    // Something else happens now, so letters can't wait for the end of a swipe.
+    void typeWaiting();
+    void follow(Finger &finger, QPointF at);
     void letGo(int id);
+    void endLinger();
+    void useSuggestion(QPointF at);
     void releaseAll();
     void setTyping(bool typing);
     void showPressed();
@@ -144,25 +166,29 @@ private:
     QPointer<InputSink> m_output;
     qreal m_scale = 1, m_topScale = 1;
     QString m_words;
-    QFont m_suggestionFont;
     bool m_corrects = true, m_readsText = false, m_lettersHidden = false, m_hasActions = true, m_symbols = false, m_typing = false;
     QTimer m_typingEnds;
 
     QList<Slot> m_slots;
     QVariantList m_keyMaps, m_suggestions;
-    QRectF m_trackpadBounds, m_lettersBounds;
+    QRectF m_trackpadBounds, m_lettersBounds, m_barBounds;
     QImage m_shape;
     int m_revision = 0;
 
     PadKeyboard m_keyboard;
     Trackpad m_trackpad;
     TextField m_field;
+    std::unique_ptr<TypingMemory> m_memory;
     std::unique_ptr<Corrections> m_corrections;
     // All fingers with the time they landed, and those of them on keys.
     QHash<int, qint64> m_down;
     std::map<int, Finger> m_fingers;
     // The fingers that haven't slid away from where they landed on a key.
     QHash<int, Resting> m_resting;
+
+    // A key whose finger is gone already, or null.
+    const PadKey *m_lingering = nullptr;
+    QTimer m_lingerEnds;
 
     // The suggestion that a finger is on, or empty.
     QString m_touchedSuggestion;
