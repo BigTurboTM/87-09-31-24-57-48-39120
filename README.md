@@ -71,6 +71,8 @@ The screens turn off after 5 idle minutes, and on battery the Thor sleeps after 
 
 The terminal is [kitty](https://sw.kovidgoyal.net/kitty/), as in Pond, with your settings in `~/.config/kitty/kitty.conf`. Plasma uses it too. To open something else with Super+Enter, change that line in `~/.config/niri/cfg/keybinds.kdl`, its title too.
 
+A new terminal shows a picture beside details about the Thor. Your own `~/.config/fastfetch/config.jsonc` replaces both. To turn this off, put `shell .` in `~/.config/kitty/kitty.conf`.
+
 Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a change there stops the desktop from starting, the next start sets the settings aside as `~/.config/niri.broken-<date>` and begins with fresh ones.
 
 ## Game Mode

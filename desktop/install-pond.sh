@@ -29,6 +29,10 @@ ln -s ../../shell "$pond/xdg/quickshell/pond-shell"
 # The terminal that Dolphin and other programs open.
 printf '[General]\nTerminalApplication=kitty\nTerminalService=kitty.desktop\n' >"$pond/xdg/kdeglobals"
 echo kitty.desktop >"$pond/xdg/xdg-terminals.list"
+# A picture and details about the Thor when a terminal opens.
+echo 'shell /usr/libexec/thor/terminal-shell' >>"$pond/config/kitty/etc/kitty.conf"
+install -D -m 0644 "$repo/desktop/fastfetch.jsonc" "$pond/xdg/fastfetch/config.jsonc"
+install -D -m 0644 config/fastfetch/fastfetch-flowers.ttf -t "$out/usr/share/fonts/pond/fastfetch"
 cp -r wallpaper/desktop "$qml/Wallpaper"
 cp -r wallpaper/daylight "$qml/Daylight"
 cp -r screenshot/{qmldir,*.qml,assets,clipboard.py} "$qml/Screenshot/"

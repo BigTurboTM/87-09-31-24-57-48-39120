@@ -34,6 +34,9 @@ done
 [[ $(XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg kreadconfig6 --file kdeglobals --group General --key TerminalService) == kitty.desktop ]] ||
     die "KDE's apps would not open kitty"
 
+# What a new terminal shows. A mistake in the settings would bring back fastfetch's own.
+XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg fastfetch --show-errors | tee /dev/stderr | grep -q 'OS Age' || die "fastfetch doesn't use our settings"
+
 # Pond's helpers are Python: everything they import has to be here.
 python3 -I - /usr/share/pond-interface/shell <<'PY' || die "Pond's helpers miss Python modules"
 import ast, importlib.util, pathlib, sys

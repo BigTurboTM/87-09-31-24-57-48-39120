@@ -396,6 +396,13 @@ def main():
     wait("and the keyboard is back", lambda: layers(BOTTOM).get("pond-deck") == "Top" and "osk" not in layers(BOTTOM))
     wait("the sidebar is back on top", lambda: "pond-sidebar" in layers(TOP) and "pond-sidebar" not in layers(BOTTOM))
     picture("4-both-again")
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty"], check=False)
+    wait("a new terminal opens", lambda: len(windows()) == 6, 30)
+    time.sleep(5)
+    picture("4-new-terminal")
+    # At its prompt, kitty closes without asking.
+    subprocess.run(["niri", "msg", "action", "close-window"], check=False)
+    wait("and closes without a question", lambda: len(windows()) == 5, 10)
     subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
     time.sleep(1)
     reported("its keys still reach the top screen", lambda got: got == "e", tap(*e))

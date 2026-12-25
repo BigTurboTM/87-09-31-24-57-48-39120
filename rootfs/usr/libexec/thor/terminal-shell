@@ -1,0 +1,16 @@
+#!/usr/bin/bash
+# What kitty opens: a picture with details about the Thor, then the user's shell.
+
+greet() {
+    local rows columns
+
+    # In a window that shares the screen there is no room for it.
+    read -r rows columns < <(stty size)
+    ((columns >= 72 && rows >= 22)) || return 0
+    # fastfetch takes the first program above it that isn't a shell for the terminal.
+    echo bash >/proc/self/comm
+    timeout --foreground 3 fastfetch
+}
+
+[[ "$TERM" != xterm-kitty ]] || greet
+exec kitten run-shell --shell "${SHELL:-/bin/bash}"
