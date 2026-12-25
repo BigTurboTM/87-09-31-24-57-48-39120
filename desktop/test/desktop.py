@@ -419,7 +419,10 @@ def main():
     reported("and so does the trackpad", lambda got: got.count(left) == 2, swipe(0.3, 0.1, 0.4, 0.12), tap(0.5, 0.1))
 
     # The AYN button, and turning each screen off.
-    reported("the AYN button opens something over the letters, and closes it", lambda got: got == "e", ayn, tap(*e), ayn, tap(*e))
+    # The Apps key closes what the button opened. If it had opened nothing, that key
+    # would, and the letter would start an app instead.
+    reported("the AYN button opens the action center", lambda got: got == "e", ayn, tap(*apps), tap(*e))
+    reported("and closes it", lambda got: got == "e", ayn, ayn, tap(*e))
     wait("both screens are lit", lambda: lit(TOP) and lit(BOTTOM), 1)
     wait("the bottom screen can be turned off", lambda: screen("bottom", "off"), 1)
     wait("its panel is dark, the other one isn't", lambda: not lit(BOTTOM) and lit(TOP), 3)
@@ -440,7 +443,7 @@ def main():
     wait("with the keyboard's place", lambda: layers(BOTTOM).get("pond-deck") == "Top" and "pond-deck" not in layers(TOP), 5)
     picture("4-ayn")
     subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
-    reported("and shows the action center, not the letters", lambda got: got == "e", tap(*e), ayn, tap(*e))
+    reported("and shows the action center, not the letters", lambda got: got == "e", tap(*apps), tap(*e))
     wait("the top screen can be turned off", lambda: screen("top", "off") and not lit(TOP) and lit(BOTTOM), 1)
     wait("its windows stay there", lambda: not on_bottom(), 1)
     reported("and can't be touched", lambda got: got == "", lambda: touch("top", 0.6, 0.5))
