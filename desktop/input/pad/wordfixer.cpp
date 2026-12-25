@@ -1,4 +1,6 @@
 #include "wordfixer.h"
+#include "learnedwords.h"
+#include "wordpredictor.h"
 
 #include <QIODevice>
 
@@ -7,12 +9,12 @@
 #include <cmath>
 #include <vector>
 
-// How much a mistake weighs against how common the word is
-static constexpr float k_MistakeWeight = 8;
+// How much a mistake weighs against how likely the word is at this place
+static constexpr float k_MistakeWeight = 13;
 // Rarer words count as known, but nobody is likely to have meant them
 static constexpr int k_MaxSuggestedRank = 45000;
 // Leave out suggestions that are this much worse than the best one
-static constexpr float k_MaxBehindBest = 5;
+static constexpr float k_MaxBehindBest = 8;
 
 using Neighbors = std::array<std::array<bool, 128>, 128>;
 
@@ -57,24 +59,61 @@ WordFixer::WordFixer(QIODevice* words)
     }
 }
 
-bool WordFixer::isKnown(const QByteArray& word) const
+void WordFixer::setContext(const LearnedWords* learned, const WordPredictor* predictor)
 {
-    return m_Ranks.contains(word) || (word.endsWith("'s") && m_Ranks.contains(word.chopped(2)));
+    m_Learned = learned;
+    m_Predictor = predictor;
 }
 
-QList<QByteArray> WordFixer::suggest(const QByteArray& typed, int limit) const
+bool WordFixer::isKnown(const QByteArray& word) const
+{
+    auto has = [this](const QByteArray& word) { return isInDictionary(word) || m_Learned->contains(word); };
+    return has(word) || (word.endsWith("'s") && has(word.chopped(2)));
+}
+
+bool WordFixer::isOnlyApostrophe(const QByteArray& typed, const QByteArray& fix)
+{
+    return fix.size() == typed.size() + 1 &&
+           QByteArray(fix).replace("'", "").toLower() == QByteArray(typed).replace("'", "").toLower();
+}
+
+QByteArray WordFixer::withApostrophe(const QByteArray& word) const
+{
+    for (int i = 1; i < word.size(); i++) {
+        QByteArray marked = word.left(i) + '\'' + word.mid(i);
+        if (m_Ranks.contains(marked)) {
+            return marked;
+        }
+    }
+    return {};
+}
+
+QList<QByteArray> WordFixer::suggest(const std::optional<QList<QByteArray>>& before, const QByteArray& typed, int limit) const
 {
     QByteArray word = typed.toLower();
     // Names such as "iPhone" and "USB" are not typos
     bool hasWordCase = std::none_of(typed.cbegin() + qMin<qsizetype>(1, typed.size()), typed.cend(), isUpper);
-    if (word.size() < 3 || word.size() > k_MaxLength || !hasWordCase || isKnown(word)) {
+    if (word.size() > k_MaxLength || !hasWordCase || isKnown(word)) {
         return {};
+    }
+
+    auto withCase = [&typed](QByteArray fix) {
+        return isUpper(typed.at(0)) || fix.startsWith("i'") ? fix.left(1).toUpper() + fix.mid(1) : fix;
+    };
+    QList<QByteArray> result;
+    const QByteArray marked = withApostrophe(word);
+    if (!marked.isEmpty()) {
+        result.append(withCase(marked));
+    }
+    if (word.size() < 3) {
+        return result;
     }
 
     struct Candidate
     {
         QByteArray word;
-        float score;
+        float cost;
+        double score = 0;
     };
     std::vector<Candidate> found;
 
@@ -88,22 +127,37 @@ QList<QByteArray> WordFixer::suggest(const QByteArray& typed, int limit) const
             }
             float cost = mistakes(word, candidate, maxCost);
             if (cost <= maxCost) {
-                found.push_back({ candidate, cost * k_MistakeWeight + std::log(rank + 20.0f) });
+                found.push_back({ candidate, cost });
             }
         }
     }
+    const QList<QByteArray> newWords = m_Learned->newWords();
+    for (const QByteArray& candidate : newWords) {
+        if (std::abs(candidate.size() - length) <= 2) {
+            float cost = mistakes(word, candidate, maxCost);
+            if (cost <= maxCost) {
+                found.push_back({ candidate, cost });
+            }
+        }
+    }
+
+    QList<QByteArray> meant;
+    for (const Candidate& candidate : found) {
+        meant.append(candidate.word);
+    }
+    const std::vector<double> chances = m_Predictor->chances(before, meant);
+    for (size_t i = 0; i < found.size(); i++) {
+        found[i].score = found[i].cost * k_MistakeWeight - chances[i];
+    }
     std::stable_sort(found.begin(), found.end(), [](const Candidate& a, const Candidate& b) { return a.score < b.score; });
 
-    QList<QByteArray> result;
     for (const Candidate& candidate : found) {
         if (result.size() == limit || candidate.score > found.front().score + k_MaxBehindBest) {
             break;
         }
-        QByteArray fix = candidate.word;
-        if (isUpper(typed.at(0)) || fix.startsWith("i'")) {
-            fix = fix.left(1).toUpper() + fix.mid(1);
+        if (candidate.word != marked) {
+            result.append(withCase(m_Learned->form(candidate.word)));
         }
-        result.append(fix);
     }
     return result;
 }

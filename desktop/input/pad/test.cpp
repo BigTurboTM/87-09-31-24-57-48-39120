@@ -1,11 +1,15 @@
 #include "corrections.h"
 #include "padkeyboard.h"
 #include "reflection.h"
+#include "textlearner.h"
 #include "trackpad.h"
 #include "typedtext.h"
+#include "typingmemory.h"
 #include "wordfixer.h"
+#include "wordpredictor.h"
 
 #include <QFile>
+#include <QTemporaryDir>
 #include <QtTest>
 
 namespace {
@@ -50,13 +54,25 @@ public:
             cursor += vk == 0x25 ? -1 : 1;
         }
         else {
-            text.insert(cursor++, vk >= 'A' && vk <= 'Z' && !shift ? vk - 'A' + 'a' : vk);
+            const char c = vk == 0xDE ? '\'' : vk == 0xBE ? '.' : vk;
+            text.insert(cursor++, c >= 'A' && c <= 'Z' && !shift ? c - 'A' + 'a' : c);
         }
     }
 
     QByteArray text;
     int cursor = 0;
     bool shift = false;
+};
+
+class LearnedList : public TextLearner::Memory
+{
+public:
+    void learn(const std::optional<QList<QByteArray>>& before, const QByteArray& word) override
+    {
+        words << (before ? before->join(' ') : QByteArray("?")) + '|' + word;
+    }
+
+    QList<QByteArray> words;
 };
 
 }
@@ -69,7 +85,8 @@ private:
     Recorder m_Output;
     std::unique_ptr<PadKeyboard> m_Keyboard;
     std::unique_ptr<TypedText> m_Typed;
-    std::unique_ptr<WordFixer> m_Fixer;
+    std::unique_ptr<QTemporaryDir> m_Folder;
+    std::unique_ptr<TypingMemory> m_Memory;
 
     void press(const char* key) { m_Keyboard->press(PadKey::get(key)); }
     void release(const char* key) { m_Keyboard->release(PadKey::get(key)); }
@@ -92,16 +109,52 @@ private:
         return words.isEmpty() || !m_Typed->isLast(words.first()) ? QByteArray() : words.first().text;
     }
 
-private slots:
-    void initTestCase()
+    std::unique_ptr<TypingMemory> makeMemory() const
     {
-        QFile words(WORDS);
-        QVERIFY(words.open(QIODevice::ReadOnly));
-        m_Fixer = std::make_unique<WordFixer>(&words);
+        auto memory = std::make_unique<TypingMemory>(WORDS "/words-en.txt", WORDS "/word-model-en.bin", m_Folder->filePath("learned"));
+        memory->load();
+        return memory;
+    }
+    static void learn(TypingMemory& memory, const QByteArray& sentence)
+    {
+        const QList<QByteArray> words = sentence.split(' ');
+        for (int i = 0; i < words.size(); i++) {
+            memory.learn(words.first(i), words.at(i));
+        }
+    }
+    static QList<QByteArray> predict(const TypingMemory& memory, const QByteArray& before, const QByteArray& start = {})
+    {
+        return memory.predictor()->predict(before.split(' '), start, 3);
     }
 
+    // Like a program with a text box, which may tell what is in it
+    void typeInto(PadKeyboard& keyboard, Corrections& corrections, const QString& text)
+    {
+        for (QChar c : text) {
+            if (c.isUpper()) {
+                keyboard.press(PadKey::get("Shift"));
+                keyboard.release(PadKey::get("Shift"));
+            }
+            const PadKey* key = PadKey::get(c == ' ' ? QString("Space") : QString(c.toLower()));
+            corrections.beforeKey(key);
+            keyboard.press(key);
+            corrections.keyPressed(key);
+            keyboard.release(key);
+        }
+    }
+    static Corrections::TextCheck checkOf(const Editor& editor)
+    {
+        return [&editor](const QByteArray& text) {
+            using Result = Corrections::CheckResult;
+            return editor.text.left(editor.cursor).endsWith(text) ? Result::Same : Result::Different;
+        };
+    }
+
+private slots:
     void init()
     {
+        m_Folder = std::make_unique<QTemporaryDir>();
+        m_Memory = makeMemory();
         m_Output = Recorder();
         m_Keyboard = std::make_unique<PadKeyboard>(&m_Output);
         m_Typed = std::make_unique<TypedText>();
@@ -205,6 +258,10 @@ private slots:
     {
         for (bool symbols : { false, true }) {
             int keys = 0;
+            for (const auto& cell : *PadLayout::firstRow(symbols, false)) {
+                QVERIFY(cell.key != nullptr);
+                keys++;
+            }
             for (const auto& row : PadLayout::rows(symbols)) {
                 for (const auto& cell : row) {
                     QVERIFY(cell.weight > 0);
@@ -216,6 +273,29 @@ private slots:
         for (const auto& column : PadLayout::stripLeft() + PadLayout::stripRight()) {
             QVERIFY(!column.contains(nullptr));
         }
+    }
+
+    void everyLetterHasItsOwnSymbol()
+    {
+        QSet<const PadKey*> symbols;
+        for (char c : QByteArray("qwertyuiopasdfghjklzxcvbnm,.")) {
+            const PadKey* symbol = PadKey::get(QString(QLatin1Char(c)))->swiped;
+            QVERIFY(symbol != nullptr);
+            symbols.insert(symbol);
+        }
+        QCOMPARE(symbols.size(), 28);
+        QCOMPARE(PadKey::get("q")->swiped, PadKey::get("1"));
+        QCOMPARE(PadKey::get("a")->swiped, PadKey::get("@"));
+        QCOMPARE(PadKey::get("Enter")->swiped, nullptr);
+    }
+
+    void shiftForASymbolIsNotShown()
+    {
+        press("@");
+        QVERIFY(!m_Keyboard->isShiftActive());
+        QVERIFY(!m_Keyboard->isIdle());
+        release("@");
+        QVERIFY(m_Keyboard->isIdle());
     }
 
     // What was typed
@@ -307,7 +387,7 @@ private slots:
                 "peopel people", "dispaly display", "becausr because", "reallt really", "dont don't", "cant can't",
                 "ive I've", "didnt didn't", "thats that's" }) {
             const auto pair = QByteArray(typo).split(' ');
-            const auto suggestions = m_Fixer->suggest(pair[0], 3);
+            const auto suggestions = m_Memory->fixer()->suggest(std::nullopt, pair[0], 3);
             QVERIFY2(!suggestions.isEmpty(), typo);
             QCOMPARE(suggestions.first(), pair[1]);
         }
@@ -317,27 +397,281 @@ private slots:
     {
         for (const char* word : { "the", "hinge", "dog's", "USB", "iPhone", "ot", "kubectl", "ggg",
                                   "wwww", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" }) {
-            QVERIFY2(m_Fixer->suggest(word, 3).isEmpty(), word);
+            QVERIFY2(m_Memory->fixer()->suggest(std::nullopt, word, 3).isEmpty(), word);
         }
     }
 
     void suggestsNoMoreThanAsked()
     {
-        QVERIFY(m_Fixer->suggest("helo", 3).size() > 1);
-        QCOMPARE(m_Fixer->suggest("helo", 1).size(), 1);
+        QVERIFY(m_Memory->fixer()->suggest(std::nullopt, "helo", 3).size() > 1);
+        QCOMPARE(m_Memory->fixer()->suggest(std::nullopt, "helo", 1).size(), 1);
     }
 
-    // Types into a text of its own, like a program would, and picks the first suggestion
+    void predictsWords()
+    {
+        const WordPredictor& predictor = *m_Memory->predictor();
+        using Words = QList<QByteArray>;
+        QCOMPARE(predictor.predict(Words { "Thank" }, "", 3).first(), QByteArray("you"));
+        QCOMPARE(predictor.predict(Words { "very", "good" }, "l", 3).first(), QByteArray("luck"));
+        QCOMPARE(predictor.predict(std::nullopt, "th", 3), Words({ "the", "that", "they" }));
+        QCOMPARE(predictor.predict(std::nullopt, "xqz", 3), Words());
+        QVERIFY(predictor.predict(Words(), "", 3).contains("I"));
+        QCOMPARE(predictor.predict(Words(), "Th", 3).first(), QByteArray("The"));
+        QCOMPARE(predictor.predict(std::nullopt, "mond", 3).first(), QByteArray("Monday"));
+    }
+
+    void theSentenceSaysWhatWasMeant()
+    {
+        const WordFixer& fixer = *m_Memory->fixer();
+        QCOMPARE(fixer.suggest(QList<QByteArray> { "fill", "out", "the" }, "foem", 3).first(), QByteArray("form"));
+        QCOMPARE(fixer.suggest(QList<QByteArray> { "looking" }, "gor", 3).first(), QByteArray("for"));
+        QCOMPARE(fixer.suggest(QList<QByteArray> { "we" }, "gor", 3).first(), QByteArray("got"));
+    }
+
+    // Learning
+
+    void ownPhrasesComeFirst()
+    {
+        QVERIFY(!predict(*m_Memory, "restart the").contains("Hudson"));
+        for (int i = 0; i < 5; i++) {
+            learn(*m_Memory, "please restart the Hudson server now");
+        }
+        QCOMPARE(predict(*m_Memory, "restart the").first(), QByteArray("Hudson"));
+        QVERIFY(predict(*m_Memory, "the hudson").contains("server"));
+        // English still counts
+        QCOMPARE(predict(*m_Memory, "thank").first(), QByteArray("you"));
+    }
+
+    void ownWordsAreRightAndMeant()
+    {
+        for (int i = 0; i < 2; i++) {
+            learn(*m_Memory, "restart kubectl");
+        }
+        QVERIFY(!m_Memory->fixer()->suggest(std::nullopt, "kubetcl", 3).contains("kubectl"));
+        learn(*m_Memory, "restart kubectl");
+        QCOMPARE(m_Memory->fixer()->suggest(std::nullopt, "kubetcl", 3).first(), QByteArray("kubectl"));
+        m_Memory->accept("thsi");
+        QCOMPARE(m_Memory->fixer()->suggest(std::nullopt, "thsi", 3), QList<QByteArray>());
+    }
+
+    void learnedWordsAreKeptInAFileOfTheUser()
+    {
+        for (int i = 0; i < 4; i++) {
+            learn(*m_Memory, "restart kubectl");
+        }
+        learn(*m_Memory, "open swordfisch");
+        m_Memory->saveChanges();
+        QFile file(m_Folder->filePath("learned"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray saved = file.readAll();
+        QVERIFY(saved.contains("kubectl"));
+        QVERIFY(!saved.contains("swordfisch"));
+        QVERIFY(!(file.permissions() & (QFile::ReadGroup | QFile::ReadOther)));
+        QCOMPARE(predict(*makeMemory(), "restart").first(), QByteArray("kubectl"));
+    }
+
+    void deletingTheFileForgetsTheWords()
+    {
+        for (int i = 0; i < 4; i++) {
+            learn(*m_Memory, "restart kubectl");
+        }
+        m_Memory->saveChanges();
+        QVERIFY(QFile::remove(m_Folder->filePath("learned")));
+        learn(*m_Memory, "go home");
+        m_Memory->saveChanges();
+        QVERIFY(!predict(*m_Memory, "restart").contains("kubectl"));
+        QVERIFY(!predict(*makeMemory(), "restart").contains("kubectl"));
+    }
+
+    void onlyWhatAProgramHasIsLearned()
+    {
+        LearnedList list;
+        TextLearner learner(m_Typed.get(), &list);
+        auto writeAndSee = [&](const QString& text, bool see) {
+            write(text);
+            learner.changed();
+            if (see) {
+                const int start = learner.unseenFrom();
+                learner.seen(start, m_Typed->from(start));
+            }
+        };
+        writeAndSee("hunter two ", false);
+        type("Enter");
+        QCOMPARE(list.words, QList<QByteArray>());
+
+        writeAndSee("see you ", true);
+        QCOMPARE(learner.unseenFrom(), -1);
+        writeAndSee("soon", false);
+        // Enter comes too quickly to ask about the last word
+        type("Enter");
+        QCOMPARE(list.words, QList<QByteArray>({ "|see", "see|you", "see you|soon" }));
+
+        list.words.clear();
+        writeAndSee("open the ", true);
+        for (int i = 0; i < 4; i++) {
+            type("Bksp");
+            learner.changed();
+        }
+        writeAndSee("a box ", false);
+        m_Typed->reset(true);
+        QCOMPARE(list.words, QList<QByteArray>({ "|open" }));
+
+        list.words.clear();
+        for (int i = 0; i < 400; i++) {
+            writeAndSee("home ", true);
+        }
+        m_Typed->reset(true);
+        // Only the word right after each cut is lost
+        QVERIFY(list.words.size() >= 395 && list.words.size() <= 400);
+    }
+
+    void aWordIsCompletedWithItsSpace_data()
+    {
+        QTest::addColumn<bool>("tells");
+        QTest::newRow("the program tells its text") << true;
+        QTest::newRow("it doesn't") << false;
+    }
+
+    void aWordIsCompletedWithItsSpace()
+    {
+        QFETCH(bool, tells);
+        Editor editor;
+        PadKeyboard keyboard(&editor);
+        Corrections corrections(&keyboard, m_Memory.get());
+        if (tells) {
+            corrections.setTextCheck(checkOf(editor));
+        }
+        QTRY_VERIFY(corrections.labels().contains("I"));
+        typeInto(keyboard, corrections, "thank y");
+        QCOMPARE(corrections.labels().first(), QString("you"));
+        corrections.choose("you");
+        QCOMPARE(editor.text, QByteArray("thank you "));
+        corrections.choose("so");
+        QCOMPARE(editor.text, QByteArray("thank you so "));
+        typeInto(keyboard, corrections, ".");
+        QCOMPARE(editor.text, QByteArray("thank you so."));
+    }
+
+    void aWordIsNotPutWhereTheCursorWentSince()
+    {
+        Editor editor;
+        PadKeyboard keyboard(&editor);
+        Corrections corrections(&keyboard, m_Memory.get());
+        corrections.setTextCheck(checkOf(editor));
+        typeInto(keyboard, corrections, "thank ");
+        editor.cursor = 2;
+        QVERIFY(corrections.labels().contains("you"));
+        corrections.choose("you");
+        QTRY_VERIFY(corrections.wasRefused());
+        QCOMPARE(editor.text, QByteArray("thank "));
+    }
+
+    // As in a terminal, which doesn't tell its text
+    void theNextWordIsSuggestedBesideUndo()
+    {
+        Editor editor;
+        PadKeyboard keyboard(&editor);
+        Corrections corrections(&keyboard, m_Memory.get());
+        typeInto(keyboard, corrections, " teh ");
+        const QString fix = QString("teh %1 the").arg(QChar(0x2192));
+        QTRY_COMPARE(corrections.labels().value(0), fix);
+        corrections.choose(fix);
+        QCOMPARE(editor.text, QByteArray(" the "));
+        typeInto(keyboard, corrections, "keyb");
+        QCOMPARE(corrections.labels().mid(0, 2), QStringList({ "Undo the", "keyboard" }));
+        corrections.choose("keyboard");
+        QCOMPARE(editor.text, QByteArray(" the keyboard "));
+    }
+
+    void aMissingApostropheIsAddedAndCanBeUndone()
+    {
+        Editor editor;
+        PadKeyboard keyboard(&editor);
+        Corrections corrections(&keyboard, m_Memory.get());
+        corrections.setTextCheck(checkOf(editor));
+        typeInto(keyboard, corrections, "i dont ");
+        QTRY_COMPARE(editor.text, QByteArray("i don't "));
+        QCOMPARE(corrections.labels().first(), QString("Undo don't"));
+        typeInto(keyboard, corrections, "like it ");
+        corrections.choose("Undo don't");
+        QTRY_COMPARE(editor.text, QByteArray("i dont like it "));
+        typeInto(keyboard, corrections, "dont ");
+        QTest::qWait(600);
+        QCOMPARE(editor.text, QByteArray("i dont like it dont "));
+
+        // The word is typed again, which must not let go of what is under the fingers
+        typeInto(keyboard, corrections, "cant ");
+        keyboard.press(PadKey::get("Shift"));
+        QTest::qWait(300);
+        QCOMPARE(editor.text, QByteArray("i dont like it dont cant "));
+        keyboard.release(PadKey::get("Shift"));
+        typeInto(keyboard, corrections, "b");
+        QTRY_COMPARE(editor.text, QByteArray("i dont like it dont can't B"));
+    }
+
+    void noApostropheByItselfIfTheProgramDoesNotTell()
+    {
+        Editor editor;
+        PadKeyboard keyboard(&editor);
+        Corrections corrections(&keyboard, m_Memory.get());
+        corrections.setTextCheck([](const QByteArray&) { return Corrections::CheckResult::Unknown; });
+        typeInto(keyboard, corrections, "dont ");
+        const QString fix = QString("dont ") + QChar(0x2192) + " don't";
+        QTRY_VERIFY(corrections.labels().contains(fix));
+        QCOMPARE(editor.text, QByteArray("dont "));
+        corrections.choose(fix);
+        QCOMPARE(editor.text, QByteArray("don't "));
+    }
+
+    void typedWordsAreLearned()
+    {
+        Editor editor;
+        PadKeyboard keyboard(&editor);
+        Corrections corrections(&keyboard, m_Memory.get());
+        corrections.setTextCheck(checkOf(editor));
+        for (int i = 0; i < 4; i++) {
+            typeInto(keyboard, corrections, "restart kubectl ");
+            QTest::qWait(300);
+            corrections.forget();
+        }
+        QCOMPARE(predict(*m_Memory, "restart").first(), QByteArray("kubectl"));
+        // As in a password box
+        corrections.setEnabled(false);
+        for (int i = 0; i < 4; i++) {
+            typeInto(keyboard, corrections, "restart wombatz ");
+            QTest::qWait(300);
+            corrections.forget();
+        }
+        QVERIFY(!predict(*m_Memory, "restart", "wom").contains("wombatz"));
+    }
+
+    void aProgramThatNeverHasTheTextIsNotAskedForever()
+    {
+        Corrections corrections(m_Keyboard.get(), m_Memory.get());
+        int asked = 0;
+        corrections.setTextCheck([&asked](const QByteArray&) {
+            asked++;
+            return Corrections::CheckResult::Different;
+        });
+        typeInto(*m_Keyboard, corrections, "please restart ");
+        QTest::qWait(1500);
+        QCOMPARE(asked, 5);
+        typeInto(*m_Keyboard, corrections, "home ");
+        QTest::qWait(500);
+        QCOMPARE(asked, 5);
+    }
+
+    // Picks a fix
     void aSuggestionReplacesTheWord_data()
     {
         QTest::addColumn<int>("known");
         QTest::addColumn<QString>("typed");
         QTest::addColumn<QString>("label");
         QTest::addColumn<QString>("fixed");
-        QTest::newRow("last word") << 1 << "I saw teh " << "the" << "I saw the ";
-        QTest::newRow("the program doesn't tell") << 0 << "I saw teh " << "the" << "I saw the ";
+        QTest::newRow("last word") << 1 << "I saw teh " << QString("teh %1 the").arg(QChar(0x2192)) << "I saw the ";
+        QTest::newRow("the program doesn't tell") << 0 << "I saw teh " << QString("teh %1 the").arg(QChar(0x2192)) << "I saw the ";
         QTest::newRow("older word") << 1 << "teh big one " << QString("teh %1 the").arg(QChar(0x2192)) << "the big one ";
-        QTest::newRow("other text") << 2 << "I saw teh " << "the" << "I saw teh ";
+        QTest::newRow("other text") << 2 << "I saw teh " << QString("teh %1 the").arg(QChar(0x2192)) << "I saw teh ";
     }
 
     void aSuggestionReplacesTheWord()
@@ -348,22 +682,13 @@ private slots:
         QFETCH(QString, fixed);
         Editor editor;
         PadKeyboard keyboard(&editor);
-        Corrections corrections(&keyboard, WORDS);
+        Corrections corrections(&keyboard, m_Memory.get());
         corrections.setTextCheck([&](const QByteArray& text) {
             using Result = Corrections::CheckResult;
             return known == 0 ? Result::Unknown
                  : known == 1 && editor.text.left(editor.cursor).endsWith(text) ? Result::Same : Result::Different;
         });
-        for (QChar c : typed) {
-            if (c.isUpper()) {
-                keyboard.press(PadKey::get("Shift"));
-                keyboard.release(PadKey::get("Shift"));
-            }
-            const PadKey* key = PadKey::get(c == ' ' ? QString("Space") : QString(c.toLower()));
-            keyboard.press(key);
-            corrections.keyPressed(key);
-            keyboard.release(key);
-        }
+        typeInto(keyboard, corrections, typed);
         QCOMPARE(QString(editor.text), typed);
         QTRY_VERIFY_WITH_TIMEOUT(corrections.labels().contains(label), 5000);
         corrections.choose(label);

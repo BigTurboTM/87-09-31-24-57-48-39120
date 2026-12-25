@@ -63,6 +63,7 @@ public:
     void fingerUp(int id, qint64 time);
     void cancel();
     bool has(int id) const { return m_Ids.contains(id); }
+    bool isTouched() const { return !m_Ids.isEmpty(); }
 
 private:
     void setCount();

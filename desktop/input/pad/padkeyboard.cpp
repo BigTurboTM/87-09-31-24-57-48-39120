@@ -7,12 +7,13 @@ PadKeyboard::PadKeyboard(PadOutput* output)
 
 bool PadKeyboard::isActive(const PadKey* key) const
 {
-    return key->kind == PadKey::Kind::Modifier && m_Down.contains(key->vk) && !m_Spent.contains(key->vk);
+    return key->kind == PadKey::Kind::Modifier && m_Down.contains(key->vk) && !m_Spent.contains(key->vk) &&
+           !(key->vk == PadKey::k_Shift && isShiftBrought());
 }
 
 bool PadKeyboard::isShiftActive() const
 {
-    return isShiftDown() && !m_Spent.contains(PadKey::k_Shift);
+    return isShiftDown() && !m_Spent.contains(PadKey::k_Shift) && !isShiftBrought();
 }
 
 bool PadKeyboard::isShortcut() const

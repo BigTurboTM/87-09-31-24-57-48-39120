@@ -18,6 +18,7 @@ endforeach()
 
 # What doesn't need a compositor, for the tests too.
 set(pad pad/padkey.cpp pad/padkeyboard.cpp pad/trackpad.cpp pad/typedtext.cpp pad/wordfixer.cpp pad/corrections.cpp
+    pad/learnedwords.cpp pad/textlearner.cpp pad/typingmemory.cpp pad/wordmodel.cpp pad/wordpredictor.cpp
     pad/reflection.cpp pad/glassshape.cpp)
 
 qt_add_qml_module(thor_input
@@ -40,7 +41,7 @@ target_link_libraries(thor-game-keyboard PRIVATE Qt6::Quick PkgConfig::XCB)
 find_package(Qt6 COMPONENTS GuiPrivate Test QUIET)
 if(Qt6Test_FOUND AND Qt6GuiPrivate_FOUND)
     qt_add_executable(pad_test pad/test.cpp ${pad})
-    target_compile_definitions(pad_test PRIVATE WORDS="${CMAKE_CURRENT_SOURCE_DIR}/pad/words-en.txt")
+    target_compile_definitions(pad_test PRIVATE WORDS="${CMAKE_CURRENT_SOURCE_DIR}/pad")
     target_link_libraries(pad_test PRIVATE Qt6::Gui Qt6::Test)
 
     qt_add_executable(area_test area_test.cpp PadArea.h PadArea.cpp TextField.h TextField.cpp Globals.h Globals.cpp

@@ -66,6 +66,22 @@ QHash<QString, PadKey*> makeKeys()
     for (const char* name : { "Apps", "Overview", "Resize", "Close" }) {
         add(name, Kind::Action, name, name, 0);
     }
+
+    const std::pair<const char*, const char*> swipes[] = {
+        // As on an iPad
+        { "qwertyuiop", "1234567890" },
+        { "asdfghjkl", "@#$&*()'\"" },
+        { "zxcvbnm", "%-+=/;:" },
+        { ",.", "!?" },
+        // On the symbol page, what Shift gives
+        { "1234567890", "!@#$%^&*()" },
+        { "-=[]\\;'`/", "_+{}|:\"~?" },
+    };
+    for (const auto& [letters, symbols] : swipes) {
+        for (int i = 0; letters[i]; i++) {
+            keys[QString(QLatin1Char(letters[i]))]->swiped = keys[QString(QLatin1Char(symbols[i]))];
+        }
+    }
     return keys;
 }
 
@@ -102,20 +118,25 @@ const PadKey* PadKey::get(const QString& name)
     return s_Keys.value(name);
 }
 
+const QList<PadLayout::Cell>* PadLayout::firstRow(bool symbols, bool bar)
+{
+    static const QList<Cell> s_Numbers = parseRow("1 2 3 4 5 6 7 8 9 0");
+    static const QList<Cell> s_FunctionKeys = parseRow("F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12");
+    return symbols ? &s_FunctionKeys : bar ? nullptr : &s_Numbers;
+}
+
 const QList<QList<PadLayout::Cell>>& PadLayout::rows(bool symbols)
 {
     static const QList<QList<Cell>> s_Letters = {
-        parseRow("1 2 3 4 5 6 7 8 9 0"),
         parseRow("q w e r t y u i o p"),
         parseRow("_:0.5 a s d f g h j k l _:0.5"),
         parseRow("Shift:1.5 z x c v b n m Bksp:1.5"),
         parseRow("123:1.4 Ctrl:1.2 Alt:1.1 , Space:3.6 . Enter:1.7"),
     };
     static const QList<QList<Cell>> s_Symbols = {
-        parseRow("F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12"),
-        parseRow("! @ # $ % ^ & * ( )"),
-        parseRow("- = [ ] \\ ; ' ` / ?"),
-        parseRow("Shift:1.5 Home End PgUp PgDn : \" Del Bksp:1.5"),
+        parseRow("1 2 3 4 5 6 7 8 9 0"),
+        parseRow("- = [ ] \\ ; ' ` / < >"),
+        parseRow("Shift:1.5 Home End PgUp PgDn | ~ Del Bksp:1.5"),
         parseRow("abc:1.4 Ctrl:1.2 Alt:1.1 Left Up Down Right Space:1.6 Enter:1.7"),
     };
     return symbols ? s_Symbols : s_Letters;

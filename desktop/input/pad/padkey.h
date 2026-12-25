@@ -16,6 +16,8 @@ struct PadKey
     int vk;
     // The key only exists with Shift held, such as "!" on the symbol page
     bool impliesShift;
+    // What a swipe down on this key types, or null
+    const PadKey* swiped = nullptr;
 
     // Named keys are drawn darker and with smaller text than the keys that type one character
     bool isNamed() const { return label.size() > 1 || vk == ' '; }
@@ -43,6 +45,13 @@ namespace PadLayout
     // Share of the height that the trackpad strip takes
     constexpr float k_StripShare = 0.22f;
 
+    // The height of the bar with suggestions, and of the row in its place on the symbol page, next to
+    // a row of letters
+    constexpr float k_BarHeight = 0.75f;
+
+    // The upper row, or null where the bar with suggestions goes
+    const QList<Cell>* firstRow(bool symbols, bool bar);
+    // The rows under the first one
     const QList<QList<Cell>>& rows(bool symbols);
 
     // The columns of keys beside the strip, each from top to bottom
