@@ -24,18 +24,19 @@ function windowsOf(windows, app) {
 // one covers the screen like the second window of an app whose first is missing.
 function decide(windows, bottom, uses, accepted) {
   const result = { guest: 0, bring: 0, leave: 0, lone: false };
+  const partner = w => windowsOf(windows, w.app).some(other => other.id !== w.id && other.output !== bottom);
+  const there = windows.filter(w => w.output === bottom).sort((a, b) => b.id - a.id);
+  const guests = there.filter(w => uses[w.app] !== false && (accepted.includes(w.id) || w.full && partner(w)));
+  result.guest = guests[0]?.id ?? 0;
   for (const w of windows) {
-    if (uses[w.app] !== true || accepted.includes(w.id)) continue;
+    // The user may have moved it back.
+    if (uses[w.app] !== true || accepted.includes(w.id) || guests.some(guest => guest.app === w.app)) continue;
     if (windowsOf(windows, w.app)[1]?.id === w.id) result.bring = w.id;
   }
-  for (const w of windows.filter(w => w.output === bottom).sort((a, b) => b.id - a.id)) {
-    const partner = windowsOf(windows, w.app).some(other => other.id !== w.id && other.output !== bottom);
-    if (uses[w.app] !== false && (accepted.includes(w.id) || w.full && partner)) {
-      result.guest = result.guest || w.id;
-    } else if (w.id !== result.bring) {
-      result.leave = w.id;
-      result.lone = w.full && uses[w.app] !== false && !partner;
-    }
+  for (const w of there) {
+    if (guests.includes(w) || w.id === result.bring) continue;
+    result.leave = w.id;
+    result.lone = w.full && uses[w.app] !== false && !partner(w);
   }
   return result;
 }

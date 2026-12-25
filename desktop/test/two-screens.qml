@@ -2,14 +2,23 @@ import QtQuick
 import Quickshell
 
 // An app with something for each screen. With FULL, it asks for both screens
-// itself, and otherwise opens two normal windows.
+// itself, and otherwise opens two normal windows on the top one.
 ShellRoot {
   readonly property bool full: !!Quickshell.env("FULL")
-  function find(name) { return Quickshell.screens.find(screen => screen.name === Quickshell.env(name)); }
 
-  FloatingWindow {
-    screen: find("TEST_TOP")
-    fullscreen: full
+  component Half: Window {
+    required property string output
+    readonly property var target: Qt.application.screens.find(screen => screen.name === Quickshell.env(output))
+    // Qt goes by the position.
+    x: target.virtualX
+    y: target.virtualY
+    width: full ? target.width : 400
+    height: full ? target.height : 300
+    visibility: full ? Window.FullScreen : Window.Windowed
+  }
+
+  Half {
+    output: "TEST_TOP"
     title: "First"
     color: "darkgreen"
   }
@@ -20,9 +29,8 @@ ShellRoot {
   }
   LazyLoader {
     active: !later.running
-    FloatingWindow {
-      screen: find(full ? "TEST_BOTTOM" : "TEST_TOP")
-      fullscreen: full
+    Half {
+      output: full ? "TEST_BOTTOM" : "TEST_TOP"
       title: "Second"
       color: "darkorange"
     }

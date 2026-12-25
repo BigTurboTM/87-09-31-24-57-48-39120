@@ -313,6 +313,7 @@ def main():
     picture("4-app-keyboard")
     swipe_up()
     wait("another one puts it away", lambda: layers(BOTTOM).get("pond-deck") == "Top" and second(), 3)
+    choices.parent.mkdir(exist_ok=True)
     choices.write_text('{"org.quickshell": false}')
     wait("it can be kept from the bottom screen", lambda: not on_bottom(), 5)
     subprocess.run(["pkill", "-f", "two-screens.qml"], check=False)

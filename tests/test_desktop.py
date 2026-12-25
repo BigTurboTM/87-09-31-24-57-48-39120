@@ -232,6 +232,8 @@ class ShareTest(unittest.TestCase):
         self.assertPlan(self.decide(first, (3, "emulator", "top"), uses=uses), bring=3)
         self.assertPlan(self.decide(first, (3, "emulator", "bottom"), uses=uses), bring=3)
         self.assertPlan(self.decide(first, (3, "emulator", "bottom", True), uses=uses, accepted=[3]), guest=3)
+        # It has the bottom screen already, whatever opened first.
+        self.assertPlan(self.decide((1, "emulator", "bottom", True), (3, "emulator", "top", True), uses=uses), guest=1)
         # Dragged back to the top screen.
         self.assertPlan(self.decide(first, (3, "emulator", "top", True), uses=uses, accepted=[3]))
 
