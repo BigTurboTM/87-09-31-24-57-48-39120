@@ -22,7 +22,7 @@ QNativeInterface::QWaylandApplication *wayland() {
 
 } // namespace
 
-VirtualInput::VirtualInput(QObject *parent) : QObject(parent) {
+VirtualInput::VirtualInput(QObject *parent) : InputSink(parent) {
     m_clock.start();
     if (!wayland())
         return;

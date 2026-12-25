@@ -164,6 +164,63 @@ def open_files():
         wait(f"{name} opens in {app}", lambda a=app: a in [w["app_id"] for w in windows()], 40)
 
 
+def game_keyboard():
+    """Game Mode's keyboard, started by Armada's service, on Xwayland like there.
+
+    gamescope needs a real graphics chip, so the top screen stands in for it.
+    """
+    runtime = pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
+    seen, display = RESULTS / "game-keyboard", HOME / "display"
+    service = "armada-bottom-screen.service"
+    control = ["systemctl", "--user"]
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "sh", "-c", f"echo $DISPLAY >{display}"],
+                   check=True, stdout=subprocess.DEVNULL)
+    wait("there is an X11 display", lambda: display.read_text().strip() if display.exists() else None)
+    subprocess.run([*control, "mask", "--runtime", "armada-bottom-gamescope.service"], check=False)
+    (runtime / "armada-bottom-env").write_text(f"DISPLAY={display.read_text()}")
+    before = len(windows())
+    subprocess.run([*control, "start", service], check=False)
+    if not wait("Game Mode's keyboard opens", lambda: len(windows()) > before, 30):
+        subprocess.run([*control, "status", "--no-pager", "-l", service], check=False)
+        return
+    wait("the system sees a keyboard and a mouse", lambda: {"device keyboard KEYBOARD", "device trackpad MOUSE"}
+         <= set(seen.read_text().splitlines()), 10)
+    # gamescope always shows it like that.
+    keyboard = next(w["id"] for w in windows() if w["app_id"] == "thor-game-keyboard")
+    subprocess.run(["niri", "msg", "action", "fullscreen-window", "--id", str(keyboard)], check=False)
+    wait("it fills the screen", lambda: next(w for w in windows() if w["id"] == keyboard)["layout"]["window_size"] == [853, 480], 5)
+    wait("Android games on the top screen keep the controller",
+         lambda: not (runtime / "armada-bottom-screen-active").exists(), 1)
+    picture("10-game-keyboard")
+
+    def sent(what, expected, *touches):
+        at = len(seen.read_text())
+        for args, more in touches:
+            touch("top", *args, **more)
+        if not wait(what, lambda: expected(seen.read_text()[at:].splitlines()), 5):
+            print(f"      it sent {seen.read_text()[at:].splitlines()}", flush=True)
+
+    def key(code):
+        return [f"keyboard {code} 1", f"keyboard {code} 0"]
+
+    letter_e, letter_r, shift, left, wheel = 18, 19, 42, 272, 8
+    sent("a key is typed", lambda got: got == key(letter_e), ((0.256, 0.466), {}))
+    sent("Shift applies to one letter", lambda got: got[:2] == [f"keyboard {shift} 1", f"keyboard {letter_e} 1"]
+         and sorted(got) == sorted(key(shift) + key(letter_e)),
+         ((0.083, 0.764), {}), ((0.256, 0.466), {}))
+    sent("two keys at once are both typed", lambda got: sorted(got) == sorted(key(letter_e) + key(letter_r)),
+         ((0.256, 0.466), {"fingers": 2}))
+    sent("the trackpad moves the mouse", lambda got: got and all(line.split()[:2] in (["trackpad", "0"], ["trackpad", "1"]) for line in got),
+         ((0.4, 0.1, 0.5, 0.12, 0.2), {}))
+    time.sleep(1)
+    sent("a tap clicks", lambda got: got == [f"trackpad {left} 1", f"trackpad {left} 0"], ((0.5, 0.1), {}))
+    sent("two fingers scroll", lambda got: any(line.startswith(f"trackpad {wheel} ") for line in got),
+         ((0.4, 0.04, 0.4, 0.2, 0.2), {"fingers": 2}))
+    subprocess.run([*control, "stop", service], check=False)
+    wait("they are gone when Game Mode ends", lambda: {"gone keyboard", "gone trackpad"} <= set(seen.read_text().splitlines()), 10)
+    wait("nothing was lost", lambda: " dropped " not in seen.read_text(), 1)
+
+
 def main():
     prepare()
     session = start()
@@ -399,9 +456,13 @@ def main():
                    env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
     picture("8-system")
     wait("the shell is still running", lambda: "pond-sidebar" in layers(TOP), 1)
+    subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "settings", "close"], check=False,
+                   env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
+    wait("the settings close", lambda: f"pond-settings-{TOP}" not in layers(TOP), 10)
 
     open_files()
     update_window()
+    game_keyboard()
 
     # steamos-manager leaves a desktop by stopping this target.
     subprocess.run(["systemctl", "--user", "stop", "graphical-session.target"], check=False)

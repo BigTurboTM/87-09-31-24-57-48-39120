@@ -7,6 +7,7 @@
 - **Sticks:** a response curve in the controller driver. Small movements are finer, a full push is still full speed. The controller also reports smaller movements, more often.
 - **CPU:** the Eco and Balanced profiles use the `schedutil` governor, which lets the kernel place work on the most efficient cores.
 - **Desktop:** Desktop Mode opens a desktop made for touch and both screens. Armada's two Plasma desktops stay as choices.
+- **Game Mode:** the bottom screen shows the same keyboard and trackpad (see below).
 - **Main screen:** the top screen is the main one in every desktop (see below).
 - **Background programs:** desktop and office leftovers no longer start (see below), and battery readings for Steam no longer start five new processes every two seconds.
 - **Apps:** Armada's small utilities have no icons (see below).
@@ -70,6 +71,14 @@ The screens turn off after 5 idle minutes, and on battery the Thor sleeps after 
 
 Your own settings are in `~/.config/niri/cfg/` and are never overwritten. If a change there stops the desktop from starting, the next start sets the settings aside as `~/.config/niri.broken-<date>` and begins with fresh ones.
 
+## Game Mode
+
+The bottom screen is the same keyboard and trackpad, in place of Armada's Plasma. Games and Steam see an ordinary keyboard and mouse. It appears while Bottom Screen is on in Armada Control, under Settings; its brightness is there too.
+
+- **Games that use both screens** get the bottom one while they run, and the keyboard returns afterwards. This works for the DS and 3DS emulators (melonDS and Azahar) from Armada's store, and for anything else that opens its own window there, such as Android games and streaming apps.
+- **Suggestions** can't tell a password from other text here, so a word in one could get a suggestion.
+- The keys don't reflect the top screen, as they do on the desktop.
+
 ## Touch panel
 
 Linux's driver reads the bottom touch panel so slowly that it loses quick taps, and sometimes misses that a finger lifts. `thor-touch` reads only what is needed and takes over while the Thor starts. If it can't, Linux's own driver keeps working. To go back to that one yourself: `sudo systemctl disable thor-touch`, then restart. `journalctl -b -u thor-touch` says which one is in use.
@@ -113,7 +122,7 @@ The list is `build/hidden-apps.txt`.
 `.github/workflows/build.yml` runs on every change here and checks for a new stable Armada release once a day. It takes Armada's published image, rebuilds only the stick driver from the exact source of that release, builds our driver for the bottom touch panel against it, and adds one layer with our files. If Armada changes something we depend on, the build stops and the last good version stays published.
 
 - `driver/`: the stick curve with its driver patch, the touch driver, and the check that both fit Armada's kernel
-- `desktop/`: how Pond's desktop is built, our changes to it and to [niri](https://github.com/niri-wm/niri), the window manager under it, and the bottom screen's controls (`deck/`) with their way to type and move the mouse (`input/`). `desktop/test/` runs the result on two virtual screens with virtual touchscreens and keeps pictures of it.
+- `desktop/`: how Pond's desktop is built, our changes to it and to [niri](https://github.com/niri-wm/niri), the window manager under it, and the bottom screen's controls (`deck/`) with their way to type and move the mouse (`input/`), which Game Mode's keyboard shares. `desktop/test/` runs the result on two virtual screens with virtual touchscreens and keeps pictures of it.
 - `rootfs/`: files added to the system
 - `backports/`: things a later Armada release already has, used until it arrives
 - `build/`: how the changes (and the early boot image, which has its own copy of the stick driver) are applied and packed
