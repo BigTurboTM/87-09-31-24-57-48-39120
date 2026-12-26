@@ -52,7 +52,7 @@ import configparser
 p = "/var/lib/waydroid/waydroid.cfg"
 c = configparser.ConfigParser(strict=False); c.read(p)
 if not c.has_section("properties"): c.add_section("properties")
-c["properties"].update({"ro.hardware.gralloc": "default", "ro.hardware.egl": "swiftshader"})
+c["properties"].update({"ro.hardware.gralloc": "default", "ro.hardware.egl": "swiftshader", **{f"log.tag.InputDispatcher{x}": "DEBUG" for x in ("InboundEvent", "OutboundEvent", "DispatchCycle", "TouchOcclusion", "Focus", "TouchMode", "Hover")}})
 c.write(open(p, "w"))
 END
     cp /way/fdroid.apk /var/home/armada/
