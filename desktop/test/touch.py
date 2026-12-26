@@ -79,7 +79,7 @@ def create_pad():
     fd = os.open("/dev/uinput", os.O_WRONLY)
     fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
     fcntl.ioctl(fd, UI_SET_EVBIT, EV_ABS)
-    for key in (*range(0x130, 0x132), 0x133, 0x134, 0x136, 0x137, *range(0x13A, 0x13F), *range(0x220, 0x224), 158):
+    for key in (*range(0x130, 0x132), 0x133, 0x134, 0x136, 0x137, *range(0x13A, 0x13F), *range(0x220, 0x224), 0x116):
         fcntl.ioctl(fd, UI_SET_KEYBIT, key)
     for axis in range(6):
         low = 0 if axis in (2, 5) else -1408

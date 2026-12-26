@@ -44,6 +44,8 @@ Singleton {
   function ayn(woke) { show(woke || view !== "center" ? "center" : ""); }
   function show(next) {
     query = "";
+    hit = 0;
+    guided = false;
     view = next;
     // An app that has this screen would cover it.
     if (next && guest && !raised) {
@@ -93,14 +95,143 @@ Singleton {
     close();
   }
 
-  // The controller scrolls and presses keys in the window with the focus.
+  // The controller. Its keys go to what is open on the bottom screen, which has no
+  // keyboard focus, and otherwise to where the keyboard types.
+  readonly property bool panelOpen: shown && view !== ""
+  // niri has keys for the overview, but not for a keyboard that a program plays.
+  readonly property bool inOverview: Shell.NiriMsg.overviewOpen && !panelOpen && !paletteShown && !Settings.State.opened
+  // Shows what its buttons act on. The first press only shows it.
+  property bool guided: false
+  signal pressed(int code)
+  // The right stick, in a panel or in Settings.
+  signal turned(real dy)
+  // In the search, Enter opens this one.
+  property int hit: 0
+  onFoundChanged: hit = 0
+
   Gamepad {
-    readonly property var window: Object.values(Shell.NiriMsg._windows).find(w => w.isFocused) ?? null
-    enabled: window !== null
+    readonly property var window: Shell.NiriMsg._windows[root.targetWindow] ?? null
     browsing: window !== null && !window.isFullscreen
         && !!DesktopEntries.heuristicLookup(window.appId)?.categories.includes("WebBrowser")
-    onKey: (code, pressed) => VirtualInput.key(code, pressed)
-    onScrolled: (dx, dy) => VirtualInput.scrollFocused(dx, dy)
+    onKey: (code, pressed) => root.padKey(code, pressed)
+    onButton: (code, pressed) => VirtualInput.button(code, pressed)
+    onMoved: (dx, dy) => VirtualInput.move(dx, dy)
+    onScrolled: (dx, dy) => {
+      if (root.shown && root.view === "apps" || Settings.State.opened) root.turned(dy);
+      else VirtualInput.scrollFocused(dx, dy);
+    }
+    onAsked: what => root.padAsked(what)
+  }
+
+  readonly property int keyEscape: 1
+  readonly property int keyTab: 15
+  readonly property int keyEnter: 28
+  readonly property int keyUp: 103
+  readonly property int keyLeft: 105
+  readonly property int keyRight: 106
+  readonly property int keyDown: 108
+  // Those that went to a window have to go up there too.
+  property var typing: []
+  function padKey(code, down) {
+    if (!down) {
+      if (again.code === code) again.stop();
+      if (typing.includes(code)) VirtualInput.key(code, false);
+      typing = typing.filter(other => other !== code);
+    } else if (!panelOpen && !inOverview) {
+      typing = typing.concat(code);
+      VirtualInput.key(code, true);
+    } else {
+      again.stop();
+      padPressed(code);
+      if (code < keyUp) return;
+      again.code = code;
+      again.interval = 350;
+      again.start();
+    }
+  }
+  function padPressed(code) {
+    if (inOverview) {
+      const action = {[keyLeft]: "focus-column-left", [keyRight]: "focus-column-right",
+        [keyUp]: "focus-window-or-workspace-up", [keyDown]: "focus-window-or-workspace-down",
+        [keyEnter]: "close-overview", [keyEscape]: "close-overview"}[code];
+      if (action) niri([action]);
+    } else if (code === keyEscape) {
+      close();
+    } else if (view === "find") {
+      if (code === keyLeft) hit = Math.max(0, hit - 1);
+      if (code === keyRight) hit = Math.min(Math.min(found.length, 8) - 1, hit + 1);
+      if (code === keyEnter && found.length) launch(found[hit]);
+    } else if (!guided) {
+      guided = true;
+    } else {
+      pressed(code === keyTab ? keyDown : code);
+    }
+  }
+  // Windows repeat a key by themselves.
+  Timer {
+    id: again
+    property int code
+    repeat: true
+    onTriggered: {
+      interval = 70;
+      if (root.panelOpen || root.inOverview) root.padPressed(code);
+      else stop();
+    }
+  }
+
+  function padAsked(what) {
+    const panel = panelOpen || paletteShown;
+    if (what === "apps") {
+      Settings.State.close();
+      toggle();
+      guided = appsOpen;
+    } else if (what === "previous" || what === "next") {
+      const ids = windowsInOrder();
+      const now = ids.indexOf(targetWindow);
+      const next = ids[(now + (what === "next" ? 1 : ids.length - 1)) % ids.length];
+      if (now >= 0 && next !== targetWindow) niri(["focus-window", "--id", next]);
+    } else if (what === "overview") {
+      Settings.State.close();
+      close();
+      niri(["toggle-overview"]);
+    } else if (what === "close") {
+      if (panel) close();
+      else if (Settings.State.opened) Settings.State.close();
+      else act("close-window");
+    } else if (what === "home") {
+      Settings.State.close();
+      close();
+      if (Shell.NiriMsg.overviewOpen || windowsInOrder().length) {
+        niri(["toggle-overview"]);
+      } else if (!panel) {
+        open();
+        guided = true;
+      }
+    } else if (what === "back") {
+      if (view === "find" && !paletteShown) {
+        show("apps");
+        guided = true;
+      } else if (panel) {
+        close();
+      } else if (Settings.State.opened) {
+        Settings.State.back();
+      } else if (Shell.NiriMsg.overviewOpen) {
+        niri(["close-overview"]);
+      } else {
+        // Alt and Left go back in browsers and in Dolphin.
+        for (const [code, down] of [[56, true], [keyLeft, true], [keyLeft, false], [56, false]])
+          VirtualInput.key(code, down);
+      }
+    }
+  }
+  // As they are beside and below each other on the target screen.
+  function windowsInOrder() {
+    const spaces = Shell.NiriMsg.workspaces.filter(w => w.output === targetName);
+    const place = w => [spaces.find(space => space.id === w.workspaceId).idx].concat(w.layout?.pos_in_scrolling_layout ?? [999, w.id]);
+    return Object.values(Shell.NiriMsg._windows).filter(w => spaces.some(space => space.id === w.workspaceId))
+        .map(w => ({id: w.id, place: place(w)}))
+        .sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1] || a.place[2] - b.place[2])
+        .map(w => w.id);
   }
 
   // The window that the target screen shows.
