@@ -10,23 +10,41 @@ concurrency:
   cancel-in-progress: true
 jobs:
   try:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [VANILLA, GAPPS]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Look at Armada
+      - name: Look at the kernel
         run: |
-          set +e
+          uname -r; nproc; free -m; df -h /
+          grep -E 'BINDER|ANDROID|PSI' "/boot/config-$(uname -r)" || true
+          sudo modprobe binder_linux || { sudo apt-get update -q; sudo apt-get install -yq "linux-modules-extra-$(uname -r)"; sudo modprobe binder_linux; }
+          grep binder /proc/filesystems
+      - name: Fetch our image and Armada's Waydroid
+        run: |
+          set -euo pipefail
+          sudo podman pull -q ghcr.io/bigturbotm/armada:stable
           armada=ghcr.io/armada-os/armada@$(sed -n 's/^digest=//p' armada.lock)
-          rev=$(sed -n 's/^revision=//p' armada.lock)
-          git init -q /tmp/a; git -C /tmp/a fetch -q --depth 1 https://github.com/armada-os/armada "$rev"; git -C /tmp/a checkout -q FETCH_HEAD
-          echo "== source: waydroid"; grep -rliE 'waydroid' /tmp/a -I | grep -v '/.git/' | head -60
-          grep -rnE 'waydroid' /tmp/a -I --include='*.sh' --include='*.conf' --include='Containerfile*' --include='*.preset' --include='*.rules' --include='*.zone' --include='*.xml' | cut -c1-240 | head -60
           sudo podman pull -q "$armada"
+          mkdir -p "$RUNNER_TEMP/way"
           sudo podman run --rm --entrypoint bash "$armada" -c '
-            sed -n "110,400p" /usr/libexec/armada/waydroid-input-setup
-            echo "== wants"; find /etc/systemd /usr/lib/systemd -iname "*waydroid*" | xargs ls -ld; ls -l /etc/systemd/system/waydroid-container.service.wants
-            grep -rl armada-bottom-screen-active /usr/bin /usr/libexec /usr/lib/systemd /usr/lib/udev 2>/dev/null
-            command -v notify-send gdbus busctl xdg-open wl-copy sqlite3 firewall-cmd nft iptables; ls /usr/share/applications | grep -i waydroid
-            ls -R /usr/share/armada/waydroid | head -40; getent passwd armada; cat /etc/sudoers.d/* 2>/dev/null | grep -v "^#"; ls /usr/lib/firewalld/zones 2>/dev/null; cat /usr/share/applications/Waydroid.desktop
-            find /usr/lib/waydroid -name "*.pyc" | head -3; python3 -c "import sys;print(sys.version)"'
+            rpm -q waydroid lxc python3-gbinder >&2
+            { rpm -ql waydroid; find /usr/share/armada/waydroid /usr/libexec/armada/waydroid* /usr/lib/systemd/system/*waydroid*; } | sort -u | while read -r f; do [[ -d $f && ! -L $f ]] || echo "$f"; done | tar -c -T - 2>/dev/null' >"$RUNNER_TEMP/way/waydroid.tar"
+      - name: Fetch Android, without Google's apps
+        if: matrix.kind == 'VANILLA'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/way"
+          mkdir images
+          for part in system/lineage/waydroid_arm64_only/VANILLA vendor/waydroid_arm64_only/MAINLINE; do
+            curl -fsSL --retry 3 -o part.zip "$(curl -fsSL "https://ota.waydro.id/$part.json" | jq -r '.response[0].url')"
+            unzip -q -o part.zip -d images; rm part.zip
+          done
+          curl -fsSL --retry 3 -o fdroid.apk https://f-droid.org/F-Droid.apk
+          ls -l . images
+      - name: Try it
+        run: sudo spike/run.sh ghcr.io/bigturbotm/armada:stable "$RUNNER_TEMP/way" "$RUNNER_TEMP/results" ${{ matrix.kind }}

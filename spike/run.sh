@@ -1,7 +1,7 @@
 #!/bin/bash
 # Throwaway. desktop/test/run.sh, shortened, with Waydroid.
 set -euo pipefail
-image=$1 way=$2 results=$3
+image=$1 way=$2 results=$3 kind=$4
 top=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$results"; chmod 0777 "$results"
 modprobe vkms create_default_dev=0; modprobe uinput; modprobe uhid; modprobe loop || true
@@ -24,8 +24,8 @@ for _ in {1..50}; do [[ -p $pipes/touch ]] && break; sleep 0.1; done
 udevadm settle
 data=$(mktemp -d /var/tmp/wayXXXX); home=$(mktemp -d /var/tmp/homeXXXX); chmod 0755 "$data" "$home"
 podman run -d --name thor-test --privileged --systemd=always --pids-limit=-1 \
-    -v /run/udev:/run/udev:ro -v /lib/modules:/lib/modules:ro -v "$top/desktop/test:/test:ro" -v "$top/spike:/spike:ro" \
+    -v /run/udev:/run/udev:ro -v /lib/modules:/lib/modules:ro -v "$top/desktop/test:/test:ro" -v "$top/spike:/spike:ro" -v "$top:/repo:ro" \
     -v "$results:/results" -v "$pipes:/pipes" -v "$way:/way:ro" \
     -v "$data:/var/lib/waydroid" -v "$home:/var/home/armada" \
     --entrypoint /test/boot.sh "$image" >/dev/null
-podman exec thor-test /spike/inside.sh
+podman exec thor-test /spike/inside.sh "$kind"
