@@ -36,6 +36,9 @@ Singleton {
   // Notifications show there.
   readonly property string noticeName: topOn || !hasOwnScreen ? targetName : secondary
 
+  // The screenshot that shows for a while: see Screenshot.
+  property var shot: null
+
   function hasScreen(name) { return Quickshell.screens.some(screen => screen.name === name); }
   function open() { show("apps"); }
   function close() { show(""); }
@@ -229,5 +232,7 @@ Singleton {
     function close(): void { root.close(); }
     function raise(up: bool): void { root.raise(up); }
     function ayn(woke: bool): void { root.ayn(woke); }
+    // From thor-screenshot: what it saved, or nothing to put the card away.
+    function screenshot(about: string): void { root.shot = about ? JSON.parse(about) : null; }
   }
 }
