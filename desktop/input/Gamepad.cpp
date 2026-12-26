@@ -20,6 +20,14 @@ namespace {
 constexpr qreal deadZone = 0.2;
 // In pixels a second. The top screen is 480 high.
 constexpr qreal fullSpeed = 1800;
+// The mouse follows smaller moves, for small targets. The screen is 853 wide.
+constexpr qreal mouseDeadZone = 0.1;
+constexpr qreal mouseSpeed = 1000;
+// A trigger clicks when it is this far down, and lets go here on its way up.
+constexpr qreal triggerDown = 0.5;
+constexpr qreal triggerUp = 0.3;
+// How long Start is held to close a window.
+constexpr int holdMs = 700;
 // The top screen shows 120 pictures a second.
 constexpr int tickMs = 8;
 // Devices come and are opened in several steps.
@@ -28,6 +36,17 @@ constexpr int settleMs = 150;
 qreal speed(qreal stick) {
     const qreal beyond = (std::abs(stick) - deadZone) / (1 - deadZone);
     return beyond > 0 ? std::copysign(std::min(beyond, 1.0) * fullSpeed, stick) : 0;
+}
+
+QPointF scrollSpeed(const QPointF &stick) {
+    return {speed(stick.x()), speed(stick.y())};
+}
+
+// The same in every direction, or it would snap to straight lines.
+QPointF pointerSpeed(const QPointF &stick) {
+    const qreal length = std::hypot(stick.x(), stick.y());
+    const qreal beyond = (std::min(length, 1.0) - mouseDeadZone) / (1 - mouseDeadZone);
+    return beyond > 0 ? stick / length * beyond * mouseSpeed : QPointF();
 }
 
 // The kernel lists what a device has as words of 64 bits, the highest first.
@@ -74,6 +93,9 @@ Gamepad::Gamepad(const QString &sys, const QString &dev, QObject *parent) : QObj
     m_ticks.setTimerType(Qt::PreciseTimer);
     m_ticks.setInterval(tickMs);
     connect(&m_ticks, &QTimer::timeout, this, &Gamepad::tick);
+    m_hold.setSingleShot(true);
+    m_hold.setInterval(holdMs);
+    connect(&m_hold, &QTimer::timeout, this, [this] { emit asked(QStringLiteral("close")); });
 
     m_inotify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (m_inotify < 0) {
@@ -90,14 +112,6 @@ Gamepad::~Gamepad() {
     m_changes.reset();
     if (m_inotify >= 0)
         close(m_inotify);
-}
-
-void Gamepad::setEnabled(bool enabled) {
-    if (m_enabled == enabled)
-        return;
-    m_enabled = enabled;
-    apply();
-    emit enabledChanged();
 }
 
 void Gamepad::setBrowsing(bool browsing) {
@@ -180,7 +194,7 @@ Gamepad::User Gamepad::user() const {
 // Opens the controllers, or closes them so that a game doesn't wake us up.
 void Gamepad::apply() {
     // Steam has its own controls for the desktop.
-    const bool active = m_enabled && (m_user == User::Nobody || (m_user == User::Game && m_browsing));
+    const bool active = m_user == User::Nobody || (m_user == User::Game && m_browsing);
     if (!active) {
         m_pads.clear();
         letGo();
@@ -205,11 +219,14 @@ void Gamepad::open(const QString &name) {
         return;
     auto pad = std::make_shared<Pad>();
     pad->fd = fd;
-    for (int axis : {0, 1}) {
+    pad->ranges[ABS_Z] = pad->ranges[ABS_RZ] = {0, 255};
+    for (int axis : {ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ}) {
         input_absinfo info = {};
-        if (ioctl(fd, EVIOCGABS(axis ? ABS_RY : ABS_RX), &info) == 0 && info.maximum > info.minimum)
+        if (ioctl(fd, EVIOCGABS(axis), &info) == 0 && info.maximum > info.minimum)
             pad->ranges[axis] = {info.minimum, info.maximum};
     }
+    input_id id = {};
+    pad->playStation = ioctl(fd, EVIOCGID, &id) == 0 && id.vendor == 0x054c;
     pad->notifier = new QSocketNotifier(fd, QSocketNotifier::Read);
     connect(pad->notifier, &QSocketNotifier::activated, this, [this, name] { read(name); });
     m_pads.insert(name, pad);
@@ -232,26 +249,55 @@ void Gamepad::read(const QString &name) {
     }
     for (size_t i = 0; i < size / sizeof(input_event) && m_pads.value(name) == pad; i++)
         handle(*pad, events[i].type, events[i].code, events[i].value);
-    moved();
+    update();
 }
 
 void Gamepad::handle(Pad &pad, int type, int code, int value) {
     if (type == EV_SYN && code == SYN_DROPPED) {
         // Something was lost, maybe that a button went up.
         pad.lost = true;
-        pad.stick[0] = pad.stick[1] = 0;
+        pad.left = pad.right = {};
+        pad.home = false;
         letGo();
     } else if (type == EV_SYN) {
         pad.lost = false;
     } else if (pad.lost) {
         return;
     } else if (type == EV_KEY) {
+        // The kernel calls the upper button of an Xbox controller West, and the left one North.
+        if (!pad.playStation && (code == BTN_NORTH || code == BTN_WEST))
+            code = code == BTN_NORTH ? BTN_WEST : BTN_NORTH;
         switch (code) {
-        case BTN_SOUTH: return press(KEY_ENTER, value);
+        case BTN_SOUTH:
+            // For Back, which such a controller doesn't have, InputPlumber presses
+            // Home and this one. Home comes first and goes up last.
+            if (value && pad.home) {
+                pad.home = false;
+                emit asked(QStringLiteral("back"));
+                return;
+            }
+            return press(KEY_ENTER, value);
+        case BTN_MODE:
+            // Until it goes up, it can still turn out to be Back.
+            if (!value && pad.home)
+                emit asked(QStringLiteral("home"));
+            pad.home = value;
+            return;
+        case BTN_EAST: return press(KEY_ESC, value);
+        case BTN_WEST: return press(KEY_TAB, value);
+        case BTN_START: return value ? m_hold.start() : m_hold.stop();
         case BTN_DPAD_UP: return press(KEY_UP, value);
         case BTN_DPAD_DOWN: return press(KEY_DOWN, value);
         case BTN_DPAD_LEFT: return press(KEY_LEFT, value);
         case BTN_DPAD_RIGHT: return press(KEY_RIGHT, value);
+        }
+        if (value) {
+            switch (code) {
+            case BTN_NORTH: emit asked(QStringLiteral("apps")); return;
+            case BTN_TL: emit asked(QStringLiteral("previous")); return;
+            case BTN_TR: emit asked(QStringLiteral("next")); return;
+            case BTN_SELECT: emit asked(QStringLiteral("overview")); return;
+            }
         }
     } else if (type == EV_ABS && (code == ABS_HAT0X || code == ABS_HAT0Y)) {
         const bool sideways = code == ABS_HAT0X;
@@ -262,10 +308,20 @@ void Gamepad::handle(Pad &pad, int type, int code, int value) {
             press(sideways ? KEY_RIGHT : KEY_DOWN, false);
         if (value)
             press(sideways ? (value < 0 ? KEY_LEFT : KEY_RIGHT) : (value < 0 ? KEY_UP : KEY_DOWN), true);
-    } else if (type == EV_ABS && (code == ABS_RX || code == ABS_RY)) {
-        const int axis = code == ABS_RY;
-        const auto [low, high] = pad.ranges[axis];
-        pad.stick[axis] = (2.0 * value - low - high) / (high - low);
+    } else if (type == EV_ABS && code <= ABS_RZ) {
+        const auto [low, high] = pad.ranges[code];
+        const qreal part = qreal(value - low) / (high - low);
+        switch (code) {
+        case ABS_X: pad.left.setX(2 * part - 1); return;
+        case ABS_Y: pad.left.setY(2 * part - 1); return;
+        case ABS_RX: pad.right.setX(2 * part - 1); return;
+        case ABS_RY: pad.right.setY(2 * part - 1); return;
+        }
+        const int click = code == ABS_RZ ? BTN_LEFT : BTN_RIGHT;
+        if (part > triggerDown)
+            press(click, true);
+        else if (part < triggerUp)
+            press(click, false);
     }
 }
 
@@ -276,23 +332,28 @@ void Gamepad::press(int code, bool pressed) {
         m_down.insert(code);
     else
         m_down.remove(code);
-    emit key(code, pressed);
+    if (code == BTN_LEFT || code == BTN_RIGHT)
+        emit button(code, pressed);
+    else
+        emit key(code, pressed);
 }
 
 void Gamepad::letGo() {
     const auto down = m_down.values();
     for (int code : down)
         press(code, false);
-    moved();
+    m_hold.stop();
+    update();
 }
 
-void Gamepad::moved() {
-    bool scrolling = false;
+// Only wakes up while a stick is moved.
+void Gamepad::update() {
+    bool moving = false;
     for (const auto &pad : std::as_const(m_pads))
-        scrolling |= speed(pad->stick[0]) || speed(pad->stick[1]);
-    if (scrolling == m_ticks.isActive())
+        moving |= !scrollSpeed(pad->right).isNull() || !pointerSpeed(pad->left).isNull();
+    if (moving == m_ticks.isActive())
         return;
-    if (scrolling) {
+    if (moving) {
         m_clock.start();
         m_ticks.start();
     } else {
@@ -304,10 +365,13 @@ void Gamepad::tick() {
     // After a pause, go on from here instead of jumping.
     const qreal seconds = std::min(m_clock.nsecsElapsed() / 1e9, 0.05);
     m_clock.start();
-    qreal dx = 0, dy = 0;
+    QPointF scroll, move;
     for (const auto &pad : std::as_const(m_pads)) {
-        dx += speed(pad->stick[0]) * seconds;
-        dy += speed(pad->stick[1]) * seconds;
+        scroll += scrollSpeed(pad->right) * seconds;
+        move += pointerSpeed(pad->left) * seconds;
     }
-    emit scrolled(dx, dy);
+    if (!scroll.isNull())
+        emit scrolled(scroll.x(), scroll.y());
+    if (!move.isNull())
+        emit moved(move.x(), move.y());
 }
