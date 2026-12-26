@@ -1,0 +1,40 @@
+diff --git a/config/niri/shell/config.kdl b/config/niri/shell/config.kdl
+index dee0a71..124ed77 100644
+--- a/config/niri/shell/config.kdl
++++ b/config/niri/shell/config.kdl
+@@ -11,6 +11,8 @@ binds {
+     Mod+Space                           repeat=false hotkey-overlay-title="Show Apps" { spawn "qs" "-c" "pond-shell" "ipc" "call" "deck" "toggle"; }
+     // The AYN button, see build/customize.sh.
+     XF86Launch5                         repeat=false hotkey-overlay-title="Action Center: AYN button" { spawn "/usr/libexec/thor/ayn-button"; }
++    // Back and R1 on the controller, see build/customize.sh. Also in a game that takes all other keys.
++    XF86Launch6                         repeat=false allow-inhibiting=false hotkey-overlay-title="Screenshot: hold Back, press R1" { spawn "thor-screenshot"; }
+     Mod+K                               hotkey-overlay-title="Switch Keyboard Language" { switch-layout "next"; }
+     Mod+B                               repeat=false hotkey-overlay-title="Expand/Collapse Sidebar" { spawn "qs" "-c" "pond-shell" "ipc" "call" "sidebar" "toggle"; }
+     Mod+Comma                           repeat=false hotkey-overlay-title="Toggle Settings" { spawn "qs" "-c" "pond-shell" "ipc" "call" "settings" "toggle"; }
+@@ -60,7 +62,7 @@ layer-rule {
+ 
+ // These are over windows, and not for long.
+ layer-rule {
+-    match namespace="^pond-(palette$|calendar-|battery-|notification-|settings-)"
++    match namespace="^pond-((palette|screenshot)$|calendar-|battery-|notification-|settings-)"
+     background-effect {
+         xray false
+         saturation 1.9
+diff --git a/shell/shell.qml b/shell/shell.qml
+index e05a818..78441f4 100644
+--- a/shell/shell.qml
++++ b/shell/shell.qml
+@@ -84,6 +84,13 @@ ShellRoot {
+       screen: modelData
+     }
+   }
++  Variants {
++    model: Quickshell.screens.filter(screen => screen.name === Deck.State.noticeName)
++    delegate: Deck.Screenshot {
++      required property var modelData
++      screen: modelData
++    }
++  }
+   Variants {
+     model: Theme.glass ? Quickshell.screens.filter(screen => screen.name === Deck.State.noticeName) : []
+     delegate: Deck.Island {

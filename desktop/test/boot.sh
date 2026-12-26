@@ -5,7 +5,7 @@ set -euo pipefail
 # For the test only, never part of the image. Once systemd runs, it takes over
 # name lookups and nothing can be downloaded.
 mkdir /tmp/tools
-dnf5 -yq download --arch=aarch64 --destdir /tmp/tools grim seatd
+dnf5 -yq download --arch=aarch64 --destdir /tmp/tools seatd
 for rpm in /tmp/tools/*.rpm; do
     rpm2archive -n - <"$rpm" | tar -x -C / ./usr/bin
 done
