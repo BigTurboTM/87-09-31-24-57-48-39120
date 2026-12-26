@@ -16,11 +16,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Look at Armada
         run: |
-          set -uo pipefail
+          set +e
           armada=ghcr.io/armada-os/armada@$(sed -n 's/^digest=//p' armada.lock)
           rev=$(sed -n 's/^revision=//p' armada.lock)
           git init -q /tmp/a; git -C /tmp/a fetch -q --depth 1 https://github.com/armada-os/armada "$rev"; git -C /tmp/a checkout -q FETCH_HEAD
-          echo "== source: rtc"; grep -rniE 'wakealarm|rtcwake|rtc[0-9_-]|alarmtimer' /tmp/a --include='*' -I | grep -v '^/tmp/a/.git/' | cut -c1-220 | head -60
           echo "== source: waydroid"; grep -rliE 'waydroid' /tmp/a -I | grep -v '/.git/' | head -60
           grep -rnE 'waydroid' /tmp/a -I --include='*.sh' --include='*.conf' --include='Containerfile*' --include='*.preset' --include='*.rules' --include='*.zone' --include='*.xml' | cut -c1-240 | head -60
           sudo podman pull -q "$armada"
