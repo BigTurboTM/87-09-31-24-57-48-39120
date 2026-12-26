@@ -24,7 +24,7 @@ for n in {0..31}; do [[ -e /dev/loop$n ]] || mknod /dev/loop$n b 7 $n; done
 tar -xf /way/waydroid.tar -C / --exclude='usr/lib/systemd/system/waydroid-container.service.d*'
 # No services run from these yet.
 rm -rf /usr/share/pond-interface/shell
-tar -xf /way/desktop.tar -C / --no-same-owner --unlink-first
+mkdir /tmp/desktop; tar -xf /way/desktop.tar -C /tmp/desktop --no-same-owner; cp -a --remove-destination /tmp/desktop/usr/. /usr/; glib-compile-schemas /usr/share/glib-2.0/schemas
 mkdir -p /etc/systemd/system/waydroid-container.service.wants
 ln -sf /usr/lib/systemd/system/armada-waydroid-input.service /etc/systemd/system/waydroid-container.service.wants/
 # This branch's files
