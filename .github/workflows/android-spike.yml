@@ -9,7 +9,26 @@ concurrency:
   group: android-spike
   cancel-in-progress: true
 jobs:
+  programs:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: programs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/programs.tar
+          key: spike-programs-${{ hashFiles('desktop/build-programs.sh', 'desktop/versions.env', 'desktop/patches/niri*.patch', 'desktop/patches/quickshell.patch', 'desktop/input/**') }}
+      - if: steps.programs.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          armada=ghcr.io/armada-os/armada@$(sed -n 's/^digest=//p' armada.lock)
+          sudo podman pull -q "$armada"
+          mkdir "$RUNNER_TEMP/programs"
+          sudo podman run --rm --entrypoint /repo/desktop/build-programs.sh -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/programs:/out" "$armada" /repo /out
+          tar -cf "$RUNNER_TEMP/programs.tar" -C "$RUNNER_TEMP/programs" .
   try:
+    needs: programs
     strategy:
       fail-fast: false
       matrix:
@@ -18,6 +37,18 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/programs.tar
+          fail-on-cache-miss: true
+          key: spike-programs-${{ hashFiles('desktop/build-programs.sh', 'desktop/versions.env', 'desktop/patches/niri*.patch', 'desktop/patches/quickshell.patch', 'desktop/input/**') }}
+      - name: Our desktop, as this branch has it
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/desktop" "$RUNNER_TEMP/way"
+          tar -xf "$RUNNER_TEMP/programs.tar" --no-same-owner -C "$RUNNER_TEMP/desktop"
+          desktop/install-pond.sh "$PWD" "$RUNNER_TEMP/desktop"
+          tar -cf "$RUNNER_TEMP/way/desktop.tar" -C "$RUNNER_TEMP/desktop" usr
       - name: Look at the kernel
         run: |
           uname -r; nproc; free -m; df -h /

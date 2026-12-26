@@ -54,6 +54,7 @@ class WindowsTest(Case):
                                        "  taskId=8: com.example.app2/com.example.app2.Main bounds=[0,0][9,9]\n")
         attach = self.put("attach", f"""#!/bin/bash
 getprop() {{ [[ $1 == sys.boot_completed ]] && echo 1 || echo 2.25; }}
+setprop() {{ echo "$*" >>{self.log}; }}
 cmd() {{
     case "$*" in
         "activity stack list") cat {self.tasks} ;;
@@ -73,10 +74,17 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
                                    "THOR_ANDROID_DIR": str(self.root / "run"), "THOR_USERS_DIR": str(self.root / "user")})
         self.addCleanup(process.wait)
         self.addCleanup(process.kill)
+        self.assertEqual(self.asked(), b'"Outputs"\n')
+        self.niri.sendall(json.dumps({"Ok": {"Outputs": {
+            "DSI-1": {"logical": {"width": 496, "height": 432}}, "DP-1": {"logical": None},
+            "DSI-2": {"logical": {"width": 853, "height": 480}}}}}).encode() + b"\n")
+        self.assertEqual(self.asked(), b'"EventStream"\n')
+        self.gamepad_withheld = self.root / "run/no-gamepad"
+
+    def asked(self):
         self.niri = self.server.accept()[0]
         self.addCleanup(self.niri.close)
-        self.assertEqual(self.niri.recv(100), b'"EventStream"\n')
-        self.gamepad_withheld = self.root / "run/no-gamepad"
+        return self.niri.recv(100)
 
     def send(self, kind, **what):
         self.niri.sendall(json.dumps({kind: what}).encode() + b"\n")
@@ -99,6 +107,9 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
         self.send("WindowFocusChanged", id=1)
         time.sleep(0.4)
         self.assertEqual(self.done()[1:], ["activity task resize 7 0 0 796 1080"])
+
+    def test_android_gets_the_larger_screen(self):
+        self.assertIn("persist.waydroid.width 853\npersist.waydroid.height 480\n", self.log.read_text())
 
     def test_waits_for_the_task(self):
         tasks = self.tasks.read_text()

@@ -29,7 +29,7 @@ def picture(name):
 
 def show():
     for w in d.windows():
-        print("      window:", w["app_id"], "|", w["title"], "|", w["layout"]["window_size"], "focused" if w["is_focused"] else "", flush=True)
+        print("      window:", w["id"], w["app_id"], "|", w["title"], "|", w["layout"]["window_size"], "focused" if w["is_focused"] else "", "full screen" if w.get("is_fullscreen") else "", flush=True)
 
 
 def status():

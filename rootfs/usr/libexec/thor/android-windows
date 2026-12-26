@@ -80,18 +80,29 @@ def package(window):
     return name if system == "waydroid" and PACKAGE.fullmatch(name) else None
 
 
-def desktop():
-    """niri's events. The newest one, as an old socket can stay behind."""
+def desktop(request):
+    """Ask niri something. The newest one, as an old socket can stay behind."""
     sockets = sorted(USERS.glob("*/niri.*.sock"), key=lambda path: path.stat().st_mtime, reverse=True)
     for path in sockets:
         connection = socket.socket(socket.AF_UNIX)
         try:
             connection.connect(str(path))
-            connection.sendall(b'"EventStream"\n')
+            connection.sendall(json.dumps(request).encode() + b"\n")
             return connection
         except OSError:
             connection.close()
     sys.exit("the desktop isn't there")
+
+
+def screen(android):
+    """Make Android's screen as large as the desktop's, whatever sizes its windows have.
+    It would follow the last window instead, and close and open all windows to do so."""
+    with desktop("Outputs").makefile() as answer:
+        outputs = json.loads(answer.readline())["Ok"]["Outputs"].values()
+    sizes = [(output["logical"]["width"], output["logical"]["height"]) for output in outputs if output["logical"]]
+    if sizes:
+        width, height = max(sizes, key=lambda size: size[0] * size[1])
+        android.run(f"setprop persist.waydroid.width {width}; setprop persist.waydroid.height {height}")
 
 
 class Windows:
@@ -175,7 +186,8 @@ def main():
     for setting in SETTINGS:
         if said := android.run(setting):
             print(said, flush=True)
-    events = desktop()
+    screen(android)
+    events = desktop("EventStream")
     windows = Windows(android)
     (RUN / "ready").touch()
 

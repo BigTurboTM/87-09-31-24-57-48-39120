@@ -22,6 +22,14 @@ def timeline(pkg, seconds=8):
         print(f"PICTURE opening-{when:.1f} {base64.b64encode(shot).decode()}", flush=True)
 
 
+def shots(name, seconds=1.2):
+    began = time.time(); all = []
+    while time.time() < began + seconds:
+        all.append((time.time() - began, subprocess.run(["grim", "-c", "-s", "0.3", "-t", "jpeg", "-q", "50", "-o", d.TOP, "-"], capture_output=True).stdout))
+    for when, shot in all[:8]:
+        print(f"PICTURE {name}-{when:.2f} {base64.b64encode(shot).decode()}", flush=True)
+
+
 def main():
     begin()
     sh("thor-android"); sh("ls -la ~/.local/share/applications; systemctl --user is-active thor-android graphical-session.target")
@@ -47,20 +55,24 @@ def main():
     subprocess.Popen(["thor-android", "open", "com.android.calculator2"])
     d.wait("the calculator opens", lambda: window("com.android.calculator2")); time.sleep(4); picture("calculator"); tasks()
     print("# half")
-    sh("niri msg action set-column-width 50%"); time.sleep(2); picture("calculator-half"); tasks()
-    sh("niri msg action set-column-width 100%"); time.sleep(2); picture("calculator-full"); tasks()
+    sh("niri msg action set-column-width 50%"); shots("shrinks"); picture("calculator-half"); tasks()
+    sh("niri msg action focus-column-left; niri msg action set-column-width 50%"); time.sleep(1); picture("both-half"); tasks()
+    print("# touch the right one, then the left one")
+    d.touch("top", 0.8, 0.9); time.sleep(2); picture("touch-right")
+    d.touch("top", 0.35, 0.72); time.sleep(3); picture("touch-left")
+    sh("niri msg action set-column-width 100%; niri msg action focus-column-right; niri msg action set-column-width 100%"); shots("grows"); picture("calculator-full"); tasks()
     print("# focus")
     sh("time thor-android open com.android.settings"); time.sleep(1)
     d.wait("opening it again focuses it", lambda: window("com.android.settings")["is_focused"], 5)
     print("# fullscreen")
     print("      gamepad withheld:", GAMEPAD.exists())
-    sh(f"niri msg action fullscreen-window --id {window('com.android.settings')['id']}"); picture("fullscreen"); tasks()
+    sh(f"niri msg action fullscreen-window --id {window('com.android.settings')['id']}"); shots("goes-full"); picture("fullscreen"); tasks()
     print("      gamepad withheld:", GAMEPAD.exists())
     sh(f"niri msg action fullscreen-window --id {window('com.android.settings')['id']}"); picture("not-fullscreen"); tasks()
     print("      gamepad withheld:", GAMEPAD.exists())
     print("# keyboard")
     android("settings get secure show_ime_with_hard_keyboard")
-    d.touch("top", 0.55, 0.12); time.sleep(5); picture("search")
+    d.touch("top", 0.55, 0.45); time.sleep(5); picture("search")
     if not any("InputMethod" in w["app_id"] for w in d.windows()):
         for letter in "sound": d.touch("bottom", *d.KEYS[letter], pause=0.3)
         time.sleep(4); picture("typed")
