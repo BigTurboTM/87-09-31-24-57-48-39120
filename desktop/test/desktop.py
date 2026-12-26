@@ -5,10 +5,13 @@ import base64
 import json
 import os
 import pathlib
+import struct
 import subprocess
 import sys
 import time
 import zipfile
+
+from PyQt6.QtGui import QImage
 
 RESULTS = pathlib.Path("/results")
 HOME = pathlib.Path(os.environ["HOME"])
@@ -110,6 +113,13 @@ def ayn():
     time.sleep(2)
 
 
+def combo(first, second):
+    """Hold one of the controller's buttons and press another."""
+    with open("/pipes/touch", "w", encoding="ascii") as pipe:
+        pipe.write(f"combo {first} {second}\n")
+    time.sleep(0.8)
+
+
 def lit(output):
     """Whether the kernel drives this panel."""
     return next(pathlib.Path("/sys/class/drm").glob(f"card*-{output}/enabled")).read_text().strip() == "enabled"
@@ -194,6 +204,54 @@ def reflection():
     wait("the keys reflect every change of the top screen", lambda: max(took) < 2, 1)
     subprocess.run(["niri", "msg", "action", "close-window", "--id", str(window()[0]["id"])], check=False)
     wait("the page closes", lambda: not window(), 10)
+
+
+def screenshots():
+    """Back and R1 take a picture of both screens, and a tap keeps one of them."""
+    folder = HOME / "Pictures/Screenshots"
+    back, bumper = 0x116, 0x137
+    both, top, bottom = (1920, 2160), (1920, 1080), (1240, 1080)
+
+    def files():
+        return sorted(folder.glob("*.png"), key=lambda path: path.stat().st_mtime)
+
+    def size(data):
+        return struct.unpack(">II", data[16:24])
+
+    def card():
+        return any("pond-screenshot" in layers(output) for output in (TOP, BOTTOM))
+
+    # Its rows on the top screen, which is 853 x 480.
+    def choose(row):
+        touch("top", 1 - 70 / 853, 1 - (12 + 10 + 18 + 38 * (2 - row)) / 480)
+
+    combo(back, bumper)
+    if not wait("holding Back and pressing R1 saves a picture", files, 15):
+        return
+    shot = files()[0]
+    wait("it has both screens with all their pixels", lambda: size(shot.read_bytes()) == both, 1)
+    wait("its card shows on the top screen", lambda: "pond-screenshot" in layers(TOP), 10)
+    picture("4-screenshot")
+    for row, what, expected in ((1, "the top", top), (2, "the bottom", bottom), (0, "both", both)):
+        choose(row)
+        wait(f"a tap keeps {what}", lambda e=expected: size(shot.read_bytes()) == e, 10)
+        if row == 2:
+            picture("4-screenshot-bottom")
+    pasted = lambda: subprocess.run(["wl-paste", "--type", "image/png"], capture_output=True, timeout=5, check=True).stdout
+    wait("it can be pasted", lambda: pasted() == shot.read_bytes(), 5)
+    combo(back, bumper)
+    wait("another one is a new file", lambda: len(files()) == 2, 15)
+    # Where the first one's card had a white button.
+    corner = QImage(str(files()[-1])).pixelColor(round((853 - 120) * 2.25), round((480 - 116) * 2.25))
+    wait("without the card of the first one", lambda: corner.lightness() < 200, 1)
+    wait("its card leaves by itself", lambda: not card(), 20)
+    screen("bottom", "off")
+    combo(back, bumper)
+    wait("with the bottom screen off, it has only the top one",
+         lambda: len(files()) == 3 and size(files()[-1].read_bytes()) == top, 15)
+    screen("bottom", "on")
+    wait("and that card leaves too", lambda: not card(), 20)
+    wait("the bottom screen is back", lambda: layers(BOTTOM).get("pond-deck") == "Top", 10)
 
 
 def open_files():
@@ -436,6 +494,10 @@ def main():
     reported("and back up", lambda got: "\x1b[<64;" in got and "\x1b[<65;" not in got, lambda: pad(stick, 4, -1200, 0.3))
     picture("4-gamepad")
 
+    screenshots()
+    subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
+    time.sleep(1)
+
     # A game is a program that has the controller open.
     node = next(event.name for event in pathlib.Path("/sys/class/input").glob("event*")
                 if (event / "device/id/product").read_text().strip() == "0b12")
@@ -446,6 +508,10 @@ def main():
     for step in (enter, up, lambda: pad(stick, 4, 1200, 0.3)):
         step()
     wait("a game has the controller for itself", lambda: len(log.read_bytes()) == before, 1)
+    taken = len(list((HOME / "Pictures/Screenshots").glob("*.png")))
+    combo(0x116, 0x137)
+    wait("a screenshot works in a game", lambda: len(list((HOME / "Pictures/Screenshots").glob("*.png"))) > taken, 15)
+    wait("and its card leaves", lambda: "pond-screenshot" not in layers(TOP), 20)
     web = HOME / "typed-web"
     subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty", "--class", "org.mozilla.firefox", "-o", "background_opacity=1",
                     "sh", "-c", f"stty raw -echo; cat > {web}"], check=True, stdout=subprocess.DEVNULL)

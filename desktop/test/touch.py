@@ -5,6 +5,7 @@ Reads commands from a pipe: <top|bottom> <x0> <y0> <x1> <y1> <seconds> <fingers>
                          or: mouse <dx> <dy>
                          or: ayn (the key it becomes) or aynkey (the button itself, for InputPlumber)
                          or: pad <type> <code> <value> <seconds> (of the controller itself, for InputPlumber)
+                         or: combo <first key> <second key> (of the controller, the first one held)
                          or: type <ms between reports> <x>,<y>,<down>,<up> ...
 Positions are fractions of the screen as it is held, and are turned into the
 panel's own, sideways, coordinates here. More fingers go beside the first.
@@ -79,7 +80,7 @@ def create_pad():
     fd = os.open("/dev/uinput", os.O_WRONLY)
     fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
     fcntl.ioctl(fd, UI_SET_EVBIT, EV_ABS)
-    for key in (*range(0x130, 0x132), 0x133, 0x134, 0x136, 0x137, *range(0x13A, 0x13F), *range(0x220, 0x224), 158):
+    for key in (*range(0x130, 0x132), 0x133, 0x134, 0x136, 0x137, *range(0x13A, 0x13F), *range(0x220, 0x224), 0x116):
         fcntl.ioctl(fd, UI_SET_KEYBIT, key)
     for axis in range(6):
         low = 0 if axis in (2, 5) else -1408
@@ -156,6 +157,14 @@ def main(pipe):
                     emit(controller, (kind, code, value))
                     time.sleep(float(numbers[3]))
                     emit(controller, (kind, code, 0))
+                    print(line.strip(), flush=True)
+                    continue
+                if name == "combo":
+                    keys_down = [int(number, 0) for number in numbers]
+                    for value, order in ((1, keys_down), (0, reversed(keys_down))):
+                        for key in order:
+                            emit(controller, (EV_KEY, key, value))
+                            time.sleep(0.15)
                     print(line.strip(), flush=True)
                     continue
                 if name == "mouse":

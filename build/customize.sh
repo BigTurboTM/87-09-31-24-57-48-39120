@@ -61,6 +61,33 @@ if text.count(old) != 1:
 path.write_text(text.replace(old, new), encoding="utf-8")
 PY
 
+# --- Hold Back and press R1 for a screenshot ---
+# Made here, it also works while a game or Steam has the controller. Neither of the two
+# arrives then. Back alone arrives when it is let go, as it may still become this.
+/usr/bin/python3 -I - "$buttons" <<'PY' || die "$buttons changed, so there is no button combination for screenshots"
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+
+def source(code):
+    return f"      - evdev:\n          event_type: KEY\n          event_code: {code}\n          value_type: button\n"
+
+def mapping(name, kind, sources, target):
+    kind = f"    mapping_type:\n      evdev: {kind}\n" if kind else ""
+    return f"  - name: {name}\n{kind}    source_events:\n{''.join(map(source, sources))}    target_event:\n{target}"
+
+back = "      gamepad:\n        button: QuickAccess\n"
+old = mapping("Back Button", "", ["BTN_BACK"], back)
+if text.count(old) != 1 or "BTN_TR" in text:
+    sys.exit(1)
+# The first one that fits counts, so R1 alone comes last.
+new = "\n".join((
+    mapping("Back Button", "delayed_chord", ["BTN_BACK"], back),
+    mapping("Screenshot", "chord", ["BTN_BACK", "BTN_TR"], "      keyboard: KeyF15\n"),
+    mapping("Right Bumper", "chord", ["BTN_TR"], "      gamepad:\n        button: RightBumper\n")))
+path.write_text(text.replace(old, new), encoding="utf-8")
+PY
+
 # --- Xbox controller in the desktop while Steam isn't running ---
 # Steam gets the chosen one back when it starts, whichever way that happens.
 steam=/usr/libexec/armada/launch-steam

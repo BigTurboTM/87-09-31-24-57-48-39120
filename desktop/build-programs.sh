@@ -24,7 +24,7 @@ fetch() { # <url> <commit> <directory>
 # Installing them would pull newer versions of Armada's own packages into the
 # layer. Anything that is already in the image must therefore not appear here.
 unpack_packages() {
-    local packages=(niri jemalloc xwayland-satellite fastfetch)
+    local packages=(niri jemalloc xwayland-satellite fastfetch grim)
 
     # Only needed by the on-screen keyboard, which newer Armada releases have.
     [[ -x /usr/bin/wheekboard ]] || packages+=(gnome-desktop3)
