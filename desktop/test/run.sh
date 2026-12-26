@@ -39,6 +39,13 @@ if [[ ! -d /sys/module/share_planes ]]; then
 fi
 for status in /sys/class/drm/card*-*/status; do echo "$status $(<"$status")"; done
 
+# Its Back button makes udev take the test's controller for a mouse, so niri would open it. The
+# shell looks at it too, as it is as virtual as InputPlumber's, and would think that a game uses it.
+rule=/run/udev/rules.d/99-thor-test.rules
+mkdir -p "${rule%/*}"
+echo 'SUBSYSTEM=="input", ATTRS{name}=="AYN Odin2 Gamepad", ENV{LIBINPUT_IGNORE_DEVICE}="1"' >"$rule"
+udevadm control --reload
+
 # The touchscreens have to exist before the container copies /dev.
 pipes=$(mktemp -d)
 chmod 0755 "$pipes"

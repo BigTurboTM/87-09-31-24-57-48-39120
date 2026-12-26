@@ -18,6 +18,7 @@ done
 niri --version
 quickshell --version
 kitty --version
+grep -qx "Name=Terminal" /usr/share/applications/kitty.desktop || die "kitty is not called Terminal"
 [[ -x /usr/bin/qs ]] || die "quickshell has no qs command"
 [[ -f /usr/lib/systemd/user/niri.service && -x /usr/bin/niri-session ]] || die "niri's session files are gone"
 [[ -d /usr/share/icons/breeze_cursors ]] || die "the cursor theme is gone"

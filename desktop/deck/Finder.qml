@@ -62,12 +62,16 @@ Item {
     spacing: 6
     model: ScriptModel { values: Deck.State.found.slice(0, 8) }
     onCountChanged: positionViewAtBeginning()
+    Connections {
+      target: Deck.State
+      function onHitChanged() { hits.positionViewAtIndex(Deck.State.hit, ListView.Contain); }
+    }
     delegate: Rectangle {
       id: hit
       required property var modelData
       required property int index
-      // Enter opens the first one.
-      readonly property bool first: index === 0
+      // Enter opens this one: the first, unless the controller chose another.
+      readonly property bool first: index === Deck.State.hit
       width: name.x + name.implicitWidth + 14
       height: hits.height
       radius: height / 2

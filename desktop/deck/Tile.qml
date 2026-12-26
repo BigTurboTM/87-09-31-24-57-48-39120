@@ -12,6 +12,7 @@ Deck.Plate {
   property bool on: false
   // It can't be changed now.
   property bool stuck: false
+  property bool current: false
   signal picked
 
   height: 84
@@ -27,6 +28,7 @@ Deck.Plate {
     color: Shell.PanelStyle.controlHover
     visible: press.pressed
   }
+  Deck.Ring { visible: root.current }
   Image {
     x: 13
     y: 11

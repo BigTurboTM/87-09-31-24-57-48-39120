@@ -19,12 +19,15 @@ private slots:
         QDir root(m_root->path());
         QVERIFY(root.mkpath("dev/input") && root.mkpath("class"));
         m_keys.clear();
-        m_scrolled = {};
+        m_scrolled = m_moved = {};
+        m_asked.clear();
         plugIn();
         m_gamepad = std::make_unique<Gamepad>(root.filePath("class"), root.filePath("dev"));
         connect(m_gamepad.get(), &Gamepad::key, this, [this](int code, bool pressed) { m_keys.append({code, pressed}); });
         connect(m_gamepad.get(), &Gamepad::scrolled, this, [this](qreal dx, qreal dy) { m_scrolled += QPointF(dx, dy); });
-        m_gamepad->setEnabled(true);
+        connect(m_gamepad.get(), &Gamepad::moved, this, [this](qreal dx, qreal dy) { m_moved += QPointF(dx, dy); });
+        connect(m_gamepad.get(), &Gamepad::button, this, [this](int code, bool pressed) { m_keys.append({code, pressed}); });
+        connect(m_gamepad.get(), &Gamepad::asked, this, [this](const QString &what) { m_asked.append(what); });
         openPipe();
     }
 
@@ -37,10 +40,14 @@ private slots:
     void buttons() {
         send(EV_KEY, BTN_SOUTH, 1);
         send(EV_KEY, BTN_SOUTH, 0);
-        // The other buttons do nothing.
         send(EV_KEY, BTN_EAST, 1);
         send(EV_KEY, BTN_EAST, 0);
-        QTRY_COMPARE(m_keys, (Keys{{KEY_ENTER, true}, {KEY_ENTER, false}}));
+        // The left one of an Xbox controller.
+        send(EV_KEY, BTN_NORTH, 1);
+        send(EV_KEY, BTN_NORTH, 0);
+        QTRY_COMPARE(m_keys, (Keys{{KEY_ENTER, true}, {KEY_ENTER, false}, {KEY_ESC, true}, {KEY_ESC, false},
+                                   {KEY_TAB, true}, {KEY_TAB, false}}));
+        QCOMPARE(m_asked, QStringList());
         m_keys.clear();
         send(EV_ABS, ABS_HAT0X, -1);
         send(EV_ABS, ABS_HAT0X, 1);
@@ -54,7 +61,6 @@ private slots:
     void stick() {
         // It never rests in the exact middle.
         send(EV_ABS, ABS_RY, 3000);
-        send(EV_ABS, ABS_X, 32767);
         QTest::qWait(100);
         QCOMPARE(m_scrolled, QPointF());
         QElapsedTimer clock;
@@ -73,12 +79,56 @@ private slots:
         QCOMPARE(m_scrolled.y(), end.y());
     }
 
-    void onlyWithAWindow() {
+    void mouse() {
+        send(EV_ABS, ABS_X, 2500);
+        QTest::qWait(100);
+        QCOMPARE(m_moved, QPointF());
+        send(EV_ABS, ABS_X, 32767);
+        send(EV_ABS, ABS_Y, -32768);
+        QTRY_VERIFY(m_moved.x() > 50);
+        QVERIFY(m_moved.y() < -40);
+        QCOMPARE(m_scrolled, QPointF());
+        send(EV_ABS, ABS_X, 0);
+        send(EV_ABS, ABS_Y, 0);
+
+        // Not again while it trembles around the middle.
+        for (int value : {20, 140, 100, 130, 40, 0})
+            send(EV_ABS, ABS_RZ, value);
+        send(EV_ABS, ABS_Z, 255);
+        send(EV_ABS, ABS_Z, 0);
+        QTRY_COMPARE(m_keys, (Keys{{BTN_LEFT, true}, {BTN_LEFT, false}, {BTN_RIGHT, true}, {BTN_RIGHT, false}}));
+    }
+
+    void shell() {
+        for (int code : {BTN_WEST, BTN_TL, BTN_TR, BTN_SELECT, BTN_MODE}) {
+            send(EV_KEY, code, 1);
+            send(EV_KEY, code, 0);
+        }
+        QTRY_COMPARE(m_asked, (QStringList{"apps", "previous", "next", "overview", "home"}));
+        QCOMPARE(m_keys, Keys());
+    }
+
+    void back() {
+        // What InputPlumber makes of it.
+        send(EV_KEY, BTN_MODE, 1);
         send(EV_KEY, BTN_SOUTH, 1);
-        QTRY_COMPARE(m_keys.size(), 1);
-        m_gamepad->setEnabled(false);
-        QCOMPARE(m_keys, (Keys{{KEY_ENTER, true}, {KEY_ENTER, false}}));
-        QVERIFY(!listening());
+        send(EV_KEY, BTN_SOUTH, 0);
+        send(EV_KEY, BTN_MODE, 0);
+        send(EV_KEY, BTN_SOUTH, 1);
+        QTRY_COMPARE(m_keys, (Keys{{KEY_ENTER, true}}));
+        QCOMPARE(m_asked, QStringList("back"));
+    }
+
+    void hold() {
+        send(EV_KEY, BTN_START, 1);
+        QTest::qWait(200);
+        send(EV_KEY, BTN_START, 0);
+        QTest::qWait(700);
+        QCOMPARE(m_asked, QStringList());
+        send(EV_KEY, BTN_START, 1);
+        QTRY_COMPARE(m_asked, QStringList("close"));
+        QTest::qWait(900);
+        QCOMPARE(m_asked, QStringList("close"));
     }
 
     void games() {
@@ -204,7 +254,8 @@ private:
     std::unique_ptr<Gamepad> m_gamepad;
     int m_pipe = -1;
     Keys m_keys;
-    QPointF m_scrolled;
+    QPointF m_scrolled, m_moved;
+    QStringList m_asked;
 };
 
 QTEST_GUILESS_MAIN(GamepadTest)
