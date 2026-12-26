@@ -8,13 +8,12 @@ from common import *
 def main():
     begin()
     began = time.time()
-    # A terminal, as sudo and read want one.
-    sh("(sleep 1; echo y; sleep 700; echo) | script -qec 'thor-android setup' /dev/null 2>&1 | tr '\\r' '\\n' | grep -v 'Downloading' | tail -60", 900) if False else None
     log = open("/results/setup.log", "w")
-    setup = subprocess.Popen("script -qefc 'thor-android setup' /dev/null", shell=True, stdin=subprocess.PIPE, stdout=log, stderr=log, text=True)
-    time.sleep(2); setup.stdin.write("y\n"); setup.stdin.flush()
+    sh("df -h /var; which script")
+    setup = subprocess.Popen(["thor-android", "setup"], stdin=subprocess.PIPE, stdout=log, stderr=log, text=True)
+    time.sleep(2); print(setup.poll(), pathlib.Path("/results/setup.log").read_text()); setup.stdin.write("y\n"); setup.stdin.flush()
     text = lambda: pathlib.Path("/results/setup.log").read_text(errors="replace").replace("\r", "\n")
-    d.wait("the setup asks to register", lambda: "Press Enter" in text() or "no ID yet" in text() or setup.poll() is not None, 1100)
+    d.wait("the setup asks to register", lambda: "copied already" in text() or "no ID yet" in text() or setup.poll() is not None, 1100)
     print(f"      after {time.time() - began:.0f} s"); print(text()[-3000:])
     picture("register"); sh("wl-paste | wc -c")
     if setup.poll() is None:

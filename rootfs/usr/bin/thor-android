@@ -103,7 +103,7 @@ setup() {
     fi
     unit stop 2>/dev/null || true
     # Goes on where it stopped, if a download broke off.
-    installed || sudo waydroid init --system_type GAPPS
+    installed || sudo waydroid init --system_type GAPPS || die "the download broke off. Run this again"
     write_settings
     echo "Starting Android. The first time takes a minute."
     start

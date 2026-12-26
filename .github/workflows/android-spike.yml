@@ -41,10 +41,10 @@ jobs:
           cd "$RUNNER_TEMP/way"
           mkdir images
           for part in system/lineage/waydroid_arm64_only/VANILLA vendor/waydroid_arm64_only/MAINLINE; do
-            curl -fsSL --retry 3 -o part.zip "$(curl -fsSL "https://ota.waydro.id/$part.json" | jq -r '.response[0].url')"
+            curl -fsSL --retry 5 --retry-all-errors -o part.zip "$(curl -fsSL "https://ota.waydro.id/$part.json" | jq -r '.response[0].url')"
             unzip -q -o part.zip -d images; rm part.zip
           done
-          curl -fsSL --retry 3 -o fdroid.apk https://f-droid.org/F-Droid.apk
+          curl -fsSL --retry 5 --retry-all-errors -o fdroid.apk https://f-droid.org/F-Droid.apk
           ls -l . images
       - name: Try it
         run: sudo spike/run.sh ghcr.io/bigturbotm/armada:stable "$RUNNER_TEMP/way" "$RUNNER_TEMP/results" ${{ matrix.kind }}
