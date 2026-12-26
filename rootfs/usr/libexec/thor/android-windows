@@ -26,9 +26,10 @@ RESTART = 5
 SETTINGS = (
     # The desktop has a keyboard. Android's own would open as another window.
     "cmd settings put secure show_ime_with_hard_keyboard 0",
-    # The title bar gets no height. This is a dimension (0x05) of 0 dp.
+    # The title bar gets a height of one pixel, as a dimension (0x05). Without any height
+    # it would take every tap that is meant for the app.
     "cmd overlay fabricate --target com.android.systemui --name ThorTitleBar "
-    "com.android.systemui:dimen/freeform_decor_caption_height 0x05 0x00000001",
+    "com.android.systemui:dimen/freeform_decor_caption_height 0x05 0x00000100",
     "cmd overlay enable --user 0 com.android.shell:ThorTitleBar",
 )
 PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+")
