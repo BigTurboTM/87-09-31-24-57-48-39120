@@ -1,0 +1,9 @@
+// The desktop starts and stops Android, see thor-android.service.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        ["start", "stop"].indexOf(action.lookup("verb")) >= 0 &&
+        action.lookup("unit") == "thor-android-windows.service" &&
+        subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+});

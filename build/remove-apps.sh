@@ -31,12 +31,6 @@ while read -r name; do
     fi
 done <"$list"
 
-# This one's scripts would rebuild the SELinux policy in /etc.
-if rpm -q waydroid-selinux >/dev/null; then
-    rpm -e --test "${packages[@]}" || die "something we keep needs one of these packages"
-    rpm -e --nodeps --noscripts --notriggers waydroid-selinux
-    for i in "${!packages[@]}"; do [[ ${packages[i]} != waydroid-selinux ]] || unset "packages[$i]"; done
-fi
 rpm -e "${packages[@]}" || die "something we keep needs one of these packages"
 
 files >"$work/files-now"

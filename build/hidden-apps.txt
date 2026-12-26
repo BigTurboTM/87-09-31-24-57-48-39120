@@ -17,5 +17,8 @@ systemsettings.desktop
 # thor-update runs on this one's code, and `armada-tools` can repair Steam
 org.armada.Tools.desktop
 
+# thor-android sets this one up, and each Android app gets an icon of its own
+Waydroid.desktop
+
 # Ours, not Armada's: the on-screen keyboard, which the desktop starts itself
 wheekboard-uinput.desktop

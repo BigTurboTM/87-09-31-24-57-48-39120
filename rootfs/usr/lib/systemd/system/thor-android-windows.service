@@ -1,0 +1,16 @@
+[Unit]
+Description=Fit Android apps to the desktop's windows
+# thor-android.service of the desktop starts and stops this one, and Waydroid with it.
+Requires=waydroid-container.service
+Before=waydroid-container.service
+PropagatesStopTo=waydroid-container.service
+
+[Service]
+Type=exec
+RuntimeDirectory=thor-android
+# Android gets the controller only for a full-screen window.
+ExecStartPre=/usr/bin/touch /run/thor-android/no-gamepad
+ExecStart=/usr/libexec/thor/android-windows
+Restart=on-failure
+RestartSec=2
+RuntimeDirectoryPreserve=restart

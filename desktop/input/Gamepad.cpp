@@ -122,6 +122,14 @@ void Gamepad::setBrowsing(bool browsing) {
     emit browsingChanged();
 }
 
+void Gamepad::setAndroid(bool android) {
+    if (m_android == android)
+        return;
+    m_android = android;
+    apply();
+    emit androidChanged();
+}
+
 void Gamepad::changed() {
     alignas(inotify_event) char buffer[4096];
     while (::read(m_inotify, buffer, sizeof(buffer)) > 0) {}
@@ -194,7 +202,7 @@ Gamepad::User Gamepad::user() const {
 // Opens the controllers, or closes them so that a game doesn't wake us up.
 void Gamepad::apply() {
     // Steam has its own controls for the desktop.
-    const bool active = m_user == User::Nobody || (m_user == User::Game && m_browsing);
+    const bool active = !m_android && (m_user == User::Nobody || (m_user == User::Game && m_browsing));
     if (!active) {
         m_pads.clear();
         letGo();

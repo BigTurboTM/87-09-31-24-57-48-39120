@@ -101,16 +101,22 @@ done < <(cd "$repo/rootfs" && find . -type f -printf '%P\n')
 mkdir -p /usr/lib/systemd/system/multi-user.target.wants
 ln -sf ../thor-schedutil.service ../thor-touch.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
-systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch}.service
+systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-windows}.service
 # For user units it wants a runtime directory, and nobody is logged in here.
 runtime=$(mktemp -d)
-XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-desktop-{pad,steam}.service
+XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-{desktop-pad,desktop-steam,android}.service
 rm -rf "$runtime"
 [[ $(systemd-analyze cat-config systemd/logind.conf | grep '^HoldoffTimeoutSec=' | tail -n 1) == HoldoffTimeoutSec=5s ]] ||
     die "something else sets how long the lid is ignored"
 
 # --- Updates ---
 "$repo/build/own-updates.py" "$THOR_IMAGE" "$THOR_VERSION"
+
+# --- Android apps ---
+"$repo/build/patch-waydroid.py"
+# It runs with the desktop, not from the start of the Thor.
+[[ $(systemctl is-enabled waydroid-container.service) == disabled ]] || die "Waydroid starts by itself now"
+[[ -L /etc/systemd/system/waydroid-container.service.wants/armada-waydroid-input.service ]] || die "Waydroid gets no controller any more"
 
 # --- Pond desktop ---
 cp -a --no-preserve=ownership "$desktop/usr/." /usr/
