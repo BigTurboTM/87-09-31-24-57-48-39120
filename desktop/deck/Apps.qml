@@ -7,6 +7,29 @@ import ".." as Shell
 // All apps in one list. Its first row brings the letters back to look for one.
 Deck.Plate {
   id: root
+  // Where the controller is. The search is before the first app.
+  property int at: 0
+  onVisibleChanged: at = 0
+
+  Connections {
+    target: Deck.State
+    enabled: root.visible
+    function onPressed(code) {
+      const by = {[Deck.State.keyUp]: -1, [Deck.State.keyDown]: 1, [Deck.State.keyLeft]: -6, [Deck.State.keyRight]: 6}[code];
+      if (by) {
+        root.at = Math.max(by === -1 ? -1 : 0, Math.min(list.count - 1, root.at + by));
+        if (root.at > 0) list.positionViewAtIndex(root.at, ListView.Contain);
+        else list.positionViewAtBeginning();
+      } else if (code === Deck.State.keyEnter) {
+        if (root.at < 0) Deck.State.show("find");
+        else if (Deck.State.apps[root.at]) Deck.State.launch(Deck.State.apps[root.at]);
+      }
+    }
+    function onTurned(dy) {
+      list.contentY = Math.max(list.originY,
+          Math.min(Math.max(list.originY, list.originY + list.contentHeight + list.bottomMargin - list.height), list.contentY + dy));
+    }
+  }
 
   Rectangle {
     id: search
@@ -37,6 +60,7 @@ Deck.Plate {
       font.family: Shell.Theme.fontFamily
       font.pixelSize: 15
     }
+    Deck.Ring { visible: Deck.State.guided && root.at < 0 }
     MouseArea {
       id: press
       anchors.fill: parent
@@ -56,12 +80,16 @@ Deck.Plate {
     model: ScriptModel { values: Deck.State.apps }
     onVisibleChanged: positionViewAtBeginning()
     delegate: Deck.Row {
+      id: row
       required property var modelData
+      required property int index
       width: list.width
       label: modelData.name
       icon: Quickshell.iconPath(modelData.icon, "application-x-executable")
       note: Deck.State.isOpen(modelData) ? "Open" : ""
+      current: Deck.State.guided && index === root.at
       onPicked: Deck.State.launch(modelData)
+      Deck.Ring { visible: row.current }
     }
   }
 }
