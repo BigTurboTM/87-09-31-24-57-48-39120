@@ -26,8 +26,9 @@ def main():
     begin()
     sh("thor-android"); sh("ls -la ~/.local/share/applications; systemctl --user is-active thor-android graphical-session.target")
     began = time.time()
-    sh("sed 's/{1..60}/1/' /usr/bin/thor-android >/tmp/setup; yes '' | timeout 150 bash /tmp/setup setup 2>&1 | tail -30", 200)
-    d.wait("Android is ready", READY.exists, 120)
+    sh("sed 's/{1..60}/1/' /usr/bin/thor-android >/tmp/setup; yes '' | timeout 60 bash /tmp/setup setup 2>&1 | tail -30", 200)
+    if not d.wait("Android is ready", READY.exists, 40):
+        sh("waydroid status"); android("getprop | grep -E 'boot|init.svc' | head -60"); android("logcat -d -b all -t 4000 | grep -E ' [EF] |FATAL|died|exited|crash' | tail -80")
     print(f"      after {time.time() - began:.0f} s")
     if not READY.exists():
         sh("waydroid status"); android("getprop | grep -E 'boot|init.svc' | head -60"); android("logcat -d -b all -t 4000 | grep -E ' [EF] |FATAL|died|exited|crash' | tail -80")

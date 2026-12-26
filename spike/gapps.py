@@ -13,6 +13,9 @@ def main():
     setup = subprocess.Popen(["thor-android", "setup"], stdin=subprocess.PIPE, stdout=log, stderr=log, text=True)
     time.sleep(2); print(setup.poll(), pathlib.Path("/results/setup.log").read_text()); setup.stdin.write("y\n"); setup.stdin.flush()
     text = lambda: pathlib.Path("/results/setup.log").read_text(errors="replace").replace("\r", "\n").replace("[Downloading]", "")
+    d.wait("Android starts", lambda: "takes a minute" in text(), 600); time.sleep(75)
+    if not pathlib.Path("/run/thor-android/ready").exists():
+        sh("waydroid status"); android("getprop | grep -E 'boot|init.svc' | head -60"); android("logcat -d -b all -t 4000 | grep -E ' [EF] |FATAL|died|exited|crash' | tail -80")
     d.wait("the setup asks to register", lambda: "copied already" in text() or "no ID yet" in text() or setup.poll() is not None, 1100)
     print(f"      after {time.time() - began:.0f} s"); print(text()[-900:])
     if "didn't start" in text():

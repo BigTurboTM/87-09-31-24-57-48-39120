@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Change what Waydroid does with notifications, apps, the controller and sleep.
+"""Change what Waydroid does with notifications, apps and the controller.
 
 Usage: patch-waydroid.py
 """
@@ -12,9 +12,6 @@ from pathlib import Path
 ROOT = Path(os.environ.get("THOR_ROOT", "/"))
 SERVICES = "usr/lib/waydroid/tools/services"
 CHANGES = {
-    # Android must not keep the Thor awake. Its alarms still need wake_alarm, or they
-    # would run late after sleep: see the sleep hook 46-thor-android.
-    "usr/lib/waydroid/data/configs/config_base": [(" wake_alarm block_suspend sys_time", " wake_alarm sys_time")],
     # Android has the controller while this file is missing, see android-windows.
     # Armada's own file is for Game Mode, where our Android never runs.
     "usr/libexec/armada/waydroid-input-setup": [
