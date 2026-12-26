@@ -143,8 +143,7 @@ class ToolTest(Case):
         (self.root / "run").mkdir()
 
     def installed(self):
-        self.put("way/images/vendor.img", "")
-        self.put("way/waydroid.prop", "")
+        self.put("way/waydroid_base.prop", "")
 
     def tool(self, *args, answer=""):
         return subprocess.run(

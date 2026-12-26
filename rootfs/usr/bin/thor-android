@@ -6,6 +6,8 @@ data=${THOR_WAYDROID_DIR:-/var/lib/waydroid}
 home=${XDG_DATA_HOME:-$HOME/.local/share}
 ready=${THOR_ANDROID_DIR:-/run/thor-android}/ready
 off=${XDG_CONFIG_HOME:-$HOME/.config}/thor/android-off
+# Waydroid's own server. Fedora's Waydroid wants to be told.
+source=https://ota.waydro.id
 register=https://www.google.com/android/uncertified
 
 usage() {
@@ -27,7 +29,8 @@ END
 }
 
 die() { echo "${0##*/}: $*" >&2; exit 1; }
-installed() { [[ -e $data/images/vendor.img && -e $data/waydroid.prop ]]; }
+# Waydroid writes this last.
+installed() { [[ -e $data/waydroid_base.prop ]]; }
 unit() { systemctl --user "$@" thor-android.service; }
 need_android() { installed || die "Android isn't set up yet. Run: thor-android setup"; }
 need_desktop() { niri msg version >/dev/null 2>&1 || die "this only works in the Pond desktop"; }
@@ -66,9 +69,12 @@ focus() {
 
 write_settings() {
     local size width height
+    if [[ -z "${ARMADA_PRIMARY_CONNECTOR:-}" ]]; then
+        eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}")"
+    fi
     # Android's screen is as large as the top screen, so that full-screen apps fit too.
-    size=$(niri msg -j outputs | jq -r --arg c "${ARMADA_PRIMARY_CONNECTOR:-}" \
-        '(.[$c] // first(.[])) | .modes[.current_mode] | "\([.width, .height] | max) \([.width, .height] | min)"')
+    size=$(niri msg -j outputs | jq -r --arg c "$ARMADA_PRIMARY_CONNECTOR" \
+        '.[$c] | .modes[.current_mode] | "\([.width, .height] | max) \([.width, .height] | min)"')
     read -r width height <<<"$size"
     sudo /usr/bin/python3 -I - "$data/waydroid.cfg" "$width" "$height" <<'PY'
 import configparser, sys
@@ -103,7 +109,10 @@ setup() {
     fi
     unit stop 2>/dev/null || true
     # Goes on where it stopped, if a download broke off.
-    installed || sudo waydroid init --system_type GAPPS || die "the download broke off. Run this again"
+    if ! installed; then
+        sudo waydroid init --system_channel "$source/system" --vendor_channel "$source/vendor" --system_type GAPPS || true
+        installed || die "the download broke off. Run this again"
+    fi
     write_settings
     echo "Starting Android. The first time takes a minute."
     start

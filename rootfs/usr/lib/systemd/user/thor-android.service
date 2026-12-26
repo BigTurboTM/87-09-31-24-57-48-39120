@@ -5,7 +5,7 @@ Description=Android apps in the desktop
 PartOf=graphical-session.target
 After=graphical-session.target
 # Not before `thor-android setup`.
-ConditionPathExists=/var/lib/waydroid/images/system.img
+ConditionPathExists=/var/lib/waydroid/waydroid_base.prop
 
 [Service]
 Type=exec

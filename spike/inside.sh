@@ -42,9 +42,8 @@ printf 'nameserver 168.63.129.16\nnameserver 1.1.1.1\n' >/etc/resolv.conf || tru
 curl -sS -m 10 -o /dev/null -w 'network: %{http_code}\n' https://ota.waydro.id/ || true
 mkdir -p /var/lib/waydroid
 if [[ $kind == VANILLA ]]; then
-    mkdir -p /etc/waydroid-extra /var/lib/waydroid/images; ln -s /way/images /etc/waydroid-extra/images
+    mkdir -p /etc/waydroid-extra; ln -s /way/images /etc/waydroid-extra/images
     timeout 900 waydroid init 2>&1 | tr '\r' '\n' | tail -5
-    ln -sf /way/images/vendor.img /var/lib/waydroid/images/vendor.img
     printf '\n[properties]\nro.hardware.gralloc=default\nro.hardware.egl=swiftshader\n' >>/var/lib/waydroid/waydroid.cfg
     cp /way/fdroid.apk /var/home/armada/
 else
@@ -60,7 +59,7 @@ loginctl enable-linger armada
 systemctl start user@1000.service
 chmod a+rw /dev/uinput
 runuser -u armada -- env HOME=/var/home/armada XDG_RUNTIME_DIR=/run/user/1000 \
-    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PYTHONPATH=/test "/spike/${kind,,}.py" || true
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PYTHONPATH=/test ARMADA_DEVICE_ENV=/test/device-env "/spike/${kind,,}.py" || true
 echo "== logs"
 journalctl -b -u thor-android-windows -u waydroid-container -u armada-waydroid-input --no-pager -o cat | tail -60
 journalctl -b _UID=1000 --no-pager -o cat | grep -iE 'android|waydroid' | tail -40 || true
