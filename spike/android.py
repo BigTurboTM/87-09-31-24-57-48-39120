@@ -80,7 +80,7 @@ def main():
     time.sleep(15)
     sh("ls ~/.local/share/applications; cat ~/.local/share/applications/*fdroid*")
     print("# sizes")
-    android("wm size"); android("wm density"); android("getprop | grep -i waydroid")
+    android("wm size"); android("wm density"); android("getprop waydroid.open_windows")
     watch = open("/results/notify", "w")
     subprocess.Popen(["dbus-monitor", "--session", "interface='org.freedesktop.Notifications'"], stdout=watch)
     def notified(what):
@@ -89,13 +89,10 @@ def main():
         print(f"NOTIFY after {what}: {hits[-60:]}", flush=True)
         open("/results/notify", "a").close()
     print("# whole-screen apps")
-    comps = {"settings": "com.android.settings/.Settings", "calc": "com.android.calculator2/.Calculator", "fdroid": "org.fdroid.fdroid/.views.main.MainActivity"}
-    for name, comp in comps.items():
-        android(f"am start --windowingMode 1 -n {comp}"); time.sleep(12); picture(f"full-{name}")
-    android("am stack list")
-    first = d.windows()[0]["id"]
-    sh(f"niri msg action focus-window --id {first}"); time.sleep(4); picture("full-back")
-    for app in ("com.android.settings", "com.android.calculator2", "org.fdroid.fdroid"): android(f"am force-stop {app}")
+    for app, comp in (("com.android.settings", ".Settings"), ("com.android.calculator2", ".Calculator")):
+        android(f"setprop waydroid.active_apps {app}")
+        android(f"am start --windowingMode 1 -n {app}/{comp}"); time.sleep(12); picture(f"full-{app}")
+    for app in ("com.android.settings", "com.android.calculator2"): android(f"am force-stop {app}")
     time.sleep(4); show()
     print("# free windows, resized")
     sh("waydroid app launch com.android.calculator2"); time.sleep(8)
@@ -106,9 +103,9 @@ def main():
     print("      tasks:", tasks)
     for t, n in tasks:
         if "calculator" in n or "settings" in n:
-            android(f"am task resize {t} 0 0 1500 1080"); time.sleep(4)
+            android(f"am task resize {t} 0 0 1595 1080"); time.sleep(4)
     picture("resized")
-    first = next(w["id"] for w in d.windows() if "calc" in w["app_id"])
+    first = next((w["id"] for w in d.windows() if "calc" in w["app_id"]), 0)
     sh(f"niri msg action focus-window --id {first}"); time.sleep(3); picture("resized-calc")
     print("# touch and our keyboard")
     for x in (0.35, 0.45, 0.55): d.touch("top", x, 0.6)
