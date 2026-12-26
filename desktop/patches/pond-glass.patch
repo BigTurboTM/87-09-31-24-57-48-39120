@@ -41,10 +41,10 @@ index 83be665..de22bd7 100644
  }
  
 diff --git a/config/niri/shell/config.kdl b/config/niri/shell/config.kdl
-index 02da26a..dee0a71 100644
+index 02da26a..7afbc9e 100644
 --- a/config/niri/shell/config.kdl
 +++ b/config/niri/shell/config.kdl
-@@ -49,9 +49,20 @@ layer-rule {
+@@ -49,9 +49,25 @@ layer-rule {
  }
  
  layer-rule {
@@ -54,7 +54,10 @@ index 02da26a..dee0a71 100644
 +        // The blurred wallpaper is kept and used again. With false, everything
 +        // below is blurred again whenever something there changes, which costs power.
 +        xray true
-+        saturation 1.9
++        saturation 1.35
++        // Our niri's own: liquid glass, which bends what is behind it at the edges
++        // and also brings the grey, so the shell draws nothing below its text.
++        liquid "clear"
 +    }
 +}
 +
@@ -65,6 +68,8 @@ index 02da26a..dee0a71 100644
          xray false
 -        saturation 1.0
 +        saturation 1.9
++        // The same edges, but as blurred as before, because these are for reading.
++        liquid "soft"
      }
  }
 diff --git a/config/niri/shell/layout.kdl b/config/niri/shell/layout.kdl
@@ -212,6 +217,47 @@ index ef94369..f332ae5 100644
          Image {
            required property int index
            anchors.centerIn: parent
+diff --git a/shell/CardStack.qml b/shell/CardStack.qml
+index b4e9f36..7e73873 100644
+--- a/shell/CardStack.qml
++++ b/shell/CardStack.qml
+@@ -14,9 +14,10 @@ Item {
+   signal pagePopping(string page)
+   readonly property Region blurRegion: Region {
+     Region {
+-      item: root.opened && root.opacity > PanelStyle.blurRevealOpacity ? frontBounds : null
++      item: root.visible && root.opacity > 0 ? frontBounds : null
+       radius: PanelStyle.radius
+     }
++    GlassFade { pane: frontBounds; amount: root.opacity }
+     Region {
+       item: root.opened && root.depth > 1 ? backBounds : null
+       radius: backBounds.radius
+diff --git a/shell/GlassFade.qml b/shell/GlassFade.qml
+new file mode 100644
+index 0000000..f045ed3
+--- /dev/null
++++ b/shell/GlassFade.qml
+@@ -0,0 +1,19 @@
++import QtQuick
++import Quickshell
++
++// niri draws the glass of a pane. This tells it how much of the pane to show, for a
++// pane that fades. It goes in the same blur region as the pane.
++//
++// A blur region has only rectangles. So this is one far outside the window, moved by
++// 20000 from the middle of the pane, and as many pixels wide as the percentage to show.
++Region {
++  id: root
++  required property Item pane
++  required property real amount
++  readonly property bool fading: amount > 0 && amount < 1
++  readonly property point middle: fading ? pane.mapToItem(null, pane.width / 2, pane.height / 2) : Qt.point(0, 0)
++  x: fading ? Math.round(middle.x) - 20000 : 0
++  y: fading ? Math.round(middle.y) - 20000 : 0
++  width: fading ? Math.max(1, Math.round(amount * 100)) : 0
++  height: fading ? 1 : 0
++}
 diff --git a/shell/PanelCloseButton.qml b/shell/PanelCloseButton.qml
 index abfba47..14d5170 100644
 --- a/shell/PanelCloseButton.qml
@@ -635,6 +681,39 @@ index b609a54..e49427f 100644
        anchors.centerIn: parent
        width: 12
        height: 4
+diff --git a/shell/assets/battery/balanced-active.svg b/shell/assets/battery/balanced-active.svg
+index 4797dfa..62678ad 100644
+--- a/shell/assets/battery/balanced-active.svg
++++ b/shell/assets/battery/balanced-active.svg
+@@ -1,5 +1,5 @@
+ <svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+ <g id="at-icons:balance">
+-<path id="Vector" d="M17.2773 8.08677C17.4438 8.08338 17.6094 8.11332 17.7642 8.17482C17.919 8.23633 18.06 8.32816 18.1788 8.44492C18.2976 8.56168 18.3919 8.70101 18.4561 8.85473C18.5203 9.00845 18.5531 9.17345 18.5527 9.34004C18.5522 9.50662 18.5184 9.67143 18.4534 9.82479C18.3883 9.97814 18.2932 10.1169 18.1737 10.233C18.0543 10.3491 17.9128 10.4401 17.7576 10.5008C17.6025 10.5614 17.4367 10.5904 17.2702 10.5861L10.3097 10.5849C10.3938 10.6328 10.4657 10.6995 10.5197 10.7799C10.5736 10.8603 14.3509 16.5287 14.3509 16.5287C14.4136 16.6228 14.4495 16.7321 14.4549 16.845C14.4603 16.958 14.435 17.0702 14.3816 17.1699C14.3282 17.2696 14.2489 17.3529 14.1519 17.411C14.0549 17.4691 13.944 17.4998 13.8309 17.4999H6.16843C6.05538 17.4998 5.94446 17.4691 5.84749 17.411C5.75051 17.3529 5.67112 17.2696 5.61776 17.1699C5.56439 17.0702 5.53907 16.958 5.54447 16.845C5.54987 16.7321 5.5858 16.6228 5.64843 16.5287L9.42572 10.5861L1.80862 10.55C1.64206 10.5533 1.47651 10.5234 1.32169 10.4619C1.16688 10.4004 1.02591 10.3086 0.907092 10.1918C0.78827 10.075 0.693985 9.93571 0.629778 9.78199C0.565571 9.62828 0.532738 9.46328 0.533208 9.29669C0.533678 9.1301 0.567442 8.96529 0.632515 8.81194C0.697589 8.65858 0.792658 8.51978 0.912138 8.4037C1.03162 8.28761 1.1731 8.19658 1.32826 8.13595C1.48342 8.07532 1.64914 8.04631 1.81567 8.05064L17.2773 8.08677ZM10.5379 1.27527C11.3415 1.47816 12.0316 1.99197 12.4563 2.70365C12.8811 3.41534 13.0057 4.26661 12.8028 5.07019C12.5999 5.87377 12.0861 6.56385 11.3744 6.9886C10.6627 7.41335 9.81147 7.53799 9.00788 7.3351C8.2043 7.13221 7.51423 6.6184 7.08947 5.90672C6.66472 5.19503 6.54008 4.34376 6.74297 3.54018C6.94586 2.7366 7.45967 2.04652 8.17135 1.62177C8.88304 1.19702 9.73431 1.07238 10.5379 1.27527Z" fill="#E99FFF"/>
++<path id="Vector" d="M17.2773 8.08677C17.4438 8.08338 17.6094 8.11332 17.7642 8.17482C17.919 8.23633 18.06 8.32816 18.1788 8.44492C18.2976 8.56168 18.3919 8.70101 18.4561 8.85473C18.5203 9.00845 18.5531 9.17345 18.5527 9.34004C18.5522 9.50662 18.5184 9.67143 18.4534 9.82479C18.3883 9.97814 18.2932 10.1169 18.1737 10.233C18.0543 10.3491 17.9128 10.4401 17.7576 10.5008C17.6025 10.5614 17.4367 10.5904 17.2702 10.5861L10.3097 10.5849C10.3938 10.6328 10.4657 10.6995 10.5197 10.7799C10.5736 10.8603 14.3509 16.5287 14.3509 16.5287C14.4136 16.6228 14.4495 16.7321 14.4549 16.845C14.4603 16.958 14.435 17.0702 14.3816 17.1699C14.3282 17.2696 14.2489 17.3529 14.1519 17.411C14.0549 17.4691 13.944 17.4998 13.8309 17.4999H6.16843C6.05538 17.4998 5.94446 17.4691 5.84749 17.411C5.75051 17.3529 5.67112 17.2696 5.61776 17.1699C5.56439 17.0702 5.53907 16.958 5.54447 16.845C5.54987 16.7321 5.5858 16.6228 5.64843 16.5287L9.42572 10.5861L1.80862 10.55C1.64206 10.5533 1.47651 10.5234 1.32169 10.4619C1.16688 10.4004 1.02591 10.3086 0.907092 10.1918C0.78827 10.075 0.693985 9.93571 0.629778 9.78199C0.565571 9.62828 0.532738 9.46328 0.533208 9.29669C0.533678 9.1301 0.567442 8.96529 0.632515 8.81194C0.697589 8.65858 0.792658 8.51978 0.912138 8.4037C1.03162 8.28761 1.1731 8.19658 1.32826 8.13595C1.48342 8.07532 1.64914 8.04631 1.81567 8.05064L17.2773 8.08677ZM10.5379 1.27527C11.3415 1.47816 12.0316 1.99197 12.4563 2.70365C12.8811 3.41534 13.0057 4.26661 12.8028 5.07019C12.5999 5.87377 12.0861 6.56385 11.3744 6.9886C10.6627 7.41335 9.81147 7.53799 9.00788 7.3351C8.2043 7.13221 7.51423 6.6184 7.08947 5.90672C6.66472 5.19503 6.54008 4.34376 6.74297 3.54018C6.94586 2.7366 7.45967 2.04652 8.17135 1.62177C8.88304 1.19702 9.73431 1.07238 10.5379 1.27527Z" fill="white"/>
+ </g>
+ </svg>
+diff --git a/shell/assets/battery/eco-active.svg b/shell/assets/battery/eco-active.svg
+index 6f92798..c692852 100644
+--- a/shell/assets/battery/eco-active.svg
++++ b/shell/assets/battery/eco-active.svg
+@@ -1,5 +1,5 @@
+ <svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+ <g id="ic:baseline-eco">
+-<path id="Vector" d="M5.04082 6.70825C3.9496 7.79934 3.33517 9.27836 3.33204 10.8215C3.32892 12.3646 3.93736 13.8461 5.02415 14.9416C6.24915 12.1083 8.43249 9.74159 11.1575 8.33325C8.80535 10.3233 7.21762 13.0687 6.66582 16.0999C8.83248 17.1249 11.4992 16.7499 13.2908 14.9583C16.1908 12.0583 16.6658 3.33325 16.6658 3.33325C16.6658 3.33325 7.94082 3.80825 5.04082 6.70825Z" fill="#CBE25B"/>
++<path id="Vector" d="M5.04082 6.70825C3.9496 7.79934 3.33517 9.27836 3.33204 10.8215C3.32892 12.3646 3.93736 13.8461 5.02415 14.9416C6.24915 12.1083 8.43249 9.74159 11.1575 8.33325C8.80535 10.3233 7.21762 13.0687 6.66582 16.0999C8.83248 17.1249 11.4992 16.7499 13.2908 14.9583C16.1908 12.0583 16.6658 3.33325 16.6658 3.33325C16.6658 3.33325 7.94082 3.80825 5.04082 6.70825Z" fill="white"/>
+ </g>
+ </svg>
+diff --git a/shell/assets/battery/performance-active.svg b/shell/assets/battery/performance-active.svg
+index 5a4b37b..efd410b 100644
+--- a/shell/assets/battery/performance-active.svg
++++ b/shell/assets/battery/performance-active.svg
+@@ -1,5 +1,5 @@
+ <svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+ <g id="bxs:tachometer">
+-<path id="Vector" d="M9.99935 3.33325C5.40435 3.33325 1.66602 7.07159 1.66602 11.6666C1.66525 12.9527 1.96517 14.2212 2.54185 15.3708C2.68352 15.6541 2.97185 15.8333 3.28768 15.8333H16.7102C17.026 15.8333 17.3152 15.6541 17.4568 15.3708C18.0335 14.2212 18.3335 12.9527 18.3327 11.6666C18.3327 7.07159 14.5944 3.33325 9.99935 3.33325ZM14.1843 7.51825L10.8827 12.5499C10.7908 12.6902 10.6722 12.811 10.5336 12.9054C10.395 12.9997 10.2392 13.0658 10.075 13.0999C9.91081 13.1339 9.74153 13.1353 9.57683 13.1038C9.41213 13.0724 9.25526 13.0088 9.11518 12.9166C8.93791 12.8007 8.79232 12.6424 8.69155 12.4561C8.59078 12.2698 8.53801 12.0613 8.53801 11.8495C8.53801 11.6377 8.59078 11.4292 8.69155 11.2429C8.79232 11.0566 8.93791 10.8983 9.11518 10.7824L14.1468 7.48075C14.153 7.47697 14.1603 7.47573 14.1673 7.47729C14.1743 7.47884 14.1804 7.48308 14.1843 7.48909C14.1874 7.49334 14.189 7.49844 14.189 7.50367C14.189 7.5089 14.1874 7.514 14.1843 7.51825Z" fill="#FFE51D"/>
++<path id="Vector" d="M9.99935 3.33325C5.40435 3.33325 1.66602 7.07159 1.66602 11.6666C1.66525 12.9527 1.96517 14.2212 2.54185 15.3708C2.68352 15.6541 2.97185 15.8333 3.28768 15.8333H16.7102C17.026 15.8333 17.3152 15.6541 17.4568 15.3708C18.0335 14.2212 18.3335 12.9527 18.3327 11.6666C18.3327 7.07159 14.5944 3.33325 9.99935 3.33325ZM14.1843 7.51825L10.8827 12.5499C10.7908 12.6902 10.6722 12.811 10.5336 12.9054C10.395 12.9997 10.2392 13.0658 10.075 13.0999C9.91081 13.1339 9.74153 13.1353 9.57683 13.1038C9.41213 13.0724 9.25526 13.0088 9.11518 12.9166C8.93791 12.8007 8.79232 12.6424 8.69155 12.4561C8.59078 12.2698 8.53801 12.0613 8.53801 11.8495C8.53801 11.6377 8.59078 11.4292 8.69155 11.2429C8.79232 11.0566 8.93791 10.8983 9.11518 10.7824L14.1468 7.48075C14.153 7.47697 14.1603 7.47573 14.1673 7.47729C14.1743 7.47884 14.1804 7.48308 14.1843 7.48909C14.1874 7.49334 14.189 7.49844 14.189 7.50367C14.189 7.5089 14.1874 7.514 14.1843 7.51825Z" fill="white"/>
+ </g>
+ </svg>
 diff --git a/shell/audio/MixerChannel.qml b/shell/audio/MixerChannel.qml
 index d42c41f..34c2662 100644
 --- a/shell/audio/MixerChannel.qml
@@ -1188,6 +1267,24 @@ index f55485c..a3d8539 100644
      smooth: true
    }
  
+diff --git a/shell/notifications/CenterWindow.qml b/shell/notifications/CenterWindow.qml
+index e20bd86..554e345 100644
+--- a/shell/notifications/CenterWindow.qml
++++ b/shell/notifications/CenterWindow.qml
+@@ -44,8 +44,11 @@ PanelWindow {
+   BackgroundEffect.blurRegion: Shell.Theme.translucent ? panelBlur : null
+   Region {
+     id: panelBlur
+-    item: root.requested && root.reveal > Shell.PanelStyle.blurRevealOpacity ? panelBackground : null
+-    radius: panelBackground.radius
++    Region {
++      item: root.reveal > 0 ? panelBackground : null
++      radius: panelBackground.radius
++    }
++    Shell.GlassFade { pane: panelBackground; amount: root.reveal }
+   }
+ 
+   anchors {
 diff --git a/shell/notifications/CloseButton.qml b/shell/notifications/CloseButton.qml
 index 7386987..5bf5b24 100644
 --- a/shell/notifications/CloseButton.qml
@@ -1604,10 +1701,24 @@ index a20f0e1..9309edb 100644
 -  readonly property int categoryHoverDuration: 250
  }
 diff --git a/shell/settings/Tray.qml b/shell/settings/Tray.qml
-index da8be71..f77a24b 100644
+index da8be71..2005dea 100644
 --- a/shell/settings/Tray.qml
 +++ b/shell/settings/Tray.qml
-@@ -32,6 +32,7 @@ Item {
+@@ -12,8 +12,11 @@ Item {
+   id: root
+ 
+   readonly property Region blurRegion: Region {
+-    item: root.enabled && root.opacity > Shell.PanelStyle.blurRevealOpacity && bar.visible ? bar : null
+-    radius: bar.radius
++    Region {
++      item: root.visible && root.opacity > 0 && bar.visible ? bar : null
++      radius: bar.radius
++    }
++    Shell.GlassFade { pane: bar; amount: bar.visible ? root.opacity : 0 }
+   }
+ 
+   property var menuItem: null
+@@ -32,6 +35,7 @@ Item {
      return menuPath.length > 1 ? [{value: -1, label: "Back"}].concat(rows) : rows;
    }
    readonly property bool menuOpen: options.length > 0
@@ -1615,7 +1726,7 @@ index da8be71..f77a24b 100644
  
    onEnabledChanged: if (!enabled) closeMenu()
    Keys.onEscapePressed: Settings.State.close()
-@@ -138,7 +139,6 @@ Item {
+@@ -138,7 +142,6 @@ Item {
              width: 16
              height: 16
              source: button.modelData.icon
@@ -1624,7 +1735,7 @@ index da8be71..f77a24b 100644
            }
  
 diff --git a/shell/settings/Window.qml b/shell/settings/Window.qml
-index 1b0be09..b110d07 100644
+index 1b0be09..0617e63 100644
 --- a/shell/settings/Window.qml
 +++ b/shell/settings/Window.qml
 @@ -1,15 +1,13 @@
@@ -1746,7 +1857,7 @@ index 1b0be09..b110d07 100644
  
    Rectangle {
      anchors.fill: parent
-@@ -153,142 +89,162 @@ PanelWindow {
+@@ -153,142 +89,165 @@ PanelWindow {
      onClicked: Settings.State.close()
    }
  
@@ -1878,8 +1989,11 @@ index 1b0be09..b110d07 100644
 +    objectName: "settingsSheet"
 +    z: 2
 +    readonly property Region blurRegion: Region {
-+      item: sheet.opacity > Shell.PanelStyle.blurRevealOpacity ? sheet : null
-+      radius: sheet.radius
++      Region {
++        item: sheet.visible ? sheet : null
++        radius: sheet.radius
++      }
++      Shell.GlassFade { pane: sheet; amount: sheet.opacity }
 +    }
 +    x: Math.round(root.freeLeft + (root.width - root.freeLeft - width) / 2)
 +    y: Math.round(Math.max((root.height - height) / 2, tray.shown ? 66 : 0))
@@ -2024,7 +2138,7 @@ index 1b0be09..b110d07 100644
      Behavior on opacity { NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Easing.OutCubic } }
      Shell.Shadow { anchors.fill: parent; z: -1; cornerRadius: 16; shadows: Shell.PanelStyle.controlShadows }
      Image {
-@@ -307,112 +263,27 @@ PanelWindow {
+@@ -307,112 +266,27 @@ PanelWindow {
        function onToast(text) { toastLabel.text = text; toastTimer.restart(); }
      }
    }
@@ -2152,7 +2266,7 @@ index 1b0be09..b110d07 100644
      }
    }
    Component {
-@@ -421,39 +292,6 @@ PanelWindow {
+@@ -421,39 +295,6 @@ PanelWindow {
        title: "Timezone"; placeholder: "Search timezone"
        options: System.State.timezones; selected: [System.State.timezone]
        onPicked: id => System.State.setTimezone(id)
@@ -2192,7 +2306,7 @@ index 1b0be09..b110d07 100644
      }
    }
  
-@@ -468,33 +306,11 @@ PanelWindow {
+@@ -468,33 +309,11 @@ PanelWindow {
  
    function beginOpen() {
      closeCleanup.stop();
@@ -2956,7 +3070,7 @@ index 76e7bef..c109dd5 100644
    readonly property string icon: ({equal: "plus", plus: "plus", minus: "minus", return: "enter", space: "space"})[key] ?? ""
    readonly property color line: active ? Shell.PanelStyle.accent : Qt.rgba(1, 1, 1, 0.2)
 diff --git a/shell/settings/system/Keybinds.qml b/shell/settings/system/Keybinds.qml
-index b02af13..b0d0beb 100644
+index b02af13..670a3af 100644
 --- a/shell/settings/system/Keybinds.qml
 +++ b/shell/settings/system/Keybinds.qml
 @@ -9,8 +9,7 @@ import "../.." as Shell
@@ -3003,6 +3117,15 @@ index b02af13..b0d0beb 100644
        enabled: !root.popup
        color: resetHover.hovered ? Shell.PanelStyle.rowHover : "transparent"
        border.width: resetHover.hovered ? 0 : 1; border.color: Shell.PanelStyle.outline
+@@ -162,7 +161,7 @@ Settings.Modal {
+     Rectangle {
+       anchors.fill: parent; radius: root.radius
+       visible: root.popup
+-      color: Qt.alpha(Shell.Theme.colors.modalSurface, 0.8)
++      color: Qt.alpha(Shell.Theme.colors.surface, 0.8)
+     },
+     Item {
+       id: capture
 diff --git a/shell/settings/system/Lock.qml b/shell/settings/system/Lock.qml
 index d730711..0a65fd3 100644
 --- a/shell/settings/system/Lock.qml

@@ -13,6 +13,8 @@ namespace GlassShape
         QRectF bounds;
         // Less than 1 for keys that matter less
         float strength;
+        // Of its corners
+        float radius;
     };
 
     // For every pixel of a key: where its light comes from, across (red) and down (green), how
@@ -21,5 +23,5 @@ namespace GlassShape
     //
     // These are numbers and not colors, although the format says otherwise: it's the one that Qt
     // hands to the shader unchanged.
-    QImage render(QSize size, const QList<Key>& keys, float unit, float radius, bool glass);
+    QImage render(QSize size, const QList<Key>& keys, float unit, bool glass);
 }

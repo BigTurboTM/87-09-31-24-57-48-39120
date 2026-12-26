@@ -16,7 +16,7 @@ static uchar toByte(float share)
     return (uchar)qBound(0, qRound(share * 255), 255);
 }
 
-QImage GlassShape::render(QSize size, const QList<Key>& keys, float unit, float radius, bool glass)
+QImage GlassShape::render(QSize size, const QList<Key>& keys, float unit, bool glass)
 {
     QImage image(size, QImage::Format_RGBA8888_Premultiplied);
     if (image.isNull()) {
@@ -27,6 +27,7 @@ QImage GlassShape::render(QSize size, const QList<Key>& keys, float unit, float 
 
     for (int i = 0; i < keys.size(); i++) {
         const QRectF& bounds = keys.at(i).bounds;
+        const float radius = keys.at(i).radius;
         const float halfWidth = bounds.width() / 2, halfHeight = bounds.height() / 2;
         // No two neighbors lie quite the same
         const float tilt = (std::fmod(i * .618f, 1.0f) - .5f) * 3;
@@ -48,7 +49,8 @@ QImage GlassShape::render(QSize size, const QList<Key>& keys, float unit, float 
                 const bool sideways = overX > overY;
                 const float edgeX = (corner > 0 ? outX / corner : sideways ? 1 : 0) * (x < 0 ? -1 : 1);
                 const float edgeY = (corner > 0 ? outY / corner : sideways ? 0 : 1) * (y < 0 ? -1 : 1);
-                const float inside = depth / unit;
+                // Larger pieces have rounder edges. This is in units for the radius of a key.
+                const float inside = depth * 2.1f / radius;
                 const float bend = 1 - smooth(inside / 1.9f), rim = 1 - smooth(inside / .38f);
                 const float up = qMax(0.0f, -edgeY), down = qMax(0.0f, edgeY);
                 if (glass) {
