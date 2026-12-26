@@ -79,6 +79,7 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
             "DSI-1": {"logical": {"width": 496, "height": 432}}, "DP-1": {"logical": None},
             "DSI-2": {"logical": {"width": 853, "height": 480}}}}}).encode() + b"\n")
         self.assertEqual(self.asked(), b'"EventStream"\n')
+        self.events = self.niri
         self.gamepad_withheld = self.root / "run/no-gamepad"
 
     def asked(self):
@@ -87,7 +88,7 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
         return self.niri.recv(100)
 
     def send(self, kind, **what):
-        self.niri.sendall(json.dumps({kind: what}).encode() + b"\n")
+        self.events.sendall(json.dumps({kind: what}).encode() + b"\n")
 
     def done(self):
         return [line for line in self.log.read_text().splitlines() if "resize" in line]
@@ -119,6 +120,16 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
         self.assertEqual(self.done(), [])
         self.tasks.write_text(tasks)
         self.wait(self.done)
+
+    def test_an_app_that_starts_over_keeps_its_size(self):
+        for size, full, action in (((339, 480), False, {"SetWindowWidth": {"id": 9, "change": {"SetFixed": 339}}}),
+                                   ((853, 480), True, {"FullscreenWindow": {"id": 9}})):
+            self.send("WindowsChanged", windows=[window(2, "waydroid.com.example.app", size, full=full)])
+            self.send("WindowClosed", id=2)
+            self.send("WindowOpenedOrChanged", window=window(9, "waydroid.com.example.app"))
+            self.assertEqual(json.loads(self.asked()), {"Action": action})
+            self.niri.sendall(b'{"Ok":"Handled"}\n')
+            self.send("WindowsChanged", windows=[])
 
     def test_other_windows_never_reach_android(self):
         for app in ("waydroid.InputMethod", "waydroid.a.b;reboot", "com.example.app", None):

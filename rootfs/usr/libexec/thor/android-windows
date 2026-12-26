@@ -21,6 +21,8 @@ USERS = pathlib.Path(os.environ.get("THOR_USERS_DIR", "/run/user"))
 ATTACH = os.environ.get("THOR_ATTACH", "lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/sh").split()
 # Android waits this long for more changes, as a window grows step by step.
 SETTLE = 0.12
+# An app that starts over in its new size gets a new window within this time.
+RESTART = 5
 SETTINGS = (
     # The desktop has a keyboard. Android's own would open as another window.
     "cmd settings put secure show_ime_with_hard_keyboard 0",
@@ -94,11 +96,15 @@ def desktop(request):
     sys.exit("the desktop isn't there")
 
 
+def ask(request):
+    with desktop(request).makefile() as answer:
+        return json.loads(answer.readline()).get("Ok")
+
+
 def screen(android):
     """Make Android's screen as large as the desktop's, whatever sizes its windows have.
     It would follow the last window instead, and close and open all windows to do so."""
-    with desktop("Outputs").makefile() as answer:
-        outputs = json.loads(answer.readline())["Ok"]["Outputs"].values()
+    outputs = ask("Outputs")["Outputs"].values()
     sizes = [(output["logical"]["width"], output["logical"]["height"]) for output in outputs if output["logical"]]
     if sizes:
         width, height = max(sizes, key=lambda size: size[0] * size[1])
@@ -111,6 +117,8 @@ class Windows:
         self.windows = {}
         # The size that each window's app was given.
         self.given = {}
+        # When each app's window closed, and what it was like.
+        self.closed = {}
         self.gamepad = None
 
     def event(self, event):
@@ -120,11 +128,14 @@ class Windows:
             self.windows = {window["id"]: window for window in what["windows"]}
         elif kind == "WindowOpenedOrChanged":
             window = what["window"]
+            if window["id"] not in self.windows and package(window):
+                self.restore(window)
             if window["is_focused"]:
                 self.focus(window["id"])
             self.windows[window["id"]] = window
         elif kind == "WindowClosed":
-            self.windows.pop(what["id"], None)
+            if (window := self.windows.pop(what["id"], None)) and (name := package(window)):
+                self.closed[name] = time.monotonic(), window
             self.given.pop(what["id"], None)
         elif kind == "WindowFocusChanged":
             self.focus(what["id"])
@@ -135,6 +146,18 @@ class Windows:
         else:
             return False
         return True
+
+    def restore(self, window):
+        """Many apps start over when their size changes, in a new window. It would have
+        the usual size again."""
+        when, old = self.closed.pop(package(window), (0, None))
+        if old is None or time.monotonic() - when > RESTART:
+            return
+        width = old["layout"]["window_size"][0]
+        if old.get("is_fullscreen"):
+            ask({"Action": {"FullscreenWindow": {"id": window["id"]}}})
+        elif width != window["layout"]["window_size"][0]:
+            ask({"Action": {"SetWindowWidth": {"id": window["id"], "change": {"SetFixed": width}}}})
 
     def focus(self, number):
         for window in self.windows.values():
