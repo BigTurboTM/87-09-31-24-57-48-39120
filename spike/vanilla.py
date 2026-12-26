@@ -29,6 +29,9 @@ def main():
     sh("sed 's/{1..60}/1/' /usr/bin/thor-android >/tmp/setup; yes '' | timeout 150 bash /tmp/setup setup 2>&1 | tail -30", 200)
     d.wait("Android is ready", READY.exists, 120)
     print(f"      after {time.time() - began:.0f} s")
+    if not READY.exists():
+        sh("waydroid status"); android("getprop | grep -E 'boot|init.svc' | head -60"); android("logcat -d -b all -t 4000 | grep -E ' [EF] |FATAL|died|exited|crash' | tail -80")
+        return
     sh("thor-android; systemctl is-active thor-android-windows waydroid-container armada-waydroid-input; ls /run/thor-android")
     android("wm size"); android("wm density"); android("getprop | grep -E 'waydroid|lcd_density' | grep -v product")
     time.sleep(15)

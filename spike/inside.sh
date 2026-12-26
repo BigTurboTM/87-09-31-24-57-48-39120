@@ -44,9 +44,18 @@ mkdir -p /var/lib/waydroid
 if [[ $kind == VANILLA ]]; then
     mkdir -p /etc/waydroid-extra; ln -s /way/images /etc/waydroid-extra/images
     timeout 900 waydroid init 2>&1 | tr '\r' '\n' | tail -5
-    printf '\n[properties]\nro.hardware.gralloc=default\nro.hardware.egl=swiftshader\n' >>/var/lib/waydroid/waydroid.cfg
+    python3 -I - <<'END'
+import configparser
+p = "/var/lib/waydroid/waydroid.cfg"
+c = configparser.ConfigParser(strict=False); c.read(p)
+if not c.has_section("properties"): c.add_section("properties")
+c["properties"].update({"ro.hardware.gralloc": "default", "ro.hardware.egl": "swiftshader"})
+c.write(open(p, "w"))
+END
     cp /way/fdroid.apk /var/home/armada/
 else
+    # The Thor's processor can't run 32-bit apps on all of its cores.
+    sed -i 's/^def host():/def is_32bit_capable():\n    return False\n\n&/' /usr/lib/waydroid/tools/helpers/arch.py; rm -rf /usr/lib/waydroid/tools/helpers/__pycache__/arch*
     # No graphics chip here: Waydroid has to know before it starts.
     mkdir -p /etc/waydroid-extra
     sed -i 's|^    sudo waydroid upgrade --offline|    sudo /usr/bin/python3 -I -c "import configparser as c; p=\\"/var/lib/waydroid/waydroid.cfg\\"; x=c.ConfigParser(); x.read(p); x[\\"properties\\"][\\"ro.hardware.gralloc\\"]=\\"default\\"; x[\\"properties\\"][\\"ro.hardware.egl\\"]=\\"swiftshader\\"; x.write(open(p,\\"w\\"))"\n&|' /usr/bin/thor-android
