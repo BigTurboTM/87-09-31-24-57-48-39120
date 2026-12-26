@@ -35,6 +35,10 @@ class PadArea : public QQuickItem, private PadOutput {
     // False leaves out the keys that do something here instead of typing.
     Q_PROPERTY(bool hasActions MEMBER m_hasActions WRITE setHasActions NOTIFY arranged)
 
+    // Other pieces of glass in place of the letters, with corners of this radius.
+    Q_PROPERTY(QList<QRectF> panes MEMBER m_panes WRITE setPanes)
+    Q_PROPERTY(qreal paneRadius MEMBER m_paneRadius)
+
     // One map per key: x, y, width, height, label, shifted and named, and symbol
     // and shiftedSymbol, which a swipe down types.
     Q_PROPERTY(QVariantList keys READ keys NOTIFY arranged)
@@ -45,7 +49,7 @@ class PadArea : public QQuickItem, private PadOutput {
     // A hundredth of the narrow side.
     Q_PROPERTY(qreal unit READ unit NOTIFY arranged)
     // See GlassShape.
-    Q_PROPERTY(QImage shape READ shape NOTIFY arranged)
+    Q_PROPERTY(QImage shape READ shape NOTIFY shaped)
     // See Reflection.
     Q_PROPERTY(QImage bend READ bend NOTIFY arranged)
     // The part of the top screen's width that is right above this one.
@@ -73,6 +77,7 @@ public:
     void setReadsText(bool reads);
     void setLettersHidden(bool hidden);
     void setHasActions(bool has);
+    void setPanes(const QList<QRectF> &panes);
     QVariantList keys() const { return m_keyMaps; }
     QRectF trackpad() const { return m_trackpadBounds; }
     QRectF letters() const { return m_lettersBounds; }
@@ -98,6 +103,7 @@ public:
 signals:
     void outputChanged();
     void arranged();
+    void shaped();
     void pressedChanged();
     void typingChanged();
     void suggestionsChanged();
@@ -106,6 +112,8 @@ signals:
 
 protected:
     void componentComplete() override;
+    // Works out the shape once per picture at most.
+    void updatePolish() override;
     void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
     void itemChange(ItemChange change, const ItemChangeData &value) override;
     void touchEvent(QTouchEvent *event) override;
@@ -179,6 +187,8 @@ private:
     QList<Slot> m_slots;
     QVariantList m_keyMaps, m_suggestions;
     QRectF m_trackpadBounds, m_lettersBounds, m_barBounds;
+    QList<QRectF> m_panes;
+    qreal m_paneRadius = 0;
     QImage m_shape, m_bend;
     int m_revision = 0;
 

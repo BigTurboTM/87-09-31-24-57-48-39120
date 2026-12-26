@@ -14,6 +14,13 @@ Item {
     regions: [controls.blurRegion, share.visible ? share.blurRegion : null]
   }
 
+  // Where its plates are.
+  readonly property var plates: [controls, share, ...tiles.children].filter(plate => plate.visible && plate.width > 0)
+      .map(plate => {
+        const inTiles = plate.parent === tiles;
+        return Qt.rect(plate.x + (inTiles ? tiles.x : 0), plate.y + (inTiles ? tiles.y : 0), plate.width, plate.height);
+      })
+
   Column {
     id: content
     width: parent.width

@@ -12,6 +12,8 @@ Item {
   id: root
   readonly property alias letters: pad.letters
   readonly property alias trackpad: pad.trackpad
+  // The glass below what is in place of the letters.
+  property alias panes: pad.panes
   readonly property bool finding: Deck.State.view === "find"
   readonly property var topScreen: Quickshell.screens.find(screen => screen.name === Deck.State.targetName) ?? null
 
@@ -37,6 +39,7 @@ Item {
     words: Quickshell.shellPath("deck/words-en.txt")
     readsText: Deck.State.hasOwnScreen
     lettersHidden: Deck.State.view !== "" && !root.finding
+    paneRadius: Shell.Theme.sidebarCardRadius
     litKey: Deck.State.appsOpen ? "Apps" : ""
     fontFamily: Shell.Theme.fontFamily
     picture: view.hasContent ? view : null
