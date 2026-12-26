@@ -55,7 +55,7 @@ Item {
       if (Deck.State.query) Deck.State.query = Deck.State.query.slice(0, -1);
       else Deck.State.open();
     }
-    onEntered: if (Deck.State.found.length) Deck.State.launch(Deck.State.found[0])
+    onEntered: if (Deck.State.found.length) Deck.State.launch(Deck.State.found[Deck.State.hit])
     onLeft: Deck.State.close()
   }
 
