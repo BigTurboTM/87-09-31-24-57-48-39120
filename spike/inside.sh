@@ -24,7 +24,8 @@ tar -xf /way/waydroid.tar -C / --exclude='usr/lib/systemd/system/waydroid-contai
 systemctl daemon-reload
 systemctl reload dbus-broker 2>/dev/null || systemctl reload dbus || true
 echo "== init"
-timeout 900 waydroid init -s VANILLA 2>&1 | tr '\r' '\n' | grep -v Downloading | tail -20
+mkdir -p /etc/waydroid-extra; ln -s /way/images /etc/waydroid-extra/images
+timeout 900 waydroid init 2>&1 | tr '\r' '\n' | grep -v Downloading | tail -20
 cat >>/var/lib/waydroid/waydroid.cfg <<END
 
 [properties]
@@ -39,7 +40,7 @@ c=configparser.ConfigParser(strict=False); c.read(p); c.write(open(p,"w")); prin
 END
 waydroid upgrade -o 2>&1 | tail -5
 systemctl start waydroid-container.service || journalctl -b -u waydroid-container --no-pager | tail -30
-curl -fsSL -o /var/home/armada/fdroid.apk https://f-droid.org/F-Droid.apk || echo "no F-Droid"
+cp /way/fdroid.apk /var/home/armada/; chown armada: /var/home/armada/fdroid.apk
 SEATD_VTBOUND=0 seatd -g video >/results/seatd.log 2>&1 &
 loginctl enable-linger armada
 systemctl start user@1000.service
