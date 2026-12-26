@@ -88,28 +88,19 @@ def main():
         hits = [l.strip() for l in text.splitlines() if l.strip().startswith("string") or "member=" in l]
         print(f"NOTIFY after {what}: {hits[-60:]}", flush=True)
         open("/results/notify", "a").close()
-    print("# two apps, each as large as the screen")
-    import re
-    for app, comp in (("com.android.calculator2", ".Calculator"), ("com.android.settings", ".Settings")):
-        android(f"setprop waydroid.active_apps {app}")
-        android(f"am start --windowingMode 5 -n {app}/{comp}"); time.sleep(10)
-        for t, n in re.findall(r"taskId=(\d+): (\S+)", android("am stack list")):
-            if app in n: android(f"am task resize {t} 0 0 1595 1080")
-        time.sleep(5); picture(f"large-{app}")
-    calc = next((w["id"] for w in d.windows() if "calc" in w["app_id"]), 0)
-    sh(f"niri msg action focus-window --id {calc}"); time.sleep(4); picture("large-back")
-    for x, y in ((0.25, 0.35), (0.35, 0.35), (0.45, 0.35)): d.touch("top", x, y)
-    time.sleep(2); picture("calc-touched")
     print("# our keyboard")
-    sh("waydroid app launch com.android.settings"); time.sleep(5)
-    d.touch("top", 0.28, 0.09); time.sleep(6); picture("search-open")
+    sh("waydroid app launch com.android.settings"); time.sleep(12); picture("search-before")
+    # The search field of a phone-shaped window.
+    d.touch("top", 0.55, 0.35); time.sleep(8); picture("search-open")
     for letter in "sound": d.touch("bottom", *d.KEYS[letter], pause=0.3)
-    time.sleep(4); picture("typed")
+    time.sleep(5); picture("typed")
     print("# notifications with no app open")
     for _ in range(4):
         for one in d.windows(): sh(f"niri msg action close-window --id {one['id']}")
         time.sleep(3)
     show()
+    def post(name, text):
+        sh(f"sudo lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -u 2000 -g 2000 -- /system/bin/cmd notification post -t 'Message {name}' {name} '{text}'")
     def island():
         end = time.time() + 5
         while time.time() < end:
@@ -117,12 +108,12 @@ def main():
             time.sleep(0.1)
         return False
     for name, text in (("first", "No Android app is open"), ("second", "Again")):
-        android(f"su 2000 cmd notification post -t Message-{name} {name} '{text}'")
+        post(name, text)
         print("      island:", island(), flush=True); picture(f"note-{name}"); time.sleep(8)
     print("# posted right after thawing")
     sh("sudo waydroid container freeze"); time.sleep(20)
     sh("sudo waydroid container unfreeze")
-    android("su 2000 cmd notification post -t Message-thawed third 'After a freeze'")
+    post("thawed", "After a freeze")
     print("      island:", island(), flush=True); picture("note-thawed")
     notified("everything")
     cpu(60, "awake, no app open")
