@@ -328,7 +328,7 @@ def main():
 
     touch("bottom", *apps)
     touch("bottom", 0.5, 0.312)
-    for letter in "kit":
+    for letter in "ter":
         touch("bottom", *KEYS[letter], pause=0.2)
     picture("2-search")
     touch("bottom", 0.913, 0.912)
