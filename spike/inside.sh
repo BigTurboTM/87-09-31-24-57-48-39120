@@ -25,7 +25,7 @@ systemctl daemon-reload
 systemctl reload dbus-broker 2>/dev/null || systemctl reload dbus || true
 echo "== init"
 mkdir -p /etc/waydroid-extra; ln -s /way/images /etc/waydroid-extra/images
-timeout 900 waydroid init 2>&1 | tr '\r' '\n' | grep -v Downloading | tail -20
+timeout 900 waydroid init 2>&1 | tr '\r' '\n' | tail -20
 cat >>/var/lib/waydroid/waydroid.cfg <<END
 
 [properties]
