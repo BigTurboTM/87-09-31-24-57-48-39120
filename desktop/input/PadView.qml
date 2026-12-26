@@ -13,6 +13,8 @@ Item {
   property alias readsText: area.readsText
   property alias lettersHidden: area.lettersHidden
   property alias hasActions: area.hasActions
+  property alias panes: area.panes
+  property alias paneRadius: area.paneRadius
   readonly property alias letters: area.letters
   readonly property alias trackpad: area.trackpad
   property string fontFamily: "Inter"

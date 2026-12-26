@@ -202,6 +202,13 @@ void PadArea::setHasActions(bool has) {
     arrange();
 }
 
+void PadArea::setPanes(const QList<QRectF> &panes) {
+    if (m_panes == panes)
+        return;
+    m_panes = panes;
+    polish();
+}
+
 bool PadArea::isActive(int index, int) const {
     if (index < 0 || index >= m_slots.size())
         return false;
@@ -280,7 +287,6 @@ void PadArea::arrange() {
         }
     }
 
-    QList<GlassShape::Key> shapes;
     for (const Slot &slot : std::as_const(m_slots)) {
         QVariantMap map = toMap(slot.bounds);
         map["label"] = slot.key->label;
@@ -289,16 +295,27 @@ void PadArea::arrange() {
         map["symbol"] = slot.key->swiped ? slot.key->swiped->label : QString();
         map["shiftedSymbol"] = slot.key->swiped ? slot.key->swiped->shiftedLabel : QString();
         m_keyMaps.append(map);
-        shapes.append({QRectF(slot.bounds.topLeft() * m_scale, slot.bounds.size() * m_scale),
-                       slot.key->isNamed() ? namedKeyStrength : keyStrength});
     }
-    m_shape = GlassShape::render((size() * m_scale).toSize(), shapes, u * m_scale, keyRadius * u * m_scale, true);
     // As large as what the light on it is worked out at.
     m_bend = Reflection::bend(QSize(96, qBound(8, qRound(96 * height() / width()), 240)), size() / u, topShare());
 
+    polish();
     emit arranged();
     showPressed();
     arrangeSuggestions();
+}
+
+void PadArea::updatePolish() {
+    QList<GlassShape::Key> shapes;
+    const auto add = [&](const QRectF &bounds, float strength, qreal radius) {
+        shapes.append({QRectF(bounds.topLeft() * m_scale, bounds.size() * m_scale), strength, float(radius * m_scale)});
+    };
+    for (const Slot &slot : std::as_const(m_slots))
+        add(slot.bounds, slot.key->isNamed() ? namedKeyStrength : keyStrength, keyRadius * unit());
+    for (const QRectF &pane : std::as_const(m_panes))
+        add(pane, namedKeyStrength, m_paneRadius);
+    m_shape = GlassShape::render((size() * m_scale).toSize(), shapes, unit() * m_scale, true);
+    emit shaped();
 }
 
 void PadArea::arrangeRow(const QList<PadLayout::Cell> &row, QRectF area, qreal gap) {

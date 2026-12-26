@@ -104,6 +104,22 @@ private slots:
         QCOMPARE(text, "10qpalzm. ");
     }
 
+    // Glass in place of the letters, which go away in the same picture. There is no key at `between`.
+    void panes() {
+        const QRectF pane = m_area->letters();
+        const QPoint between(pane.x() + pane.width() / 2, pane.top() + 10);
+        const auto covered = [&]() { return qAlpha(m_area->shape().convertToFormat(QImage::Format_ARGB32).pixel(between)) > 0; };
+        QTRY_VERIFY(!m_area->shape().isNull());
+        QSignalSpy shaped(m_area, &PadArea::shaped);
+        m_area->setProperty("lettersHidden", true);
+        m_area->setProperty("panes", QVariant::fromValue(QList<QRectF>{pane}));
+        m_area->setProperty("paneRadius", 14);
+        QTRY_VERIFY(covered());
+        QCOMPARE(shaped.count(), 1);
+        m_area->setProperty("panes", QVariant::fromValue(QList<QRectF>()));
+        QTRY_VERIFY(!covered());
+    }
+
     // Both thumbs in one report of the panel.
     void oneLandsAsAnotherLifts() {
         touch().press(0, key("t"));

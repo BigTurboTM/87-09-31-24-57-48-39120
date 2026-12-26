@@ -1,15 +1,14 @@
 import QtQuick
 
-// Grey glass: one dark grey over the blurred background, white text and no
-// outlines. Solid white means that something is on or chosen.
+// Grey liquid glass: white text and no outlines. Solid white means that something
+// is on or chosen.
 Unthemed {
   glass: true
   translucent: true
 
   readonly property color grey: "#282829"
-  // Over a blurred background that niri makes more colorful, this looks like
-  // half-dark glass with the grey on it.
-  readonly property color pane: Qt.alpha("#1E1E1F", 0.79)
+  // niri draws the glass itself, with the grey in it: see `liquid` in its config.
+  readonly property color pane: clear
   readonly property color low: Qt.rgba(1, 1, 1, 0.07)
   readonly property color middle: Qt.rgba(1, 1, 1, 0.12)
   readonly property color high: Qt.rgba(1, 1, 1, 0.2)
@@ -17,14 +16,14 @@ Unthemed {
 
   accent: "white"
   accentText: grey
-  secondText: "#BFC1C4"
+  secondText: "#E0E2E6"
   errorText: "#FFB4AB"
   good: "white"
 
   surface: grey
   backSurface: "#1F1F20"
   border: clear
-  panelSurface: Qt.alpha(pane, 0.84)
+  panelSurface: pane
   panelBorder: clear
   outline: middle
   hover: "#363638"
@@ -74,7 +73,7 @@ Unthemed {
   inlineHoverFill: middle
 
   sidebarCardFill: pane
-  sidebarCardHoverFill: Qt.alpha("#262628", 0.79)
+  sidebarCardHoverFill: Qt.rgba(1, 1, 1, 0.04)
   sidebarCardOutline: clear
   sidebarHoverFill: low
   sidebarInnerOutline: clear
