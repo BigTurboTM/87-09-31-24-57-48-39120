@@ -54,10 +54,8 @@ class WindowsTest(Case):
                                        "  taskId=8: com.example.app2/com.example.app2.Main bounds=[0,0][9,9]\n")
         attach = self.put("attach", f"""#!/bin/bash
 getprop() {{ [[ $1 == sys.boot_completed ]] && echo 1 || echo 2.25; }}
-settings() {{ echo "settings $*" >>{self.log}; }}
 cmd() {{
     case "$*" in
-        "window density") echo "Physical density: 360" ;;
         "activity stack list") cat {self.tasks} ;;
         *) echo "$*" >>{self.log} ;;
     esac
@@ -92,15 +90,15 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
         self.send("WindowsChanged", windows=[window(1, "kitty")])
         self.send("WindowOpenedOrChanged", window=window(2, "waydroid.com.example.app"))
         self.wait(self.done)
-        # Only its own task. 42 dp of title bar are 94 pixels here.
-        self.assertEqual(self.done(), ["activity task resize 7 0 -94 1595 1080"])
+        # Only its own task.
+        self.assertEqual(self.done(), ["activity task resize 7 0 0 1595 1080"])
         # Growing step by step is one change, and staying the same is none.
         self.send("WindowLayoutsChanged", changes=[[2, {"window_size": [500, 480]}]])
         self.send("WindowLayoutsChanged", changes=[[2, {"window_size": [354, 480]}]])
         self.wait(lambda: len(self.done()) > 1)
         self.send("WindowFocusChanged", id=1)
         time.sleep(0.4)
-        self.assertEqual(self.done()[1:], ["activity task resize 7 0 -94 796 1080"])
+        self.assertEqual(self.done()[1:], ["activity task resize 7 0 0 796 1080"])
 
     def test_waits_for_the_task(self):
         tasks = self.tasks.read_text()

@@ -2,8 +2,8 @@
 """Make Android apps look like the desktop's own, for as long as Android runs.
 
 Android opens each app in a window shaped like a phone, with a title bar. This gives
-the app the size of its window on the desktop, and moves the title bar out of it. It
-needs root to talk to Android. thor-android-windows.service runs it.
+the app the size of its window on the desktop, and takes the title bar away. It needs
+root to talk to Android. thor-android-windows.service runs it.
 """
 
 import json
@@ -21,8 +21,14 @@ USERS = pathlib.Path(os.environ.get("THOR_USERS_DIR", "/run/user"))
 ATTACH = os.environ.get("THOR_ATTACH", "lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/sh").split()
 # Android waits this long for more changes, as a window grows step by step.
 SETTLE = 0.12
-# The title bar's height, with its margins.
-TITLE = 42
+SETTINGS = (
+    # The desktop has a keyboard. Android's own would open as another window.
+    "cmd settings put secure show_ime_with_hard_keyboard 0",
+    # The title bar gets no height. This is a dimension (0x05) of 0 dp.
+    "cmd overlay fabricate --target com.android.systemui --name ThorTitleBar "
+    "com.android.systemui:dimen/freeform_decor_caption_height 0x05 0x00000001",
+    "cmd overlay enable --user 0 com.android.shell:ThorTitleBar",
+)
 PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+")
 TASK = re.compile(r"taskId=(\d+): ([^\s/]+)/")
 
@@ -89,9 +95,8 @@ def desktop():
 
 
 class Windows:
-    def __init__(self, android, title):
+    def __init__(self, android):
         self.android = android
-        self.title = title
         self.windows = {}
         # The size that each window's app was given.
         self.given = {}
@@ -157,24 +162,21 @@ class Windows:
                 continue
             width, height = (round(length * scale) for length in size)
             for task in mine:
-                self.android.run(f"cmd activity task resize {task} 0 {-self.title} {width} {height}")
+                if said := self.android.run(f"cmd activity task resize {task} 0 0 {width} {height}"):
+                    print(f"{name}: {said}", flush=True)
             self.given[number] = size
         return done
-
-
-def title_height(android):
-    density = re.findall(r"density: (\d+)", android.run("cmd window density"))
-    return round(TITLE * int(density[-1]) / 160) if density else 0
 
 
 def main():
     android = Android()
     if not android.wait():
         sys.exit("Android didn't start")
-    # The desktop has a keyboard. Android's own would open as another window.
-    android.run("settings put secure show_ime_with_hard_keyboard 0")
+    for setting in SETTINGS:
+        if said := android.run(setting):
+            print(said, flush=True)
     events = desktop()
-    windows = Windows(android, title_height(android))
+    windows = Windows(android)
     (RUN / "ready").touch()
 
     buffer = b""

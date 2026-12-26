@@ -68,17 +68,9 @@ focus() {
 }
 
 write_settings() {
-    local size width height
-    if [[ -z "${ARMADA_PRIMARY_CONNECTOR:-}" ]]; then
-        eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}")"
-    fi
-    # Android's screen is as large as the top screen, so that full-screen apps fit too.
-    size=$(niri msg -j outputs | jq -r --arg c "$ARMADA_PRIMARY_CONNECTOR" \
-        '.[$c] | .modes[.current_mode] | "\([.width, .height] | max) \([.width, .height] | min)"')
-    read -r width height <<<"$size"
-    sudo /usr/bin/python3 -I - "$data/waydroid.cfg" "$width" "$height" <<'PY'
+    sudo /usr/bin/python3 -I - "$data/waydroid.cfg" <<'PY'
 import configparser, sys
-path, width, height = sys.argv[1:]
+path = sys.argv[1]
 config = configparser.ConfigParser()
 config.read(path)
 if not config.has_section("properties"):
@@ -88,8 +80,6 @@ config["properties"].update({
     "persist.waydroid.multi_windows": "true",
     # Otherwise it freezes a minute after the last window closed, and nothing arrives.
     "persist.waydroid.suspend": "false",
-    "persist.waydroid.width": width,
-    "persist.waydroid.height": height,
 })
 with open(path, "w", encoding="utf-8") as f:
     config.write(f)
@@ -134,7 +124,8 @@ Google only lets devices into the Play Store that it knows. Register this one on
 
 END
     wl-copy "$id" || true
-    xdg-open "$register" >/dev/null 2>&1 || true
+    # The browser stays open after this.
+    setsid -f xdg-open "$register" >/dev/null 2>&1 || true
     read -rp "Press Enter when it is registered. "
     unit restart
     wait_until_ready

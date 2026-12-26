@@ -40,6 +40,7 @@ def main():
     d.wait("the app is in the list", lambda: (d.HOME / ".local/share/applications/waydroid.org.fdroid.fdroid.desktop").exists(), 60)
     time.sleep(2)
     d.shell("deck", "open"); picture("app-list"); d.shell("deck", "close")
+    android("cmd overlay list com.android.systemui")
     print("# open")
     subprocess.Popen(["thor-android", "open", "com.android.settings"])
     timeline("com.android.settings"); picture("settings"); tasks()

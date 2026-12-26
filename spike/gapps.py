@@ -33,7 +33,7 @@ def main():
     d.shell("deck", "open"); picture("app-list"); d.shell("deck", "close")
     sh("thor-android open com.android.vending"); time.sleep(25); picture("play-store"); tasks()
     for one in d.windows(): sh(f"niri msg action close-window --id {one['id']}")
-    time.sleep(60); cpu(60, "awake with Google's apps, no app open"); sh("free -m")
+    time.sleep(270); cpu(60, "awake with Google's apps, no app open"); sh("free -m")
     sh("yes | thor-android remove", 90); sh("ls -la /var/lib/waydroid ~/.local/share/ ~/.local/share/applications; thor-android")
 
 
