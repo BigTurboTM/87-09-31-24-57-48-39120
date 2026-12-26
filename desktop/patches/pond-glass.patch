@@ -1624,16 +1624,17 @@ index da8be71..f77a24b 100644
            }
  
 diff --git a/shell/settings/Window.qml b/shell/settings/Window.qml
-index 1b0be09..b110d07 100644
+index 1b0be09..0f5b680 100644
 --- a/shell/settings/Window.qml
 +++ b/shell/settings/Window.qml
-@@ -1,15 +1,13 @@
+@@ -1,15 +1,14 @@
  pragma ComponentBehavior: Bound
  
  import QtQuick
 +import QtQuick.Effects
  import "." as Settings
  import ".." as Shell
++import "../deck" as Deck
  import "appearance" as Appearance
  import "display" as Display
  import "information" as Information
@@ -1644,7 +1645,7 @@ index 1b0be09..b110d07 100644
  import Quickshell
  import Quickshell.Wayland
  
-@@ -19,70 +17,17 @@ PanelWindow {
+@@ -19,70 +18,17 @@ PanelWindow {
    required property var menuScreen
  
    property bool presented: false
@@ -1721,7 +1722,7 @@ index 1b0be09..b110d07 100644
    ]
  
    screen: menuScreen
-@@ -93,8 +38,7 @@ PanelWindow {
+@@ -93,8 +39,7 @@ PanelWindow {
    onHeightChanged: cardBlur.changed()
    Region {
      id: cardBlur
@@ -1731,7 +1732,7 @@ index 1b0be09..b110d07 100644
    }
  
    anchors {
-@@ -124,14 +68,6 @@ PanelWindow {
+@@ -124,14 +69,6 @@ PanelWindow {
      else
        beginClose();
    }
@@ -1746,7 +1747,7 @@ index 1b0be09..b110d07 100644
  
    Rectangle {
      anchors.fill: parent
-@@ -153,142 +89,162 @@ PanelWindow {
+@@ -153,142 +90,170 @@ PanelWindow {
      onClicked: Settings.State.close()
    }
  
@@ -1902,6 +1903,13 @@ index 1b0be09..b110d07 100644
 +    // Clicks beside the buttons must not close the window.
 +    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
 +
++    Keys.onPressed: event => guide.press(event)
++    Deck.Guide { id: guide; area: sheet; start: page }
++    Connections {
++      target: Settings.State
++      function onOpening() { guide.used = false; }
++    }
++
 +    Text {
 +      x: 26; y: 30 - height / 2
 +      text: "Settings"; color: Shell.Theme.colors.text
@@ -1999,6 +2007,7 @@ index 1b0be09..b110d07 100644
 +    }
 +    Shell.PanelCloseButton {
 +      objectName: "settingsClose"
++      readonly property real radius: width / 2
 +      x: parent.width - width - 14; y: 12; width: 36; height: 36
 +      Accessible.role: Accessible.Button
 +      Accessible.name: "Close settings"
@@ -2024,7 +2033,7 @@ index 1b0be09..b110d07 100644
      Behavior on opacity { NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Easing.OutCubic } }
      Shell.Shadow { anchors.fill: parent; z: -1; cornerRadius: 16; shadows: Shell.PanelStyle.controlShadows }
      Image {
-@@ -307,112 +263,27 @@ PanelWindow {
+@@ -307,112 +272,27 @@ PanelWindow {
        function onToast(text) { toastLabel.text = text; toastTimer.restart(); }
      }
    }
@@ -2152,7 +2161,7 @@ index 1b0be09..b110d07 100644
      }
    }
    Component {
-@@ -421,39 +292,6 @@ PanelWindow {
+@@ -421,39 +301,6 @@ PanelWindow {
        title: "Timezone"; placeholder: "Search timezone"
        options: System.State.timezones; selected: [System.State.timezone]
        onPicked: id => System.State.setTimezone(id)
@@ -2192,7 +2201,7 @@ index 1b0be09..b110d07 100644
      }
    }
  
-@@ -468,33 +306,11 @@ PanelWindow {
+@@ -468,33 +315,11 @@ PanelWindow {
  
    function beginOpen() {
      closeCleanup.stop();
@@ -2227,10 +2236,10 @@ index 1b0be09..b110d07 100644
 -  }
  }
 diff --git a/shell/settings/appearance/Panel.qml b/shell/settings/appearance/Panel.qml
-index 2abca54..28e4a48 100644
+index 2abca54..5805951 100644
 --- a/shell/settings/appearance/Panel.qml
 +++ b/shell/settings/appearance/Panel.qml
-@@ -2,117 +2,80 @@ pragma ComponentBehavior: Bound
+@@ -2,117 +2,72 @@ pragma ComponentBehavior: Bound
  import QtQuick
  import "." as Appearance
  import ".." as Settings
@@ -2261,10 +2270,6 @@ index 2abca54..28e4a48 100644
 -      hoverGlyph: "#D1C9FF", activeFill: "#D1C9FF", activeGlyph: "#38224D", labelColor: "#D1C9FF" }
 -  ]
 -  function themeLabel(key) { return themes.find(theme => theme.key === key)?.label ?? ""; }
-+  function focusTile(index) {
-+    const tile = tiles.itemAt(index);
-+    if (tile) tile.forceActiveFocus(Qt.TabFocusReason);
-+  }
 +  function reveal(tile) {
 +    const top = tile.mapToItem(fields, 0, 0).y;
 +    const bottom = top + tile.height + 8;
@@ -2349,10 +2354,6 @@ index 2abca54..28e4a48 100644
 +            else Appearance.State.selectWallpaper(modelData.path);
 +          }
 +          onActiveFocusChanged: if (activeFocus) root.reveal(this)
-+          Keys.onLeftPressed: root.focusTile(index - 1)
-+          Keys.onRightPressed: root.focusTile(index + 1)
-+          Keys.onUpPressed: root.focusTile(index - grid.columns)
-+          Keys.onDownPressed: root.focusTile(index + grid.columns)
          }
        }
      }
@@ -3222,7 +3223,7 @@ index 39fa9f0..cf5aec5 100644
        font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 15
      }
 diff --git a/shell/settings/system/Picker.qml b/shell/settings/system/Picker.qml
-index edde3de..1aa96de 100644
+index edde3de..7c86db1 100644
 --- a/shell/settings/system/Picker.qml
 +++ b/shell/settings/system/Picker.qml
 @@ -16,8 +16,7 @@ Settings.Modal {
@@ -3244,7 +3245,7 @@ index edde3de..1aa96de 100644
      bottomMargin: 16
      boundsBehavior: Flickable.StopAtBounds
      model: root.rows
-@@ -42,7 +41,7 @@ Settings.Modal {
+@@ -42,11 +41,13 @@ Settings.Modal {
        required property int index
        readonly property bool chosen: root.selected.indexOf(modelData.id) >= 0
        readonly property bool highlighted: hover.hovered || (!!root.query && index === 0)
@@ -3253,7 +3254,13 @@ index edde3de..1aa96de 100644
        color: highlighted ? Shell.PanelStyle.rowHover : "transparent"
        Accessible.role: root.multiple ? Accessible.CheckBox : Accessible.RadioButton
        Accessible.name: modelData.label
-@@ -89,7 +88,7 @@ Settings.Modal {
+       Accessible.checked: chosen
++      activeFocusOnTab: true
++      Keys.onReturnPressed: root.choose(modelData.id)
+       Accessible.onPressAction: root.choose(modelData.id)
+       Text {
+         id: offset
+@@ -89,7 +90,7 @@ Settings.Modal {
      Rectangle {
        objectName: "keyboardShortcut"
        visible: root.multiple
@@ -3263,7 +3270,7 @@ index edde3de..1aa96de 100644
        border.width: shortcutHover.hovered ? 0 : 1; border.color: Shell.PanelStyle.outline
        Accessible.role: Accessible.StaticText
 diff --git a/shell/settings/system/Search.qml b/shell/settings/system/Search.qml
-index 810738b..fd8995b 100644
+index 810738b..28d362c 100644
 --- a/shell/settings/system/Search.qml
 +++ b/shell/settings/system/Search.qml
 @@ -1,4 +1,5 @@
@@ -3281,6 +3288,14 @@ index 810738b..fd8995b 100644
    color: input.activeFocus && !clearHover.hovered ? Shell.PanelStyle.controlHover : Shell.PanelStyle.controlFill
    HoverHandler { cursorShape: Qt.IBeamCursor }
    TapHandler { onTapped: input.forceActiveFocus() }
+@@ -21,6 +22,7 @@ Rectangle {
+     id: input
+     x: 20; width: parent.width - 76; anchors.verticalCenter: parent.verticalCenter
+     clip: true; color: Shell.Theme.colors.text
++    activeFocusOnTab: true
+     selectionColor: Shell.PanelStyle.accentText; selectedTextColor: Shell.Theme.colors.text
+     font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+     Accessible.role: Accessible.EditableText
 diff --git a/shell/settings/system/Security.qml b/shell/settings/system/Security.qml
 index b70bcb9..0abff04 100644
 --- a/shell/settings/system/Security.qml

@@ -7,6 +7,13 @@ import "../audio" as Audio
 Deck.Plate {
   id: root
   height: 48
+  // "Volume" or "Brightness", if the controller is there.
+  property string current: ""
+  function change(by) {
+    if (current === "Volume") Audio.State.setOutputVolume(Math.max(0, Math.min(1, Audio.State.outputVolume + by)));
+    // Not all the way down, where nothing can be seen.
+    else Deck.Brightness.set(Math.max(0.05, Math.min(1, Deck.Brightness.value + by)));
+  }
 
   Row {
     x: 14
@@ -25,6 +32,11 @@ Deck.Plate {
         width: (root.width - 28 - 18) / 2
         height: 40
 
+        Deck.Ring {
+          anchors.leftMargin: -8
+          anchors.rightMargin: -8
+          visible: root.current === level.modelData.name
+        }
         Image {
           anchors.verticalCenter: parent.verticalCenter
           width: 18

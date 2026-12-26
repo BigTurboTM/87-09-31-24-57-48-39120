@@ -7,6 +7,8 @@ import ".." as Shell
 Deck.Plate {
   id: root
   height: 44
+  property bool current: false
+  Deck.Ring { visible: root.current }
   readonly property string app: Deck.State.choice
   readonly property string name: (app && DesktopEntries.heuristicLookup(app)?.name) || app
 
