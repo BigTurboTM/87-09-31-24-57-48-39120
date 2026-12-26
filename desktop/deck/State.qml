@@ -98,6 +98,8 @@ Singleton {
   // The controller. Its keys go to what is open on the bottom screen, which has no
   // keyboard focus, and otherwise to where the keyboard types.
   readonly property bool panelOpen: shown && view !== ""
+  // niri has keys for the overview, but not for a keyboard that a program plays.
+  readonly property bool inOverview: Shell.NiriMsg.overviewOpen && !panelOpen && !paletteShown && !Settings.State.opened
   // Shows what its buttons act on. The first press only shows it.
   property bool guided: false
   signal pressed(int code)
@@ -135,7 +137,7 @@ Singleton {
       if (again.code === code) again.stop();
       if (typing.includes(code)) VirtualInput.key(code, false);
       typing = typing.filter(other => other !== code);
-    } else if (!panelOpen) {
+    } else if (!panelOpen && !inOverview) {
       typing = typing.concat(code);
       VirtualInput.key(code, true);
     } else {
@@ -148,7 +150,12 @@ Singleton {
     }
   }
   function padPressed(code) {
-    if (code === keyEscape) {
+    if (inOverview) {
+      const action = {[keyLeft]: "focus-column-left", [keyRight]: "focus-column-right",
+        [keyUp]: "focus-window-or-workspace-up", [keyDown]: "focus-window-or-workspace-down",
+        [keyEnter]: "close-overview", [keyEscape]: "close-overview"}[code];
+      if (action) niri([action]);
+    } else if (code === keyEscape) {
       close();
     } else if (view === "find") {
       if (code === keyLeft) hit = Math.max(0, hit - 1);
@@ -167,7 +174,7 @@ Singleton {
     repeat: true
     onTriggered: {
       interval = 70;
-      if (root.panelOpen) root.padPressed(code);
+      if (root.panelOpen || root.inOverview) root.padPressed(code);
       else stop();
     }
   }
