@@ -28,6 +28,8 @@ Scope {
       id: pad
       anchors.fill: parent
       visible: window.visible && Deck.State.hasOwnScreen && !Deck.State.covered
+      panes: Deck.State.view === "apps" ? [letters]
+          : center.visible ? center.plates.map(at => Qt.rect(center.x + at.x, center.y + at.y, at.width, at.height)) : []
     }
 
     // In place of the letters.

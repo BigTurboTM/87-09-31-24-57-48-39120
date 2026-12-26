@@ -1,3 +1,77 @@
+diff --git a/niri-config/src/appearance.rs b/niri-config/src/appearance.rs
+index a1c8327..1a43582 100644
+--- a/niri-config/src/appearance.rs
++++ b/niri-config/src/appearance.rs
+@@ -1065,6 +1065,17 @@ pub struct BackgroundEffectRule {
+     pub noise: Option<FloatOrInt<0, 1000>>,
+     #[knuffel(child, unwrap(argument))]
+     pub saturation: Option<FloatOrInt<0, 1000>>,
++    #[knuffel(child, unwrap(argument))]
++    pub liquid: Option<Liquid>,
++}
++
++/// Glass whose edges bend what is behind it. Applies to the blur region of a surface.
++#[derive(knuffel::DecodeScalar, Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Liquid {
++    /// With only a little blur.
++    Clear,
++    /// With the same blur as other backgrounds.
++    Soft,
+ }
+ 
+ /// Resolved background effect rule.
+@@ -1087,11 +1098,14 @@ pub struct BackgroundEffect {
+ 
+     pub noise: Option<f64>,
+     pub saturation: Option<f64>,
++
++    /// Whether to draw the blur region as liquid glass.
++    pub liquid: Option<Liquid>,
+ }
+ 
+ impl MergeWith<BackgroundEffectRule> for BackgroundEffect {
+     fn merge_with(&mut self, part: &BackgroundEffectRule) {
+-        merge_clone_opt!((self, part), xray, blur);
++        merge_clone_opt!((self, part), xray, blur, liquid);
+ 
+         if let Some(x) = part.noise {
+             self.noise = Some(x.0);
+diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
+index 1faa08d..4aa7abb 100644
+--- a/niri-config/src/lib.rs
++++ b/niri-config/src/lib.rs
+@@ -1892,6 +1892,7 @@ mod tests {
+                         blur: None,
+                         noise: None,
+                         saturation: None,
++                        liquid: None,
+                     },
+                     popups: PopupsRule {
+                         opacity: None,
+@@ -1901,6 +1902,7 @@ mod tests {
+                             blur: None,
+                             noise: None,
+                             saturation: None,
++                            liquid: None,
+                         },
+                     },
+                 },
+@@ -1943,6 +1945,7 @@ mod tests {
+                         blur: None,
+                         noise: None,
+                         saturation: None,
++                        liquid: None,
+                     },
+                     popups: PopupsRule {
+                         opacity: None,
+@@ -1952,6 +1955,7 @@ mod tests {
+                             blur: None,
+                             noise: None,
+                             saturation: None,
++                            liquid: None,
+                         },
+                     },
+                 },
 diff --git a/src/layout/monitor.rs b/src/layout/monitor.rs
 index 53c0606..83f47cc 100644
 --- a/src/layout/monitor.rs
@@ -187,3 +261,990 @@ index 49548a8..0c6e604 100644
                  push(elem.into())
              });
      }
+diff --git a/src/render_helpers/background_effect.rs b/src/render_helpers/background_effect.rs
+index d148b6c..10fcf8f 100644
+--- a/src/render_helpers/background_effect.rs
++++ b/src/render_helpers/background_effect.rs
+@@ -1,6 +1,6 @@
+ use std::sync::{Arc, Mutex};
+ 
+-use niri_config::CornerRadius;
++use niri_config::{CornerRadius, Liquid};
+ use smithay::backend::renderer::gles::GlesRenderer;
+ use smithay::utils::{Logical, Point, Rectangle, Scale};
+ use smithay::wayland::compositor::{with_states, SurfaceData};
+@@ -8,7 +8,7 @@ use wayland_server::protocol::wl_surface::WlSurface;
+ 
+ use crate::handlers::background_effect::get_cached_blur_region;
+ use crate::niri_render_elements;
+-use crate::render_helpers::blur::BlurOptions;
++use crate::render_helpers::blur::{BlurLevel, BlurOptions};
+ use crate::render_helpers::damage::ExtraDamage;
+ use crate::render_helpers::framebuffer_effect::{FramebufferEffect, FramebufferEffectElement};
+ use crate::render_helpers::xray::{XrayElement, XrayPos};
+@@ -36,6 +36,7 @@ pub struct Options {
+     pub xray: bool,
+     pub noise: Option<f64>,
+     pub saturation: Option<f64>,
++    pub liquid: Option<Liquid>,
+ }
+ 
+ impl Options {
+@@ -126,6 +127,7 @@ impl BackgroundEffect {
+             xray: effect.xray == Some(true),
+             noise: effect.noise,
+             saturation: effect.saturation,
++            liquid: effect.liquid,
+         };
+ 
+         // If we have some background effect but xray wasn't explicitly set, default it to true
+@@ -170,7 +172,12 @@ impl BackgroundEffect {
+         // Use noise/saturation from options, falling back to blur defaults if blurred, and
+         // to no effect if not blurred.
+         let blur = self.options.blur && !self.blur_config.off;
+-        let blur_options = blur.then_some(BlurOptions::from(self.blur_config));
++        let level = blur.then_some(match self.options.liquid {
++            Some(Liquid::Clear) => BlurLevel::Light,
++            _ => BlurLevel::Full,
++        });
++        let blur_options = level.map(|level| level.options(BlurOptions::from(self.blur_config)));
++        let liquid = self.options.liquid.is_some();
+         let noise = if blur { self.blur_config.noise } else { 0. };
+         let noise = self.options.noise.unwrap_or(noise) as f32;
+         let saturation = if blur {
+@@ -190,7 +197,8 @@ impl BackgroundEffect {
+                 ctx,
+                 params,
+                 xray_pos,
+-                blur,
++                level,
++                liquid,
+                 noise,
+                 saturation,
+                 &mut |elem| push(elem.into()),
+@@ -199,7 +207,7 @@ impl BackgroundEffect {
+             // Render non-xray effect.
+             let elem = self
+                 .nonxray
+-                .render(ns, params, blur_options, noise, saturation);
++                .render(ns, params, blur_options, liquid, noise, saturation);
+             push(elem.into());
+         }
+     }
+diff --git a/src/render_helpers/blur.rs b/src/render_helpers/blur.rs
+index f6a10ed..36a6d8a 100644
+--- a/src/render_helpers/blur.rs
++++ b/src/render_helpers/blur.rs
+@@ -28,6 +28,27 @@ pub struct BlurOptions {
+     pub offset: f64,
+ }
+ 
++/// Which blurred version of a background to use.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum BlurLevel {
++    /// As configured.
++    Full,
++    /// Only a little, for clear glass.
++    Light,
++}
++
++impl BlurLevel {
++    pub fn options(self, configured: BlurOptions) -> BlurOptions {
++        match self {
++            BlurLevel::Full => configured,
++            BlurLevel::Light => BlurOptions {
++                passes: 1,
++                offset: 2.4,
++            },
++        }
++    }
++}
++
+ impl From<niri_config::Blur> for BlurOptions {
+     fn from(config: niri_config::Blur) -> Self {
+         Self {
+diff --git a/src/render_helpers/effect_buffer.rs b/src/render_helpers/effect_buffer.rs
+index 017c2ef..58e5cfd 100644
+--- a/src/render_helpers/effect_buffer.rs
++++ b/src/render_helpers/effect_buffer.rs
+@@ -12,7 +12,7 @@ use smithay::backend::renderer::{
+ use smithay::utils::{Buffer, Logical, Physical, Scale, Size, Transform};
+ 
+ use crate::niri::OutputRenderElements;
+-use crate::render_helpers::blur::{Blur, BlurOptions};
++use crate::render_helpers::blur::{Blur, BlurLevel, BlurOptions};
+ 
+ #[derive(Debug)]
+ pub struct EffectBuffer {
+@@ -30,8 +30,8 @@ pub struct EffectBuffer {
+     elements: Elements,
+     /// Offscreen buffer where elements get rendered.
+     offscreen: Option<Offscreen>,
+-    /// Blurring program, if available.
+-    blur: Option<Blur>,
++    /// Blurring programs by `BlurLevel`, if available.
++    blur: [Option<Blur>; 2],
+ 
+     /// Commit counter that takes into account both original and blurred texture changes.
+     commit_counter: CommitCounter,
+@@ -60,10 +60,10 @@ struct Offscreen {
+     damage: OutputDamageTracker,
+     /// Render element states from the last render into the offscreen.
+     states: RenderElementStates,
+-    /// Rendered blurred version of the texture.
++    /// Rendered blurred versions of the texture by `BlurLevel`.
+     ///
+-    /// When texture needs to be reblurred, this field must be reset to `None`.
+-    blurred: Option<GlesTexture>,
++    /// When texture needs to be reblurred, this field must be reset to `[None, None]`.
++    blurred: [Option<GlesTexture>; 2],
+ }
+ 
+ impl Default for Elements {
+@@ -81,7 +81,7 @@ impl EffectBuffer {
+             blur_options: BlurOptions::default(),
+             elements: Elements::default(),
+             offscreen: None,
+-            blur: None,
++            blur: [None, None],
+             commit_counter: CommitCounter::default(),
+         }
+     }
+@@ -119,8 +119,7 @@ impl EffectBuffer {
+         self.blur_options = options;
+ 
+         if let Some(offscreen) = &mut self.offscreen {
+-            if offscreen.blurred.is_some() {
+-                offscreen.blurred = None;
++            if offscreen.blurred[BlurLevel::Full as usize].take().is_some() {
+                 self.commit_counter.increment();
+             }
+         }
+@@ -139,14 +138,14 @@ impl EffectBuffer {
+         elements
+     }
+ 
+-    pub fn prepare(&mut self, renderer: &mut GlesRenderer, blur: bool) -> bool {
++    pub fn prepare(&mut self, renderer: &mut GlesRenderer, blur: Option<BlurLevel>) -> bool {
+         if let Err(err) = self.prepare_offscreen(renderer) {
+             warn!("error preparing offscreen: {err:?}");
+             return false;
+         };
+ 
+-        if blur {
+-            if let Err(err) = self.prepare_blur(renderer) {
++        if let Some(level) = blur {
++            if let Err(err) = self.prepare_blur(renderer, level) {
+                 warn!("error preparing blur: {err:?}");
+                 return false;
+             }
+@@ -209,7 +208,7 @@ impl EffectBuffer {
+                 scale: self.scale,
+                 damage,
+                 states: RenderElementStates::default(),
+-                blurred: None,
++                blurred: [None, None],
+             })
+         };
+ 
+@@ -223,7 +222,7 @@ impl EffectBuffer {
+             offscreen.damage = OutputDamageTracker::new(buffer_size, self.scale, Transform::Normal);
+ 
+             self.commit_counter.increment();
+-            offscreen.blurred = None;
++            offscreen.blurred = [None, None];
+         }
+ 
+         // Render the elements if any.
+@@ -252,7 +251,7 @@ impl EffectBuffer {
+             self.commit_counter.increment();
+ 
+             // Original texture changed; reset the blurred texture.
+-            offscreen.blurred = None;
++            offscreen.blurred = [None, None];
+         }
+ 
+         // Clear and put the storage back.
+@@ -262,28 +261,34 @@ impl EffectBuffer {
+         Ok(())
+     }
+ 
+-    fn prepare_blur(&mut self, renderer: &mut GlesRenderer) -> anyhow::Result<()> {
++    fn prepare_blur(
++        &mut self,
++        renderer: &mut GlesRenderer,
++        level: BlurLevel,
++    ) -> anyhow::Result<()> {
++        let options = level.options(self.blur_options);
++        let slot = &mut self.blur[level as usize];
+         let offscreen = self.offscreen.as_mut().context("missing offscreen")?;
+-        if offscreen.blurred.is_some() {
++        if offscreen.blurred[level as usize].is_some() {
+             // Already rendered.
+             return Ok(());
+         }
+ 
+-        if let Some(blur) = &self.blur {
++        if let Some(blur) = &*slot {
+             if blur.context_id() != renderer.context_id() {
+                 debug!("recreating blur: renderer changed");
+-                self.blur = None;
++                *slot = None;
+             }
+         }
+ 
+-        let blur = if let Some(blur) = &mut self.blur {
++        let blur = if let Some(blur) = slot {
+             blur
+         } else {
+             let Some(blur) = Blur::new(renderer) else {
+                 // Missing blur shader.
+                 return Ok(());
+             };
+-            self.blur.insert(blur)
++            slot.insert(blur)
+         };
+ 
+         ensure!(
+@@ -294,30 +299,40 @@ impl EffectBuffer {
+         blur.prepare_textures(
+             |fourcc, size| renderer.create_buffer(fourcc, size),
+             &offscreen.texture,
+-            self.blur_options,
++            options,
+         )
+         .context("error preparing blur textures")?;
+ 
+         Ok(())
+     }
+ 
+-    pub fn render(&mut self, frame: &mut GlesFrame, blur: bool) -> anyhow::Result<GlesTexture> {
++    pub fn render(
++        &mut self,
++        frame: &mut GlesFrame,
++        blur: Option<BlurLevel>,
++    ) -> anyhow::Result<GlesTexture> {
+         let offscreen = self.offscreen.as_mut().context("offscreen is missing")?;
+ 
+-        if !blur {
++        let Some(level) = blur else {
+             return Ok(offscreen.texture.clone());
+-        }
++        };
+ 
+-        let texture = if let Some(texture) = &offscreen.blurred {
++        let texture = if let Some(texture) = &offscreen.blurred[level as usize] {
+             texture.clone()
+         } else {
+-            let blur = self.blur.as_mut().context("blur is missing")?;
++            let blur = self.blur[level as usize]
++                .as_mut()
++                .context("blur is missing")?;
+             let mut guard = frame.renderer();
+             let renderer = guard.as_mut();
+             let blurred = blur
+-                .render(renderer, &offscreen.texture, self.blur_options)
++                .render(
++                    renderer,
++                    &offscreen.texture,
++                    level.options(self.blur_options),
++                )
+                 .context("error rendering blur")?;
+-            offscreen.blurred.insert(blurred).clone()
++            offscreen.blurred[level as usize].insert(blurred).clone()
+         };
+ 
+         Ok(texture)
+diff --git a/src/render_helpers/framebuffer_effect.rs b/src/render_helpers/framebuffer_effect.rs
+index 4dc529d..6ff0fbc 100644
+--- a/src/render_helpers/framebuffer_effect.rs
++++ b/src/render_helpers/framebuffer_effect.rs
+@@ -18,7 +18,7 @@ use crate::render_helpers::background_effect::RenderParams;
+ use crate::render_helpers::blur::{Blur, BlurOptions};
+ use crate::render_helpers::renderer::AsGlesFrame as _;
+ use crate::render_helpers::shaders::{mat3_uniform, Shaders};
+-use crate::utils::region::TransformedRegion;
++use crate::utils::region::{Shape, TransformedRegion};
+ 
+ #[derive(Debug)]
+ pub struct FramebufferEffect {
+@@ -36,6 +36,8 @@ pub struct FramebufferEffectElement {
+     subregion: Option<TransformedRegion>,
+     scale: f32,
+     blur_options: Option<BlurOptions>,
++    /// Shapes to draw as liquid glass.
++    shapes: Vec<Shape>,
+     noise: f32,
+     saturation: f32,
+ }
+@@ -66,6 +68,7 @@ impl FramebufferEffect {
+         ns: Option<usize>,
+         params: RenderParams,
+         blur_options: Option<BlurOptions>,
++        liquid: bool,
+         noise: f32,
+         saturation: f32,
+     ) -> FramebufferEffectElement {
+@@ -78,6 +81,9 @@ impl FramebufferEffect {
+             id = id.namespaced(ns);
+         }
+ 
++        let liquid = params.subregion.as_ref().filter(|_| liquid);
++        let shapes = liquid.map_or_else(Vec::new, |region| region.shapes());
++
+         FramebufferEffectElement {
+             id,
+             commit: self.commit,
+@@ -87,6 +93,7 @@ impl FramebufferEffect {
+             subregion: params.subregion,
+             scale: params.scale as f32,
+             blur_options,
++            shapes,
+             noise,
+             saturation,
+         }
+@@ -98,11 +105,13 @@ impl FramebufferEffectElement {
+         &self,
+         crop: Rectangle<f64, Logical>,
+         transform: Transform,
++        clip_geo: Rectangle<f64, Logical>,
++        corner_radius: [f32; 4],
+     ) -> [Uniform<'static>; 7] {
+-        let offset = crop.loc - (self.clip_geo.loc - self.geometry.loc);
++        let offset = crop.loc - (clip_geo.loc - self.geometry.loc);
+         let offset = Vec2::new(offset.x as f32, offset.y as f32);
+         let crop_size = Vec2::new(crop.size.w as f32, crop.size.h as f32);
+-        let clip_size = Vec2::new(self.clip_geo.size.w as f32, self.clip_geo.size.h as f32);
++        let clip_size = Vec2::new(clip_geo.size.w as f32, clip_geo.size.h as f32);
+ 
+         // Our v_coords are [0, 1] inside crop. We want them to be [0, 1] inside clip_geo.
+         let input_to_clip_geo =
+@@ -114,12 +123,12 @@ impl FramebufferEffectElement {
+             * Mat3::from_translation(Vec2::new(-0.5, -0.5));
+         let input_to_clip_geo = input_to_clip_geo * transform_mat;
+ 
+-        let clip_geo_size = (self.clip_geo.size.w as f32, self.clip_geo.size.h as f32);
++        let clip_geo_size = (clip_geo.size.w as f32, clip_geo.size.h as f32);
+ 
+         [
+             Uniform::new("niri_scale", self.scale),
+             Uniform::new("geo_size", clip_geo_size),
+-            Uniform::new("corner_radius", <[f32; 4]>::from(self.corner_radius)),
++            Uniform::new("corner_radius", corner_radius),
+             mat3_uniform("input_to_geo", input_to_clip_geo),
+             Uniform::new("noise", self.noise),
+             Uniform::new("saturation", self.saturation),
+@@ -348,38 +357,6 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
+         };
+         let clamp_offset = clamped_dst.loc - dst.loc;
+ 
+-        // Filter damage by subregion, reusing the stored Vec to avoid allocation.
+-        let filtered = &mut inner.subregion_damage;
+-        filtered.clear();
+-
+-        if let Some(subregion) = &self.subregion {
+-            // Convert to subregion coordinates.
+-            let mut crop = src.to_logical(1., Transform::Normal, &src.size);
+-            crop.loc += self.geometry.loc;
+-            subregion.filter_damage(crop, dst, damage, filtered);
+-        } else {
+-            filtered.extend(damage.iter());
+-        };
+-
+-        // Adjust for clamped dst.
+-        if clamped_dst != dst {
+-            let r = Rectangle::new(clamp_offset, clamped_dst.size);
+-            filtered.retain_mut(|d| {
+-                if let Some(mut crop) = d.intersection(r) {
+-                    crop.loc -= clamp_offset;
+-                    *d = crop;
+-                    true
+-                } else {
+-                    false
+-                }
+-            });
+-        }
+-
+-        if filtered.is_empty() {
+-            return Ok(());
+-        }
+-        let damage = &filtered[..];
+-
+         // Adjust src proportionally to the dst clamping.
+         let src_loc = src.loc.to_logical(1., Transform::Normal, &src.size);
+         let dst_to_src = src.size / dst.size.to_f64();
+@@ -388,24 +365,79 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
+             clamped_dst.size.to_f64().upscale(dst_to_src).to_logical(1.),
+         );
+ 
+-        let program = Shaders::get_from_frame(frame).postprocess_and_clip.clone();
+-        let uniforms = program
+-            .is_some()
+-            .then(|| self.compute_uniforms(crop, frame.transformation()));
+-        let uniforms = uniforms.as_ref().map_or(&[][..], |x| &x[..]);
++        let shaders = Shaders::get_from_frame(frame);
++        let liquid = shaders.liquid.clone();
++        let postprocess_and_clip = shaders.postprocess_and_clip.clone();
+ 
+-        frame.render_texture_from_to(
+-            texture,
+-            Rectangle::from_size(texture.size().to_f64()),
+-            clamped_dst,
+-            damage,
+-            &[],
+-            // The intermediate texture has the same transform as the frame.
+-            frame.transformation().invert(),
+-            1.,
+-            program.as_ref(),
+-            uniforms,
+-        )
++        // Without shapes, draw everything at once.
++        let shapes = if liquid.is_some() {
++            &self.shapes[..]
++        } else {
++            &[]
++        };
++        let once = shapes.is_empty().then_some(None);
++        for shape in once.into_iter().chain(shapes.iter().map(Some)) {
++            // Filter damage by subregion, reusing the stored Vec to avoid allocation.
++            let filtered = &mut inner.subregion_damage;
++            filtered.clear();
++
++            // Convert to subregion coordinates.
++            let mut subregion_crop = src.to_logical(1., Transform::Normal, &src.size);
++            subregion_crop.loc += self.geometry.loc;
++
++            if let Some(shape) = shape {
++                shape.filter_damage(subregion_crop, dst, damage, filtered);
++            } else if let Some(subregion) = &self.subregion {
++                subregion.filter_damage(subregion_crop, dst, damage, filtered);
++            } else {
++                filtered.extend(damage.iter());
++            };
++
++            // Adjust for clamped dst.
++            if clamped_dst != dst {
++                let r = Rectangle::new(clamp_offset, clamped_dst.size);
++                filtered.retain_mut(|d| {
++                    if let Some(mut crop) = d.intersection(r) {
++                        crop.loc -= clamp_offset;
++                        *d = crop;
++                        true
++                    } else {
++                        false
++                    }
++                });
++            }
++
++            if filtered.is_empty() {
++                continue;
++            }
++
++            let (program, clip_geo, corner_radius) = if let Some(shape) = shape {
++                let radius = shape.radius.map_or(-1., |r| r as f32);
++                (&liquid, shape.geometry, [radius; 4])
++            } else {
++                let radius = <[f32; 4]>::from(self.corner_radius);
++                (&postprocess_and_clip, self.clip_geo, radius)
++            };
++            let uniforms = program.is_some().then(|| {
++                self.compute_uniforms(crop, frame.transformation(), clip_geo, corner_radius)
++            });
++            let uniforms = uniforms.as_ref().map_or(&[][..], |x| &x[..]);
++
++            frame.render_texture_from_to(
++                texture,
++                Rectangle::from_size(texture.size().to_f64()),
++                clamped_dst,
++                filtered,
++                &[],
++                // The intermediate texture has the same transform as the frame.
++                frame.transformation().invert(),
++                shape.map_or(1., |shape| shape.alpha),
++                program.as_ref(),
++                uniforms,
++            )?;
++        }
++
++        Ok(())
+     }
+ }
+ 
+diff --git a/src/render_helpers/shaders/liquid.frag b/src/render_helpers/shaders/liquid.frag
+new file mode 100644
+index 0000000..07166e7
+--- /dev/null
++++ b/src/render_helpers/shaders/liquid.frag
+@@ -0,0 +1,97 @@
++#version 100
++
++//_DEFINES_
++
++#if defined(EXTERNAL)
++#extension GL_OES_EGL_image_external : require
++#endif
++
++precision highp float;
++#if defined(EXTERNAL)
++uniform samplerExternalOES tex;
++#else
++uniform sampler2D tex;
++#endif
++
++uniform float alpha;
++varying vec2 v_coords;
++
++#if defined(DEBUG_FLAGS)
++uniform float tint;
++#endif
++
++uniform float niri_scale;
++
++uniform vec2 geo_size;
++uniform vec4 corner_radius;
++uniform mat3 input_to_geo;
++
++vec4 postprocess(vec4 color);
++
++// Glass that bends what is behind it at its edges, and has a line of light there.
++// A corner radius below 0 stands for a shape that isn't a rounded rectangle: it gets no edges.
++
++// How far in from the edge the glass is curved, and how far it bends the picture there.
++const float BEVEL = 17.0;
++const float BEND = 36.0;
++const vec4 TINT = vec4(0.125, 0.125, 0.135, 0.62);
++const vec2 LIGHT = vec2(-0.53, -0.848);
++
++// Dark glass. White is dimmed the most, so that white text can always be read.
++vec3 darken(vec3 color) {
++    return mix(color * (1.0 - 0.2 * color), TINT.rgb, TINT.a);
++}
++
++void main() {
++    vec2 half_size = geo_size * 0.5;
++    vec2 q = (input_to_geo * vec3(v_coords, 1.0)).xy * geo_size - half_size;
++    vec2 aq = abs(q) - half_size;
++    vec2 side = vec2(q.x < 0.0 ? -1.0 : 1.0, q.y < 0.0 ? -1.0 : 1.0);
++
++    // Distance from the edge of the rounded rectangle, below 0 inside.
++    float radius = corner_radius.x;
++    vec2 a = aq + radius;
++    float d = min(max(a.x, a.y), 0.0) + length(max(a, 0.0)) - radius;
++    if (radius < 0.0) {
++        d = -2.0 * BEVEL;
++    }
++
++    float t = clamp(1.0 + d / BEVEL, 0.0, 1.0);
++    vec4 color;
++    if (t > 0.0) {
++        vec2 n = max(aq + max(radius, BEVEL + 1.0), 0.001);
++        n = normalize(n) * side;
++
++        // A quarter circle bends the picture toward the middle.
++        mat2 m = mat2(input_to_geo[0].xy, input_to_geo[1].xy);
++        float det = m[0][0] * m[1][1] - m[1][0] * m[0][1];
++        mat2 inv = mat2(m[1][1], -m[0][1], -m[1][0], m[0][0]) / det;
++        vec2 bent = inv * (-n / geo_size) * (BEND * (1.0 - sqrt(1.0 - t * t)));
++
++        // Colors bend a little differently.
++        color = texture2D(tex, v_coords + bent);
++        color.r = texture2D(tex, v_coords + bent * 0.88).r;
++        color.b = texture2D(tex, v_coords + bent * 1.12).b;
++        color = postprocess(color);
++        color.rgb = darken(color.rgb);
++
++        // A thin line of light on the edges toward and away from the light.
++        float facing = dot(n, LIGHT);
++        float line = clamp(1.0 + (d + 0.9) * 0.9, 0.0, 1.0);
++        color.rgb += line * (0.07 + (facing > 0.0 ? 0.42 : 0.24) * facing * facing);
++        color.rgb += t * t * t * 0.05 * (0.6 + facing);
++    } else {
++        color = postprocess(texture2D(tex, v_coords));
++        color.rgb = darken(color.rgb);
++    }
++
++    // Where the background has nothing, there is nothing to show.
++    color = vec4(color.rgb, 1.0) * (color.a * alpha * clamp(0.5 - d * niri_scale, 0.0, 1.0));
++
++#if defined(DEBUG_FLAGS)
++    if (tint == 1.0)
++        color = vec4(0.0, 0.2, 0.0, 0.2) + color * 0.8;
++#endif
++
++    gl_FragColor = color;
++}
+diff --git a/src/render_helpers/shaders/mod.rs b/src/render_helpers/shaders/mod.rs
+index 7be9b15..eedbfe2 100644
+--- a/src/render_helpers/shaders/mod.rs
++++ b/src/render_helpers/shaders/mod.rs
+@@ -15,6 +15,7 @@ pub struct Shaders {
+     pub shadow: Option<ShaderProgram>,
+     pub clipped_surface: Option<GlesTexProgram>,
+     pub postprocess_and_clip: Option<GlesTexProgram>,
++    pub liquid: Option<GlesTexProgram>,
+     pub resize: Option<ShaderProgram>,
+     pub gradient_fade: Option<GlesTexProgram>,
+     pub blur: Option<BlurProgram>,
+@@ -126,6 +127,27 @@ impl Shaders {
+             })
+             .ok();
+ 
++        let liquid = renderer
++            .compile_custom_texture_shader(
++                concat!(
++                    include_str!("liquid.frag"),
++                    include_str!("postprocess.frag"),
++                ),
++                &[
++                    UniformName::new("niri_scale", UniformType::_1f),
++                    UniformName::new("geo_size", UniformType::_2f),
++                    UniformName::new("corner_radius", UniformType::_4f),
++                    UniformName::new("input_to_geo", UniformType::Matrix3x3),
++                    UniformName::new("noise", UniformType::_1f),
++                    UniformName::new("saturation", UniformType::_1f),
++                    UniformName::new("bg_color", UniformType::_4f),
++                ],
++            )
++            .map_err(|err| {
++                warn!("error compiling liquid shader: {err:?}");
++            })
++            .ok();
++
+         let resize = compile_resize_program(renderer, include_str!("resize.frag"))
+             .map_err(|err| {
+                 warn!("error compiling resize shader: {err:?}");
+@@ -153,6 +175,7 @@ impl Shaders {
+             shadow,
+             clipped_surface,
+             postprocess_and_clip,
++            liquid,
+             resize,
+             gradient_fade,
+             blur,
+diff --git a/src/render_helpers/xray.rs b/src/render_helpers/xray.rs
+index f4b4f86..9e3b4ed 100644
+--- a/src/render_helpers/xray.rs
++++ b/src/render_helpers/xray.rs
+@@ -15,11 +15,12 @@ use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, T
+ 
+ use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
+ use crate::render_helpers::background_effect::RenderParams;
++use crate::render_helpers::blur::BlurLevel;
+ use crate::render_helpers::effect_buffer::EffectBuffer;
+ use crate::render_helpers::renderer::AsGlesFrame as _;
+ use crate::render_helpers::shaders::{mat3_uniform, Shaders};
+ use crate::render_helpers::{RenderCtx, RenderTarget};
+-use crate::utils::region::TransformedRegion;
++use crate::utils::region::{Shape, TransformedRegion};
+ 
+ #[derive(Debug)]
+ pub struct Xray {
+@@ -76,7 +77,11 @@ pub struct XrayElement {
+     clip_geo_size: Vec2,
+     corner_radius: CornerRadius,
+     scale: f32,
+-    blur: bool,
++    blur: Option<BlurLevel>,
++    /// The clip geometry in the same coordinate space as `geometry`.
++    clip_geo: Rectangle<f64, Logical>,
++    /// Shapes to draw as liquid glass.
++    shapes: Vec<Shape>,
+     noise: f32,
+     saturation: f32,
+     bg_color: Color32F,
+@@ -99,13 +104,17 @@ impl Xray {
+         ctx: RenderCtx<GlesRenderer>,
+         params: RenderParams,
+         xray_pos: XrayPos,
+-        blur: bool,
++        blur: Option<BlurLevel>,
++        liquid: bool,
+         noise: f32,
+         saturation: f32,
+         push: &mut dyn FnMut(XrayElement),
+     ) {
+         let program = Shaders::get(ctx.renderer).postprocess_and_clip.clone();
+ 
++        let liquid = params.subregion.as_ref().filter(|_| liquid);
++        let shapes = liquid.map_or_else(Vec::new, |region| region.shapes());
++
+         let zoom = xray_pos.zoom;
+         let pos_in_backdrop = xray_pos.pos_in_backdrop.upscale(zoom);
+ 
+@@ -198,6 +207,8 @@ impl Xray {
+                     corner_radius,
+                     scale: params.scale as f32,
+                     blur,
++                    clip_geo,
++                    shapes: shapes.clone(),
+                     noise,
+                     saturation,
+                     bg_color: *bg_color,
+@@ -248,6 +259,8 @@ impl Xray {
+                 corner_radius: corner_radius.scaled_by(zoom as f32),
+                 scale: params.scale as f32,
+                 blur,
++                clip_geo,
++                shapes,
+                 noise,
+                 saturation,
+                 bg_color: self.backdrop_color,
+@@ -272,6 +285,26 @@ impl XrayElement {
+     }
+ }
+ 
++impl XrayElement {
++    fn compute_liquid_uniforms(&self, shape: &Shape) -> [Uniform<'static>; 7] {
++        let loc = shape.geometry.loc - self.clip_geo.loc;
++        let loc = Vec2::new(loc.x as f32, loc.y as f32);
++        let size = Vec2::new(shape.geometry.size.w as f32, shape.geometry.size.h as f32);
++
++        let clip_size = Vec2::new(self.clip_geo.size.w as f32, self.clip_geo.size.h as f32);
++
++        // From [0, 1] inside the clip geometry to [0, 1] inside the shape.
++        let clip_geo_to_shape =
++            Mat3::from_scale(clip_size / size) * Mat3::from_translation(-loc / clip_size);
++
++        let mut uniforms = self.compute_uniforms();
++        uniforms[1] = Uniform::new("geo_size", <[f32; 2]>::from(size));
++        uniforms[2] = Uniform::new("corner_radius", [shape.radius.map_or(-1., |r| r as f32); 4]);
++        uniforms[3] = mat3_uniform("input_to_geo", clip_geo_to_shape * self.input_to_clip_geo);
++        uniforms
++    }
++}
++
+ impl Element for XrayElement {
+     fn id(&self) -> &Id {
+         &self.id
+@@ -317,6 +350,38 @@ impl RenderElement<GlesRenderer> for XrayElement {
+ 
+         // FIXME: avoid reallocating a fresh Vec here somehow.
+         let mut filtered_damage = Vec::new();
++
++        let liquid = Shaders::get_from_frame(frame).liquid.clone();
++        if let (Some(liquid), false) = (liquid, self.shapes.is_empty()) {
++            // Compute crop in the coordinates of the shapes.
++            let mut crop = src;
++            crop.loc -= self.src.loc;
++            crop = crop.upscale(self.geometry.size / self.src.size);
++            let mut crop = crop.to_logical(1., Transform::Normal, &Size::default());
++            crop.loc += self.geometry.loc;
++
++            for shape in &self.shapes {
++                filtered_damage.clear();
++                shape.filter_damage(crop, dst, damage, &mut filtered_damage);
++                if filtered_damage.is_empty() {
++                    continue;
++                }
++
++                frame.render_texture_from_to(
++                    &texture,
++                    src,
++                    dst,
++                    &filtered_damage,
++                    &[],
++                    Transform::Normal,
++                    shape.alpha,
++                    Some(&liquid),
++                    &self.compute_liquid_uniforms(shape),
++                )?;
++            }
++            return Ok(());
++        }
++
+         let damage = if let Some(subregion) = &self.subregion {
+             let src_to_geo = self.geometry.size / self.src.size;
+ 
+diff --git a/src/utils/region.rs b/src/utils/region.rs
+index a6beac5..49dd21c 100644
+--- a/src/utils/region.rs
++++ b/src/utils/region.rs
+@@ -2,7 +2,7 @@ use std::cmp::{max, min};
+ use std::collections::BTreeSet;
+ use std::sync::Arc;
+ 
+-use smithay::utils::{Logical, Physical, Point, Rectangle, Scale};
++use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size};
+ use smithay::wayland::compositor::{RectangleKind, RegionAttributes};
+ 
+ /// Helper for fractionally transforming an i32 region while preserving adjacent rects.
+@@ -20,7 +20,103 @@ pub struct TransformedRegion {
+     pub offset: Point<f64, Logical>,
+ }
+ 
++/// A part of a region that touches no other part.
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub struct Shape {
++    pub geometry: Rectangle<f64, Logical>,
++    /// Radius of its corners, or `None` if it isn't a rounded rectangle.
++    pub radius: Option<f64>,
++    /// How much of it shows, from 0 to 1.
++    pub alpha: f32,
++}
++
++/// Where a region says how much of its shapes shows. See [`TransformedRegion::shapes()`].
++const ALPHA_MARKS: i32 = -20000;
++
++impl Shape {
++    /// Intersects damage with this shape. See [`TransformedRegion::filter_damage()`].
++    pub fn filter_damage(
++        &self,
++        crop: Rectangle<f64, Logical>,
++        dst: Rectangle<i32, Physical>,
++        damage: &[Rectangle<i32, Physical>],
++        filtered: &mut Vec<Rectangle<i32, Physical>>,
++    ) {
++        let region = TransformedRegion {
++            rects: Arc::new(vec![Rectangle::from_size(Size::new(1, 1))]),
++            scale: Scale::from((self.geometry.size.w, self.geometry.size.h)),
++            offset: self.geometry.loc,
++        };
++        region.filter_damage(crop, dst, damage, filtered);
++    }
++}
++
+ impl TransformedRegion {
++    /// Splits the region into the shapes that it's made of.
++    ///
++    /// Clients describe rounded rectangles as many small rects, so this looks for them again.
++    ///
++    /// A client can fade a shape together with what it draws on it. For that, it adds a rect that
++    /// is as many pixels wide as the percentage of the shape that shows. The rect's location is a
++    /// point in the shape, moved far away by `ALPHA_MARKS` in both directions.
++    pub fn shapes(&self) -> Vec<Shape> {
++        let touch = |a: Rectangle<i32, Logical>, b: Rectangle<i32, Logical>| {
++            let (a1, b1) = (a.loc + a.size, b.loc + b.size);
++            // Corners alone don't count.
++            let x = min(a1.x, b1.x) - max(a.loc.x, b.loc.x);
++            let y = min(a1.y, b1.y) - max(a.loc.y, b.loc.y);
++            x >= 0 && y >= 0 && (x > 0 || y > 0)
++        };
++
++        let rects = self.rects.iter().copied().filter(|r| !r.is_empty());
++        let (marks, mut left): (Vec<_>, Vec<_>) =
++            rects.partition(|r| r.loc.x < ALPHA_MARKS / 2 && r.loc.y < ALPHA_MARKS / 2);
++        let mut shapes = Vec::new();
++        while let Some(first) = left.pop() {
++            let mut bbox = first;
++            let mut group = vec![first];
++            let mut i = 0;
++            while i < group.len() {
++                let rect = group[i];
++                left.retain(|other| {
++                    let touches = touch(rect, *other);
++                    if touches {
++                        bbox = bbox.merge(*other);
++                        group.push(*other);
++                    }
++                    !touches
++                });
++                i += 1;
++            }
++
++            // Rounded corners leave out this much, which is more exact than looking at their rows.
++            let area = |r: &Rectangle<i32, Logical>| f64::from(r.size.w) * f64::from(r.size.h);
++            let missing = area(&bbox) - group.iter().map(area).sum::<f64>();
++            let radius = (missing.max(0.) / (4. - std::f64::consts::PI)).sqrt();
++            // They end at the first full row, or a bit earlier because the last bit is under half a
++            // pixel.
++            let full = group.iter().filter(|r| r.size.w == bbox.size.w);
++            let is_rounded = full.map(|r| r.loc.y - bbox.loc.y).min().is_some_and(|end| {
++                (radius - radius.sqrt() - 2. ..=radius + 2.).contains(&f64::from(end))
++            });
++            let radius = is_rounded.then_some(radius);
++
++            let alpha = marks
++                .iter()
++                .find(|m| bbox.contains(m.loc - Point::from((ALPHA_MARKS, ALPHA_MARKS))))
++                .map_or(1., |m| (m.size.w as f32 / 100.).min(1.));
++
++            let mut geometry = bbox.to_f64().upscale(self.scale);
++            geometry.loc += self.offset;
++            shapes.push(Shape {
++                geometry,
++                radius: radius.map(|r| r * f64::min(self.scale.x, self.scale.y)),
++                alpha,
++            });
++        }
++        shapes
++    }
++
+     /// Returns an iterator over the top-left and bottom-right corners of transformed rects.
+     pub fn iter(&self) -> impl Iterator<Item = (Point<f64, Logical>, Point<f64, Logical>)> + '_ {
+         self.rects.iter().map(|r| {
+@@ -318,3 +414,75 @@ mod tests {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod shape_tests {
++    use super::*;
++
++    fn region(rects: Vec<Rectangle<i32, Logical>>) -> TransformedRegion {
++        TransformedRegion {
++            rects: Arc::new(rects),
++            scale: Scale::from(1.),
++            offset: Point::new(5., 0.),
++        }
++    }
++
++    /// Rows of a rounded rectangle, as Qt cuts them.
++    fn rounded(x: i32, y: i32, w: i32, h: i32, radius: i32) -> Vec<Rectangle<i32, Logical>> {
++        let inset = |row: i32| {
++            let r = f64::from(radius);
++            let up = r - f64::from(row) - 0.5;
++            (r - (r * r - up * up).sqrt()).round() as i32
++        };
++        let mut rects = vec![Rectangle::new(
++            Point::new(x, y + radius),
++            Size::new(w, h - 2 * radius),
++        )];
++        for row in 0..radius {
++            let i = inset(row);
++            let size = Size::new(w - 2 * i, 1);
++            rects.push(Rectangle::new(Point::new(x + i, y + row), size));
++            rects.push(Rectangle::new(Point::new(x + i, y + h - 1 - row), size));
++        }
++        rects
++    }
++
++    fn sorted(mut shapes: Vec<Shape>) -> Vec<Shape> {
++        shapes.sort_by(|a, b| a.geometry.loc.y.total_cmp(&b.geometry.loc.y));
++        shapes
++    }
++
++    #[test]
++    fn finds_rounded_rectangles() {
++        let mut rects = rounded(9, 10, 152, 46, 16);
++        rects.push(Rectangle::new(Point::new(-19920, -19970), Size::new(40, 1)));
++        rects.extend(rounded(9, 62, 152, 140, 16));
++        rects.push(Rectangle::new(Point::new(9, 210), Size::new(20, 20)));
++        let shapes = sorted(region(rects).shapes());
++
++        let expected = [(10., 46., 16.), (62., 140., 16.)];
++        for (shape, (y, h, radius)) in shapes.iter().zip(expected) {
++            assert_eq!(
++                shape.geometry,
++                Rectangle::new((14., y).into(), (152., h).into())
++            );
++            assert!((shape.radius.unwrap() - radius).abs() < 0.7, "{shape:?}");
++        }
++        assert_eq!(shapes[2].radius, Some(0.));
++        assert_eq!(
++            shapes.iter().map(|s| s.alpha).collect::<Vec<_>>(),
++            [0.4, 1., 1.]
++        );
++        assert_eq!(shapes.len(), 3);
++    }
++
++    #[test]
++    fn other_shapes_have_no_radius() {
++        let mut rects = rounded(0, 0, 100, 60, 12);
++        rects.extend(rounded(100, 20, 60, 60, 12));
++        let shapes = region(rects).shapes();
++        assert_eq!(shapes.len(), 1);
++        assert_eq!(shapes[0].radius, None);
++        assert!(region(Vec::new()).shapes().is_empty());
++    }
++}
