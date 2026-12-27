@@ -63,7 +63,7 @@ def main():
     android("dumpsys input | sed -n '/Event Hub State/,/Input Dispatcher State/p' | grep -vE 'Classes|Identifier|KeyLayout|KeyChar|Configuration|Descriptor' | head -150")
     android("getprop | grep log.tag")
     android("dumpsys input | grep -E '^ *[0-9-]+: ' | cut -c1-900 | head -9")
-    look("before")
+    look("before"); android("ime list -s -a; pm list packages -d; settings get secure default_input_method")
     android("logcat -c")
     d.touch("top", 0.35, 0.68); d.touch("top", 0.35, 0.5); time.sleep(2); picture("tap-calculator"); look("tap")
     for letter in "sound": d.touch("bottom", *d.KEYS[letter], pause=0.3)

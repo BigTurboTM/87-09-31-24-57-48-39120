@@ -24,7 +24,9 @@ SETTLE = 0.12
 # An app that starts over in its new size gets a new window within this time.
 RESTART = 5
 SETTINGS = (
-    # The desktop has a keyboard. Android's own would open as another window.
+    # The desktop has a keyboard. Android's own opens an empty window for every text field,
+    # and other ones from the Play Store stay away while there is a real keyboard.
+    "pm disable-user --user 0 com.android.inputmethod.latin >/dev/null",
     "cmd settings put secure show_ime_with_hard_keyboard 0",
     # The title bar gets a height of one pixel, as a dimension (0x05). Without any height
     # it would take every tap that is meant for the app.
