@@ -1,3 +1,34 @@
+diff --git a/src/handlers/compositor.rs b/src/handlers/compositor.rs
+index f38b293..9d30b81 100644
+--- a/src/handlers/compositor.rs
++++ b/src/handlers/compositor.rs
+@@ -23,7 +23,7 @@ use crate::handlers::XDG_ACTIVATION_TOKEN_TIMEOUT;
+ use crate::layout::{ActivateWindow, AddWindowTarget, LayoutElement as _};
+ use crate::niri::{CastTarget, ClientState, LockState, State};
+ use crate::utils::transaction::Transaction;
+-use crate::utils::{is_mapped, send_scale_transform};
++use crate::utils::{is_mapped, send_scale_transform, with_toplevel_role};
+ use crate::window::{InitialConfigureState, Mapped, ResolvedWindowRules, Unmapped};
+ 
+ impl CompositorHandler for State {
+@@ -79,6 +79,17 @@ impl CompositorHandler for State {
+         if surface == &root_surface {
+             // This is a root surface commit. It might have mapped a previously-unmapped toplevel.
+             if let Entry::Occupied(entry) = self.niri.unmapped_windows.entry(surface.clone()) {
++                // Android's keyboard has a window for every text field, and it is empty as there is
++                // a real keyboard. It must not cover the app or take its focus.
++                let toplevel = entry.get().window.toplevel().expect("no X11 support");
++                let is_android_keyboard = with_toplevel_role(toplevel, |role| {
++                    role.app_id.as_deref() == Some("waydroid.InputMethod")
++                });
++                if is_android_keyboard && is_mapped(surface) {
++                    entry.get().window.on_commit();
++                    return;
++                }
++
+                 if is_mapped(surface) {
+                     // The toplevel got mapped.
+                     let Unmapped {
 diff --git a/src/layout/mod.rs b/src/layout/mod.rs
 index 5c4dd63..1caac0e 100644
 --- a/src/layout/mod.rs

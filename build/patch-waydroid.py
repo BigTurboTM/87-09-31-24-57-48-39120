@@ -24,11 +24,11 @@ CHANGES = {
         # Our shell can restart, and then has a new address.
         ('get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")',
          'get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications", follow_name_owner_changes=True)'),
-        # Not Android's own, like the one about our keyboard, and not the empty ones
-        # that stand for a group.
+        # Not Android's own, like the one about our keyboard, or Google's about setting up
+        # a phone, and not the empty ones that stand for a group.
         ("        app_icon = \"\"\n",
          "        app_icon = \"\"\n"
-         "        if package_name in (\"android\", \"com.android.systemui\") or not (summary or body or image_data):\n"
+         "        if package_name in (\"android\", \"com.android.systemui\", \"com.google.android.setupwizard\") or not (summary or body or image_data):\n"
          "            return INotifications.ID_NONE\n"),
         ("            return dbus_proxy.Notify(app_name, replaces_id, app_icon, summary, body, actions_flat, hints, expire_timeout)\n",
          "            shown = dbus_proxy.Notify(app_name, replaces_id, app_icon, summary, body, actions_flat, hints, expire_timeout)\n"

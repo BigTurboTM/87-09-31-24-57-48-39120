@@ -34,7 +34,7 @@ def main():
     sh("thor-android open com.android.vending"); time.sleep(25); picture("play-store"); tasks()
     android("dumpsys notification --noredact | grep -E 'NotificationRecord\\(|android.title=|android.text=' | cut -c1-200 | head -40")
     android("ime list -s -a; pm list packages -d")
-    d.touch("top", 0.584, 0.722); time.sleep(40); picture("sign-in")
+    d.touch("top", 0.584, 0.722); time.sleep(100); picture("sign-in")
     for letter in "sound": d.touch("bottom", *d.KEYS[letter], pause=0.3)
     time.sleep(3); picture("sign-in-typed")
     for one in d.windows(): sh(f"niri msg action close-window --id {one['id']}")
