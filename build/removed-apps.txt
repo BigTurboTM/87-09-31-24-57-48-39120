@@ -7,17 +7,9 @@
 bazaar
 krunner-bazaar
 
-# Game launchers and Android apps
+# Game launchers
 heroic-games-launcher
 protontricks
-waydroid
-waydroid-selinux
-/etc/systemd/system/waydroid-container.service.wants
-/usr/lib/systemd/system/armada-waydroid-input.service
-/usr/lib/systemd/system/waydroid-container.service.d
-/usr/libexec/armada/waydroid-input-setup
-/usr/libexec/armada/waydroid-mesa-overlay
-/usr/share/armada/waydroid
 
 # Small utilities
 btop

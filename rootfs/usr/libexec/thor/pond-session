@@ -46,6 +46,12 @@ write_device_config() {
         echo "window-rule {"
         echo "    open-on-output \"$ARMADA_PRIMARY_CONNECTOR\""
         echo "}"
+        echo
+        echo "// Android's first window asks to be maximized, and would lack the gaps."
+        echo "window-rule {"
+        echo "    match app-id=r\"^waydroid\\.\""
+        echo "    open-maximized-to-edges false"
+        echo "}"
     } >"$file.new"
     mv -f "$file.new" "$file"
 }
@@ -118,6 +124,9 @@ export DESKTOP_SESSION=pond
 export QT_QPA_PLATFORMTHEME=kde
 # Pond finds its shell through this, as /etc is not ours to write to.
 export XDG_CONFIG_DIRS=$pond/xdg:${XDG_CONFIG_DIRS:-/etc/xdg}
+
+# The shell only sees new apps in a directory that was there when it started.
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 
 # Every start begins with both screens on, whatever thor-screen did before. The
 # shell only notices changes to a file that was there when it started.

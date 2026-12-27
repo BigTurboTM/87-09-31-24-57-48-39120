@@ -1,0 +1,175 @@
+diff --git a/src/handlers/compositor.rs b/src/handlers/compositor.rs
+index f38b293..9d30b81 100644
+--- a/src/handlers/compositor.rs
++++ b/src/handlers/compositor.rs
+@@ -23,7 +23,7 @@ use crate::handlers::XDG_ACTIVATION_TOKEN_TIMEOUT;
+ use crate::layout::{ActivateWindow, AddWindowTarget, LayoutElement as _};
+ use crate::niri::{CastTarget, ClientState, LockState, State};
+ use crate::utils::transaction::Transaction;
+-use crate::utils::{is_mapped, send_scale_transform};
++use crate::utils::{is_mapped, send_scale_transform, with_toplevel_role};
+ use crate::window::{InitialConfigureState, Mapped, ResolvedWindowRules, Unmapped};
+ 
+ impl CompositorHandler for State {
+@@ -79,6 +79,17 @@ impl CompositorHandler for State {
+         if surface == &root_surface {
+             // This is a root surface commit. It might have mapped a previously-unmapped toplevel.
+             if let Entry::Occupied(entry) = self.niri.unmapped_windows.entry(surface.clone()) {
++                // Android's keyboard has a window for every text field, and it is empty as there is
++                // a real keyboard. It must not cover the app or take its focus.
++                let toplevel = entry.get().window.toplevel().expect("no X11 support");
++                let is_android_keyboard = with_toplevel_role(toplevel, |role| {
++                    role.app_id.as_deref() == Some("waydroid.InputMethod")
++                });
++                if is_android_keyboard && is_mapped(surface) {
++                    entry.get().window.on_commit();
++                    return;
++                }
++
+                 if is_mapped(surface) {
+                     // The toplevel got mapped.
+                     let Unmapped {
+diff --git a/src/layout/mod.rs b/src/layout/mod.rs
+index 5c4dd63..1caac0e 100644
+--- a/src/layout/mod.rs
++++ b/src/layout/mod.rs
+@@ -146,6 +146,11 @@ pub trait LayoutElement {
+     /// Corresponds to the Wayland window geometry size.
+     fn size(&self) -> Size<i32, Logical>;
+ 
++    /// The size to tell programs that ask niri.
++    fn ipc_size(&self) -> Size<i32, Logical> {
++        self.size()
++    }
++
+     /// Returns the location of the element's buffer relative to the element's visual geometry.
+     ///
+     /// I.e. if the element has CSD shadows, its buffer location will have negative coordinates.
+diff --git a/src/layout/tile.rs b/src/layout/tile.rs
+index fa3a9ee..fe40e0e 100644
+--- a/src/layout/tile.rs
++++ b/src/layout/tile.rs
+@@ -872,7 +872,7 @@ impl<W: LayoutElement> Tile<W> {
+         WindowLayout {
+             pos_in_scrolling_layout: None,
+             tile_size: self.tile_size().into(),
+-            window_size: self.window().size().into(),
++            window_size: self.window().ipc_size().into(),
+             tile_pos_in_workspace_view: None,
+             window_offset_in_tile: self.window_loc().into(),
+         }
+diff --git a/src/window/mapped.rs b/src/window/mapped.rs
+index 3db1f66..b34c726 100644
+--- a/src/window/mapped.rs
++++ b/src/window/mapped.rs
+@@ -1,4 +1,5 @@
+ use std::cell::{Cell, Ref, RefCell};
++use std::cmp::min;
+ use std::time::Duration;
+ 
+ use niri_config::{Color, Config, CornerRadius, GradientInterpolation, WindowRule};
+@@ -193,6 +194,12 @@ pub struct Mapped {
+ 
+     /// Most recent monotonic time when the window had the focus.
+     focus_timestamp: Option<Duration>,
++
++    /// Whether this is an Android app's window, from Waydroid.
++    ///
++    /// Such a window always says that it is as large as Android's whole screen. The app only draws
++    /// the part that it was asked to fill, so that is the window's size.
++    is_android: bool,
+ }
+ 
+ niri_render_elements! {
+@@ -271,6 +278,13 @@ enum RequestSizeOnce {
+     UseWindowSize,
+ }
+ 
++/// The part of an Android window that its app fills, once it was asked to.
++fn fit_android(size: Size<i32, Logical>, asked: Option<Size<i32, Logical>>) -> Size<i32, Logical> {
++    let fit = |size, asked| if asked > 0 { min(size, asked) } else { size };
++    let asked = asked.unwrap_or_default();
++    Size::from((fit(size.w, asked.w), fit(size.h, asked.h)))
++}
++
+ impl Mapped {
+     pub fn new(window: Window, rules: ResolvedWindowRules, hook: HookId, config: &Config) -> Self {
+         let surface = window.wl_surface().expect("no X11 support");
+@@ -308,8 +322,15 @@ impl Mapped {
+             is_pending_maximized: false,
+             uncommitted_maximized: Vec::new(),
+             focus_timestamp: None,
++            is_android: false,
+         };
+ 
++        rv.is_android = with_toplevel_role(rv.toplevel(), |role| {
++            role.app_id
++                .as_ref()
++                .is_some_and(|id| id.starts_with("waydroid."))
++        });
++
+         rv.is_maximized = rv.sizing_mode().is_maximized();
+         rv.is_pending_maximized = rv.pending_sizing_mode().is_maximized();
+ 
+@@ -631,7 +652,23 @@ impl LayoutElement for Mapped {
+     }
+ 
+     fn size(&self) -> Size<i32, Logical> {
+-        self.window.geometry().size
++        let size = self.window.geometry().size;
++        if !self.is_android {
++            return size;
++        }
++        let asked = self
++            .toplevel()
++            .with_committed_state(|state| state.and_then(|state| state.size));
++        fit_android(size, asked)
++    }
++
++    fn ipc_size(&self) -> Size<i32, Logical> {
++        let size = self.window.geometry().size;
++        if !self.is_android {
++            return size;
++        }
++        // Whoever resizes the app has to know before the app has drawn its new size.
++        fit_android(size, self.requested_size())
+     }
+ 
+     fn buf_loc(&self) -> Point<i32, Logical> {
+@@ -639,6 +676,9 @@ impl LayoutElement for Mapped {
+     }
+ 
+     fn is_in_input_region(&self, point: Point<f64, Logical>) -> bool {
++        if self.is_android && !Rectangle::from_size(self.size().to_f64()).contains(point) {
++            return false;
++        }
+         let surface_local = point + self.window.geometry().loc.to_f64();
+         self.window.is_in_input_region(&surface_local)
+     }
+@@ -653,7 +693,7 @@ impl LayoutElement for Mapped {
+     ) {
+         if ctx.target.should_block_out(self.rules.block_out_from) {
+             let mut buffer = self.block_out_buffer.borrow_mut();
+-            buffer.resize(self.window.geometry().size.to_f64());
++            buffer.resize(self.size().to_f64());
+             let elem =
+                 SolidColorRenderElement::from_buffer(&buffer, location, alpha, Kind::Unspecified);
+             push(elem.into());
+@@ -1095,7 +1135,7 @@ impl LayoutElement for Mapped {
+         if has_pending_changes {
+             // If needed, replace the pending size with the current window size.
+             if let Some(RequestSizeOnce::UseWindowSize) = self.request_size_once {
+-                let size = self.window.geometry().size;
++                let size = self.size();
+                 toplevel.with_pending_state(|state| {
+                     state.size = Some(size);
+                 });
+@@ -1224,7 +1264,7 @@ impl LayoutElement for Mapped {
+ 
+     fn expected_size(&self) -> Option<Size<i32, Logical>> {
+         // We can only use current size if it's not maximized or fullscreen.
+-        let current_size = (self.sizing_mode().is_normal()).then(|| self.window.geometry().size);
++        let current_size = (self.sizing_mode().is_normal()).then(|| self.size());
+ 
+         // Check if we should be using the current window size.
+         //

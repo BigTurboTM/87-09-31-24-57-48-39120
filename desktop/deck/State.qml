@@ -112,10 +112,12 @@ Singleton {
   property int hit: 0
   onFoundChanged: hit = 0
 
+  readonly property bool androidWindow: Shell.NiriMsg._windows[targetWindow]?.appId.startsWith("waydroid.") ?? false
   Gamepad {
     readonly property var window: Shell.NiriMsg._windows[root.targetWindow] ?? null
     browsing: window !== null && !window.isFullscreen
         && !!DesktopEntries.heuristicLookup(window.appId)?.categories.includes("WebBrowser")
+    android: root.androidWindow && window.isFullscreen
     onKey: (code, pressed) => root.padKey(code, pressed)
     onButton: (code, pressed) => VirtualInput.button(code, pressed)
     onMoved: (dx, dy) => VirtualInput.move(dx, dy)
@@ -220,6 +222,9 @@ Singleton {
         Settings.State.back();
       } else if (Shell.NiriMsg.overviewOpen) {
         niri(["close-overview"]);
+      } else if (androidWindow) {
+        VirtualInput.key(keyEscape, true);
+        VirtualInput.key(keyEscape, false);
       } else {
         // Alt and Left go back in browsers and in Dolphin.
         for (const [code, down] of [[56, true], [keyLeft, true], [keyLeft, false], [56, false]])

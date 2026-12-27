@@ -22,6 +22,8 @@ class Gamepad : public QObject {
     QML_ELEMENT
     // Whether the window in use is a browser that isn't full-screen.
     Q_PROPERTY(bool browsing MEMBER m_browsing WRITE setBrowsing NOTIFY browsingChanged)
+    // Whether that window is a full-screen Android app. We can't see that it uses the controller.
+    Q_PROPERTY(bool android MEMBER m_android WRITE setAndroid NOTIFY androidChanged)
 
 public:
     explicit Gamepad(QObject *parent = nullptr) : Gamepad(QStringLiteral("/sys/class/input"), QStringLiteral("/dev"), parent) {}
@@ -30,9 +32,11 @@ public:
     ~Gamepad() override;
 
     void setBrowsing(bool browsing);
+    void setAndroid(bool android);
 
 signals:
     void browsingChanged();
+    void androidChanged();
     // Linux codes of a key, and of a mouse button.
     void key(int code, bool pressed);
     void button(int code, bool pressed);
@@ -76,6 +80,7 @@ private:
 
     const QString m_sys, m_dev;
     bool m_browsing = false;
+    bool m_android = false;
     int m_inotify = -1;
     std::unique_ptr<QSocketNotifier> m_changes;
     // The names in /dev of each controller, also those that we can't open yet.

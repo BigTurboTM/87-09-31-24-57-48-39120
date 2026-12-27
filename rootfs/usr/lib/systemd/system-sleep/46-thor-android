@@ -1,0 +1,31 @@
+#!/bin/bash
+# Android sets the Thor's clock to wake it for alarms. Nothing else does, so keep
+# the clock from waking it while Android runs. Late alarms ring once it is awake.
+# Taking Android's right to do so (wake_alarm) away would make every alarm late after
+# a sleep, and without block_suspend it doesn't start at all.
+set -uo pipefail
+
+run_dir=${THOR_RUN_DIR:-/run/thor}
+marker=$run_dir/clocks-quiet-for-sleep
+
+[[ "${2:-}" == suspend ]] || exit 0
+
+case "${1:-}" in
+    pre)
+        rm -f -- "$marker"
+        [[ -d "${THOR_ANDROID_DIR:-/run/thor-android}" ]] || exit 0
+        mkdir -p "$run_dir" || exit 0
+        for clock in "${THOR_RTC_DIR:-/sys/class/rtc}"/rtc*/device/power/wakeup; do
+            [[ "$(cat "$clock" 2>/dev/null)" == enabled ]] || continue
+            echo "$clock" >>"$marker" && echo disabled >"$clock"
+        done
+        ;;
+    post)
+        [[ -e "$marker" ]] || exit 0
+        while IFS= read -r clock; do
+            echo enabled >"$clock"
+        done <"$marker"
+        rm -f -- "$marker"
+        ;;
+esac
+exit 0

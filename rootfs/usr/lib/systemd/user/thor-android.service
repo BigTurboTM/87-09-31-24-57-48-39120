@@ -1,0 +1,17 @@
+[Unit]
+Description=Android apps in the desktop
+# Ends with the desktop, so Game Mode has all of the memory. pond-start starts it,
+# or opening an Android app does.
+PartOf=graphical-session.target
+After=graphical-session.target
+# Not before `thor-android setup`.
+ConditionPathExists=/var/lib/waydroid/waydroid_base.prop
+
+[Service]
+Type=exec
+# 20 times this is Android's dots per inch: 360, which fits our scale of 2.25.
+Environment=GRID_UNIT_PX=18
+ExecStartPre=/usr/bin/systemctl --no-ask-password start thor-android-windows.service
+ExecStart=/usr/bin/waydroid session start
+ExecStopPost=/usr/bin/systemctl --no-ask-password stop thor-android-windows.service
+TimeoutStopSec=30
