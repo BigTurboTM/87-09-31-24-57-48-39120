@@ -88,13 +88,15 @@ new = "\n".join((
 path.write_text(text.replace(old, new), encoding="utf-8")
 PY
 
-# --- Xbox controller in the desktop while Steam isn't running ---
+# --- A controller for games in the desktop while Steam isn't running ---
 # Steam gets the chosen one back when it starts, whichever way that happens.
 steam=/usr/libexec/armada/launch-steam
 [[ $(grep -cx '    steam_args=(-steamdeck)' "$steam") -eq 1 ]] || die "$steam changed"
 sed -i 's|^    steam_args=(-steamdeck)$|&\n    systemctl --user --no-block start thor-desktop-steam.service 2>/dev/null \|\| true|' "$steam"
 bash -n "$steam"
 [[ -f /usr/lib/systemd/system/armada-controller-type.service ]] || die "armada-controller-type.service is gone"
+grep -q '^CONTROLLER_TYPES = {' /usr/libexec/armada/controller-type && grep -q '"ds5"' /usr/libexec/armada/controller-type ||
+    die "Armada has no PlayStation controller any more"
 [[ $(/usr/libexec/armada/controller-type get) == deck-uhid ]] || die "Armada has another default controller"
 for name in load_type available_types target_devices apply_with_retry; do
     grep -q "^def $name(" /usr/libexec/armada/controller-type || die "controller-type has no $name any more"
@@ -129,6 +131,7 @@ mkdir -p /usr/lib/systemd/system/multi-user.target.wants
 ln -sf ../thor-schedutil.service ../thor-touch.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
 systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-windows}.service
+udevadm verify --no-summary /usr/lib/udev/rules.d/61-thor-controller.rules
 # For user units it wants a runtime directory, and nobody is logged in here.
 runtime=$(mktemp -d)
 XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-{desktop-pad,desktop-steam,android,update-check,update-install}.service \
