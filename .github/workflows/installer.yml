@@ -29,7 +29,7 @@ jobs:
           sudo modprobe f2fs || { sudo apt-get install -yq "linux-modules-extra-$(uname -r)" >/dev/null && sudo modprobe f2fs; }
           sudo installer/test/real-f2fs.sh
 
-      # Signed with a key that is thrown away: this only shows that it builds.
+      # For the emulator, and signed with a key that is thrown away.
       - name: Build the app
         env:
           KEYSTORE_PASSWORD: throwaway
@@ -39,10 +39,10 @@ jobs:
           pip install -q --user --break-system-packages ziglang==0.17.1
           keytool -genkeypair -keystore "$RUNNER_TEMP/key" -storepass "$KEYSTORE_PASSWORD" -alias app -keyalg RSA \
               -validity 1 -dname CN=test
-          X86=1 installer/build.sh "$RUNNER_TEMP/key" "$RUNNER_TEMP/installer.apk"
+          X86=1 SOURCE=test/source.json HANDHELD=test/emulator.json installer/build.sh "$RUNNER_TEMP/key" "$RUNNER_TEMP/installer.apk"
 
       - name: Try the app in an emulator
-        timeout-minutes: 10
+        timeout-minutes: 12
         run: |
           set -euo pipefail
           sudo chmod 666 /dev/kvm

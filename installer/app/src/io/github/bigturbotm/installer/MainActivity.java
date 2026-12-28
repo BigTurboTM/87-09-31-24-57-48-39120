@@ -189,7 +189,7 @@ public final class MainActivity extends Activity {
             + Build.DISPLAY + "\n" + raw.trim().replace("|", "  ");
         // After a power cut the table can need a repair, which going on with the install does first.
         if (root && (report.ready() || Installer.begun(App.folder(this)))) offerInstall();
-        else showDetails();
+        else showDetails(root);
     }
 
     private void offerInstall() {
@@ -199,7 +199,7 @@ public final class MainActivity extends Activity {
         long[] linux = {report.most() / GB * GB};
         begin(() -> {
             String missing = missing();
-            condition[0].setText(missing == null ? "" : missing);
+            say(condition[0], missing == null ? "" : missing);
             condition[0].setVisibility(missing == null ? View.GONE : View.VISIBLE);
             install[0].setEnabled(missing == null);
             install[0].setAlpha(missing == null ? 1 : 0.4f);
@@ -246,7 +246,7 @@ public final class MainActivity extends Activity {
             () -> install(linux[0]));
         dress(install[0], goesOn ? "Hold to go on" : replaces ? "Hold to erase and install" : "Hold to install");
         buttons.addView(install[0]);
-        buttons.addView(button("Details", view -> showDetails()));
+        buttons.addView(button("Details", view -> showDetails(true)));
         if (goesOn) buttons.addView(button("Start over", view -> {
             for (File file : App.folder(this).listFiles()) file.delete();
             check();
@@ -288,8 +288,8 @@ public final class MainActivity extends Activity {
                 showInstall();
                 return;
             }
-            words[0].setText(InstallService.stop ? "Stopping" : now.what);
-            words[1].setText(now.total > 0 ? String.format(Locale.ROOT, "%.1f of %.1f GB", now.done / (double) GB, now.total / (double) GB) : "");
+            say(words[0], InstallService.stop ? "Stopping" : now.what);
+            say(words[1], now.total > 0 ? String.format(Locale.ROOT, "%.1f of %.1f GB", now.done / (double) GB, now.total / (double) GB) : "");
             bar.setIndeterminate(now.total <= 0);
             bar.setProgress(now.total > 0 ? (int) (now.done * 1000 / now.total) : 0);
         });
@@ -360,10 +360,10 @@ public final class MainActivity extends Activity {
         }).start();
     }
 
-    private void showDetails() {
+    private void showDetails(boolean root) {
         begin(null);
-        title(report.ready() ? "This handheld can take the install" : "Not ready for the install",
-            "This only looked. Nothing was changed.");
+        title(!report.ready() ? "Not ready for the install" : root ? "This handheld can take the install"
+            : "Everything fits, but the app needs admin access to install", "This only looked. Nothing was changed.");
 
         LinearLayout columns = row();
         List<Report.Row> rows = report.rows;
@@ -422,6 +422,11 @@ public final class MainActivity extends Activity {
         TextView view = text(title, 21, TEXT);
         view.setPadding(0, 0, 0, 0);
         text(below, 13, DIM).setPadding(0, 0, 0, dp(10));
+    }
+
+    /** Changes a text if it is another one. Screen readers hear of every change. */
+    private static void say(TextView view, String words) {
+        if (!words.contentEquals(view.getText())) view.setText(words);
     }
 
     private TextView text(String words, int size, int color) {

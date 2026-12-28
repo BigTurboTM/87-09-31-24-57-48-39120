@@ -1,6 +1,8 @@
 #!/bin/bash
 # Tries the app in Android's emulator: emulator.sh APP.apk PICTURES
-# The emulator has no root service, so the app has to offer its script. The script is then run as root.
+# The emulator has no root service, so the app has to offer its script. The script is then run as root. After that it gets
+# such a service and a disk like a Thor's that has a Linux, and the app replaces that. APP.apk has to be built with
+# X86=1 SOURCE=test/source.json HANDHELD=test/emulator.json.
 set -euo pipefail
 
 apk=$1 pictures=$2
@@ -12,8 +14,15 @@ echo no | avdmanager create avd -n check -k "system-images;android-33;google_api
 # About the Thor's top screen.
 printf 'hw.lcd.width=1920\nhw.lcd.height=1080\nhw.lcd.density=%s\nhw.initialOrientation=landscape\nhw.ramSize=4096\n' \
     "${DENSITY:-400}" >>"$ANDROID_AVD_HOME/check.avd/config.ini"
-emulator -avd check -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >"$pictures/emulator.log" 2>&1 &
-trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+truncate -s 40G "$work/disk.img"
+sgdisk -n1:2048:+8M -c1:misc -n2:0:+8M -c2:abl_a -n3:0:+8M -c3:abl_b -n4:0:+1G -c4:userdata \
+    -n5:0:+16M -c5:ARMADA -n6:0:+64M -c6:ARMADA_BOOT -n7:0:0 -c7:ARMADA_ROOT "$work/disk.img" >/dev/null
+python3 "$here/serve.py" 8099 "$work" &
+server=$!
+emulator -avd check -sdcard "$work/disk.img" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >"$pictures/emulator.log" 2>&1 &
+trap 'adb emu kill >/dev/null 2>&1 || true; kill $server; rm -rf "$work"' EXIT
 timeout 300 adb wait-for-device
 timeout 300 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
 adb root >/dev/null
@@ -52,9 +61,74 @@ picture emulator
 adb shell am force-stop $app
 adb shell am start -W -n $app/.MainActivity
 shown "One more step"
-adb push "$(dirname "$0")/thor-answer.txt" $files/result.txt >/dev/null
+adb push "$here/thor-answer.txt" $files/result.txt >/dev/null
 adb shell "chmod 666 $files/result.txt"
 adb shell input keyevent HOME
 adb shell am start -W -n $app/.MainActivity
 shown "It would be erased and replaced"
 picture thor
+
+# Now with a root service like the one in AYN's firmware.
+mkdir "$work/classes"
+javac -nowarn --release 11 -cp "$ANDROID_HOME/platforms/android-34/android.jar" -d "$work/classes" "$here/FakeRoot.java"
+"$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-34/android.jar" \
+    --output "$work/root.jar" "$work/classes/FakeRoot.class"
+adb push "$work/root.jar" /data/local/tmp/root.jar >/dev/null
+adb shell setenforce 0
+adb shell 'CLASSPATH=/data/local/tmp/root.jar nohup app_process / FakeRoot >/data/local/tmp/root.log 2>&1 &'
+timeout 30 bash -c 'until adb shell cat /data/local/tmp/root.log | grep -q ready; do sleep 1; done'
+adb shell 'mkdir -p /dev/block/by-name
+for disk in /sys/block/*; do
+    [ "$(cat $disk/size)" = 83886080 ] || continue
+    n=0
+    for name in misc abl_a abl_b userdata; do n=$((n + 1)); ln -sf /dev/block/${disk##*/}$n /dev/block/by-name/$name; done
+done
+ls -l /dev/block/by-name'
+adb reverse tcp:8099 tcp:8099
+adb shell pm grant $app android.permission.POST_NOTIFICATIONS
+
+# Presses on a word for a number of milliseconds.
+press() {
+    local at
+    shown "$1"
+    at=$(adb shell cat /data/local/tmp/ui.xml | tr '>' '\n' | grep -F "text=\"$1\"" | grep -oE 'bounds="[^"]*"' | grep -oE '[0-9]+' |
+        paste -sd' ' | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')
+    adb shell input swipe $at $at "${2:-50}"
+}
+adb shell am force-stop $app
+adb shell am start -W -n $app/.MainActivity
+shown "Ready to install Linux"
+picture ready
+# A short press does nothing.
+press "Hold to erase and install" 300
+shown "Ready to install Linux"
+press "Hold to erase and install" 2500
+shown "Downloading"
+picture installing
+press "Stop"
+shown "Android starts as before."
+picture stopped
+press "Try again"
+shown "Go on with the install"
+picture go-on
+press "Hold to go on" 2500
+shown "Linux is installed"
+picture installed
+adb shell ls /sdcard/Download
+adb shell cat /data/local/tmp/root.log | cut -c1-200
+adb logcat -d | grep -E "AndroidRuntime|$app.*(rror|xception)" | tail -20
+
+# What is on the disk now, read inside the emulator, which keeps changes in a file of its own.
+disk=$(adb shell readlink /dev/block/by-name/userdata | tr -d '\r')
+disk=${disk%4}
+adb shell "sync; echo 3 >/proc/sys/vm/drop_caches; sgdisk --print $disk; sgdisk --verify $disk" | tee "$pictures/table.txt"
+grep -q "No problems found" "$pictures/table.txt" || { echo "FAIL: the partition table is bad"; exit 1; }
+at=$(sed -n 's/^ *5 *\([0-9]*\) .*/\1/p' "$pictures/table.txt")
+at=$((at / 2048))
+while read -r name size; do
+    count=$(($(stat -c %s "$work/$name") >> 20))
+    [[ $(adb shell "dd if=$disk bs=1048576 skip=$at count=$count 2>/dev/null | sha256sum") == "$(sha256sum <"$work/$name")"* ]] ||
+        { echo "FAIL: $name is not what was written"; exit 1; }
+    at=$((at + size))
+done <<<$'ARMADA 4\nARMADA_BOOT 8\nARMADA_ROOT 0'
+echo "All good."

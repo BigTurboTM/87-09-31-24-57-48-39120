@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -26,6 +27,7 @@ class Registry(http.server.BaseHTTPRequestHandler):
     """As much of ghcr.io as the installer uses. Blobs come from another host name, as they do there."""
     protocol_version = "HTTP/1.1"
     blobs, tags, log, cut = {}, {}, [], []
+    delay = 0
 
     def log_message(self, *_):
         pass
@@ -49,6 +51,7 @@ class Registry(http.server.BaseHTTPRequestHandler):
         if path.startswith("/files/"):
             if authorized:
                 return self.answer(400)
+            time.sleep(self.delay)
             data = self.blobs[path[7:]]
             start = int((self.headers.get("Range") or "bytes=0-")[6:-1])
             part = data[start:]
@@ -70,6 +73,29 @@ class Registry(http.server.BaseHTTPRequestHandler):
         if kind == "blobs":
             return self.answer(307, Location=f"http://localhost:{port}/files/{name}")
         return self.answer(200, self.blobs[name], Docker_Content_Digest=name)
+
+
+def publish(**changes):
+    """An image whose pieces are 2 MiB, with some of them left out because they are all zeros."""
+    parts = {"ARMADA": os.urandom(MIB) + bytes(3 * MIB),
+             "ARMADA_BOOT": bytes(2 * MIB) + os.urandom(2 * MIB) + bytes(4 * MIB),
+             "ARMADA_ROOT": os.urandom(5 * MIB) + bytes(6 * MIB) + os.urandom(MIB)}
+    pieces = []
+    for name, data in parts.items():
+        for at in range(0, len(data), 2 * MIB):
+            raw = data[at:at + 2 * MIB]
+            if any(raw):
+                packed = gzip.compress(raw, 1)
+                Registry.blobs[digest(packed)] = packed
+                pieces.append({"partition": name, "offset": at, "size": len(raw), "sha256": digest(raw)[7:],
+                               "digest": digest(packed), "compressed_size": len(packed)})
+    config = json.dumps({"format": 1, "version": "test.1", "sector_size": 4096, "pieces": pieces,
+                         "partitions": [{"name": name, "size": len(data)} for name, data in parts.items()]} | changes).encode()
+    manifest = json.dumps({"schemaVersion": 2, "config": {"digest": digest(config), "size": len(config)}, "layers": []}).encode()
+    Registry.blobs[digest(config)] = config
+    Registry.blobs[digest(manifest)] = manifest
+    Registry.tags["install"] = digest(manifest)
+    return parts
 
 
 class Install(unittest.TestCase):
@@ -99,25 +125,7 @@ class Install(unittest.TestCase):
         self.publish()
 
     def publish(self, **changes):
-        """An image whose pieces are 2 MiB, with some of them left out because they are all zeros."""
-        self.parts = {"ARMADA": os.urandom(MIB) + bytes(3 * MIB),
-                      "ARMADA_BOOT": bytes(2 * MIB) + os.urandom(2 * MIB) + bytes(4 * MIB),
-                      "ARMADA_ROOT": os.urandom(5 * MIB) + bytes(6 * MIB) + os.urandom(MIB)}
-        pieces = []
-        for name, data in self.parts.items():
-            for at in range(0, len(data), 2 * MIB):
-                raw = data[at:at + 2 * MIB]
-                if any(raw):
-                    packed = gzip.compress(raw, 1)
-                    Registry.blobs[digest(packed)] = packed
-                    pieces.append({"partition": name, "offset": at, "size": len(raw), "sha256": digest(raw)[7:],
-                                   "digest": digest(packed), "compressed_size": len(packed)})
-        config = json.dumps({"format": 1, "version": "test.1", "sector_size": 4096, "pieces": pieces,
-                             "partitions": [{"name": name, "size": len(data)} for name, data in self.parts.items()]} | changes).encode()
-        manifest = json.dumps({"schemaVersion": 2, "config": {"digest": digest(config), "size": len(config)}, "layers": []}).encode()
-        Registry.blobs[digest(config)] = config
-        Registry.blobs[digest(manifest)] = manifest
-        Registry.tags["install"] = digest(manifest)
+        self.parts = publish(**changes)
 
     def install(self, *args):
         done = subprocess.run(["java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-cp", self.classes,
