@@ -88,7 +88,10 @@ echo "follows $(bootc status --json | jq -r '.status.booted.image.image.image')"
 echo "digest $(bootc status --json | jq -r '.status.booted.image.imageDigest')"
 echo "version $(. /usr/lib/os-release; echo "$IMAGE_VERSION")"
 timeout 120 systemctl is-system-running --wait
-systemctl --failed --no-legend --plain
+for unit in $(systemctl --failed --no-legend --plain | cut -d ' ' -f 1); do
+    echo "failed $unit"
+    journalctl -b -u "$unit" -n 15 --no-pager -o cat
+done
 echo THOR-TRY-END
 sync
 systemctl poweroff --force
@@ -104,18 +107,29 @@ StandardError=inherit
 END
 mkdir -p "${deploy[0]}/etc/systemd/system/multi-user.target.wants"
 ln -s ../thor-try.service "${deploy[0]}/etc/systemd/system/multi-user.target.wants/"
+# An emulated processor is far slower than the Thor's, and the first start does
+# the most. Without this, systemd gives up on disks that are only late.
+mkdir -p "${deploy[0]}/etc/systemd/system.conf.d"
+printf '[Manager]\nDefaultDeviceTimeoutSec=10min\nDefaultTimeoutStartSec=10min\n' \
+    >"${deploy[0]}/etc/systemd/system.conf.d/thor-try.conf"
 umount "$work/root"
 losetup -d "$loop"
 loop=
 
 # --- Start it ---
-timeout 900 qemu-system-aarch64 -machine virt,gic-version=3 -cpu max,pauth-impdef=on -accel tcg,thread=multi \
+timeout 1500 qemu-system-aarch64 -machine virt,gic-version=3 -cpu max,pauth-impdef=on -accel tcg,thread=multi \
     -smp "$(nproc)" -m 6G -display none -monitor none -serial "file:$logs/start.txt" -nic none -no-reboot \
     -kernel "$work/kernel" -initrd "$work/ramdisk" \
     -append "$(cat "$work/cmdline") console=ttyAMA0 loglevel=5 systemd.show_status=1" \
     -drive "file=$work/disk,format=raw,if=none,id=disk,cache=unsafe" \
-    -device virtio-blk-pci,drive=disk,logical_block_size=4096,physical_block_size=4096 ||
-    echo "The virtual machine ended with $?"
+    -device virtio-blk-pci,drive=disk,logical_block_size=4096,physical_block_size=4096 &
+machine=$!
+while kill -0 "$machine" 2>/dev/null; do
+    # Nobody is there to help it.
+    ! grep -q 'You are in emergency mode' "$logs/start.txt" 2>/dev/null || kill "$machine"
+    sleep 5
+done
+wait "$machine" || echo "The virtual machine ended with $?"
 
 report=$(tr -d '\r' <"$logs/start.txt" | sed -n '/THOR-TRY-BEGIN/,/THOR-TRY-END/p')
 [[ $report == *THOR-TRY-END* ]] || { tail -n 60 "$logs/start.txt"; die "it did not start"; }
