@@ -26,6 +26,8 @@ n=0
 for name in misc abl_a abl_b userdata; do ln -s "${loop}p$((++n))" "/dev/block/by-name/$name"; done
 printf 'OABLIMG1SM8550' | dd of="${loop}p2" conv=notrunc status=none
 mkfs.f2fs -q "${loop}p4" >/dev/null
+# As Android's fsck leaves it: the time in the first copy's version field, but not in the second's.
+printf 'time' | dd of="${loop}p4" bs=1 seek=$((1024 + 1668 + 252)) conv=notrunc status=none
 echo "0 $(blockdev --getsz "${loop}p4") linear ${loop}p4 0" | dmsetup create check-userdata
 mount -t f2fs /dev/mapper/check-userdata /data
 head -c 50M /dev/urandom >/data/file

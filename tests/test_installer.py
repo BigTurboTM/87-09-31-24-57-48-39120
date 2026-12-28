@@ -122,6 +122,12 @@ class Report(unittest.TestCase):
         # Neither shrinking nor free space in Android is needed then.
         self.assertEqual(self.report(**linux, shrink="Permission denied", data_used=229 * GB)[1], "READY")
 
+    def test_real_thor(self):
+        # What a real one answered, on AYN's firmware 1.0.0.377.
+        rows, verdict = self.report(answer=(INSTALLER / "test/thor-answer.txt").read_text())
+        self.assertEqual(verdict, "READY", rows)
+        self.assertEqual(rows["Space for Linux"][1], "907 GB, the same as now")
+
     def test_refusals(self):
         self.refuses("Handheld", model="AYN Thor Lite", chip="SM8250")
         self.refuses("Admin access", uid=2000)

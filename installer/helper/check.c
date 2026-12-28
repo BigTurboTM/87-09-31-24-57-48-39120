@@ -126,6 +126,18 @@ static int only_slave(const char *name, char slave[NAME_MAX + 1])
 	return count == 1 ? 0 : -1;
 }
 
+// F2FS keeps two copies of its description. Android's fsck notes the kernel's version and the time in only one of them,
+// so on a healthy device they differ there, and in the checksum if there is one.
+static int same_f2fs(uint8_t *a, uint8_t *b)
+{
+	enum { VERSION = 1668, VERSION_SIZE = 256, CHECKSUM = 3068, SIZE = 3072 };
+
+	for (int i = 0; i < SIZE; i++)
+		if (a[i] != b[i] && !(i >= VERSION && i < VERSION + VERSION_SIZE) && i < CHECKSUM)
+			return 0;
+	return 1;
+}
+
 static void check_data(const char *userdata)
 {
 	char line[PATH_MAX * 2], source[PATH_MAX] = "", type[64] = "", name[NAME_MAX + 1] = "", below[NAME_MAX + 1] = "";
@@ -167,7 +179,7 @@ static void check_data(const char *userdata)
 		if (!read_at(fd, sb, sizeof(sb), 0) && le32(sb + 1024) == 0xf2f52010) {
 			put("f2fs_blocks", "%" PRIu64, le64(sb + 1024 + 36));
 			put("f2fs_section", "%u", 512 * le32(sb + 1024 + 24));
-			put("f2fs_copies", "%s", memcmp(sb + 1024, sb + 5120, 3072) ? "differ" : "same");
+			put("f2fs_copies", "%s", same_f2fs(sb + 1024, sb + 5120) ? "same" : "differ");
 		}
 		close(fd);
 	}

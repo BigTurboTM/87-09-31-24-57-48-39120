@@ -52,7 +52,7 @@ final class Report {
         bootMenu();
         table();
         boolean linux = linux();
-        storage();
+        storage(linux);
         shrink(linux);
         room(linux);
     }
@@ -69,7 +69,7 @@ final class Report {
             return;
         }
         boolean there = is("abl_a", "OpenABL") && is("abl_b", "OpenABL");
-        add(State.GOOD, "Boot menu", there ? "OpenABL is already installed" : "Can be installed");
+        add(State.GOOD, "Boot menu", there ? "OpenABL is already installed" : "Can be installed or updated");
     }
 
     private void table() {
@@ -101,13 +101,15 @@ final class Report {
         return false;
     }
 
-    private void storage() {
+    private void storage(boolean linux) {
+        // Replacing a Linux leaves Android's storage alone.
+        State bad = linux ? State.NOTE : State.BAD;
         String map = get("data_map");
         long section = number("f2fs_section"), blocks = number("f2fs_blocks");
-        if (!is("data_type", "f2fs")) add(State.BAD, "Android's storage", "Is " + get("data_type") + ", not F2FS");
-        else if (!map.equals("encrypted") && !map.equals("direct")) add(State.BAD, "Android's storage", "Unknown layout: " + map);
+        if (!is("data_type", "f2fs")) add(bad, "Android's storage", "Is " + get("data_type") + ", not F2FS");
+        else if (!map.equals("encrypted") && !map.equals("direct")) add(bad, "Android's storage", "Unknown layout: " + map);
         else if (!is("f2fs_copies", "same") || section <= 0 || blocks <= 0 || blocks % section != 0)
-            add(State.BAD, "Android's storage", "Its description could not be read");
+            add(bad, "Android's storage", "Its description is damaged or unknown");
         else add(State.GOOD, "Android's storage", "F2FS, " + gb(number("data_size")) + ", " + gb(number("data_used")) + " used");
     }
 
