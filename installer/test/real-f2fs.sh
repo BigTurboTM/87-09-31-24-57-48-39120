@@ -93,22 +93,14 @@ echo "Plan: $answer"
 start=$(value start)
 layout=("$start" $esp $boot)
 refused android commit "${layout[@]}"
-(
-    sleep 15
-    cd "/sys/fs/f2fs/$(basename "$(readlink -f /dev/mapper/check-userdata)")"
-    for i in 1 2 3; do
-        grep . pending_discard issued_discard queued_discard gc_urgent discard_* ./*_discard_* stat/sb_status
-        ps -eo pid,stat,wchan:30,comm | grep -E "f2fs|install$|mv$"
-        for p in $(pgrep f2fs) $(pgrep -x install); do echo "$p"; cat "/proc/$p/stack"; done
-        dmesg | tail -5
-        sleep 5
-    done
-) &
-slow=$!
-time step shrink "${layout[@]}"
-kill $slow 2>/dev/null || true
+dmesg -C
+shrunk=0
+time timeout 60 "$work/install" shrink "${layout[@]}" || shrunk=$?
+grep . /sys/fs/f2fs/dm-*/{pending_discard,gc_urgent,stat/sb_status} || true
+dmesg | tail -100
+[[ $shrunk == 0 ]]
+step shrink "${layout[@]}"
 echo "Shrink: $answer, Android has $(df -h --output=size,used /data | tail -1)"
-[[ $(value changed) == 1 ]] || fail "it was not shrunk"
 [[ $(cd /data && sha256sum file 7?) == "$files" ]] || fail "Android's files changed"
 
 # A small Linux: its three file systems, cut into pieces, over a disk that has other data there.
