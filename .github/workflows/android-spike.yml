@@ -17,7 +17,7 @@ jobs:
       - run: |
           sudo apt-get update -q; sudo apt-get install -yq bluez python3-dbus python3-gi "linux-modules-extra-$(uname -r)" || sudo apt-get install -yq bluez python3-dbus python3-gi
           sudo modprobe hci_vhci; sudo systemctl start bluetooth
-          sudo pip install -q --break-system-packages bumble
+          sudo pip install -q --break-system-packages --ignore-installed bumble
           sudo timeout 90 /usr/bin/python3 spike/real-bluez.py
           sudo journalctl -u bluetooth -o cat | tail -20
   phone:

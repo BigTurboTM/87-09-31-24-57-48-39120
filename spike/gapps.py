@@ -71,13 +71,13 @@ def main():
     d.wait("Firefox is there", lambda: "org.mozilla.firefox" in raw("pm list packages"), 90)
     sh("cd /tmp; /way/phone/softtoken create /tmp/token")
     if setup.poll() is None: setup.kill()
-    subprocess.Popen(["thor-android", "open", "org.mozilla.firefox"]); d.wait("it opens", window, 60); time.sleep(12)
+    subprocess.Popen(["thor-android", "open", "org.mozilla.firefox"]); d.wait("it opens", window, 20); print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); d.wait("it opens", window, 40); time.sleep(15)
     picture("first")
-    for n in range(6):
+    for n in range(8):
         if not tap("^(continue|not now|skip|start browsing|save and continue|save and start.*)$", 8): break
         time.sleep(2)
     print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); time.sleep(15); picture("site"); ui()
-    tap("example_username|example.username"); time.sleep(2); raw("input text thor"); time.sleep(2); picture("typed")
+    tap("example_username|example.username"); time.sleep(2); raw("input text thor$(date +%s)"); time.sleep(2); picture("typed")
     if not tap("^register$"): return
     time.sleep(8); picture("register"); ui()
     for n in range(3):
