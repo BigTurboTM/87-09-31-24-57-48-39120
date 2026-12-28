@@ -2,9 +2,9 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import "../settings/appearance" as Appearance
 
 // One level for both screens. The bottom panel is dimmer, so it is set higher.
+// Game Mode has it too, so this may not ask niri, or anything else in the shell that does.
 Singleton {
   id: root
   readonly property string helper: Quickshell.shellDir + "/settings/appearance/control.py"
@@ -29,23 +29,19 @@ Singleton {
     onExited: if (root.pending) { root.pending = false; Qt.callLater(() => root.set(root.value)); }
   }
 
+  // Steam and the brightness keys change it too.
+  function refresh() { if (backlight && !writer.running) reader.running = true; }
+  readonly property string backlight: Quickshell.env("ARMADA_PRIMARY_BACKLIGHT") || ""
+  Component.onCompleted: refresh()
   Process {
-    running: root.primary !== ""
-    command: ["python3", root.helper, "status", root.primary]
+    id: reader
+    command: ["cat", "brightness", "max_brightness"]
+    workingDirectory: "/sys/class/backlight/" + root.backlight
     stdout: StdioCollector {
       onStreamFinished: {
-        try {
-          const level = JSON.parse(text).brightness;
-          if (level !== null && level !== undefined) root.value = level;
-        } catch (error) { console.warn("Brightness:", error); }
+        const [now, most] = text.trim().split("\n").map(Number);
+        if (most > 0 && !writer.running) root.value = now / most;
       }
-    }
-  }
-
-  Connections {
-    target: Appearance.State
-    function onKeyboardBrightnessChanged(outputName, value) {
-      if (outputName === root.primary) root.value = value;
     }
   }
 }

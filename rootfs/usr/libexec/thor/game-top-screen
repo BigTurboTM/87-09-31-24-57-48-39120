@@ -1,0 +1,29 @@
+#!/usr/bin/bash
+# Turn the top screen off or on in Game Mode. In the desktop, thor-screen does.
+# Usage: game-top-screen on|off
+set -uo pipefail
+
+[[ "${1:-}" =~ ^(on|off)$ ]] || { echo "usage: ${0##*/} on|off" >&2; exit 1; }
+runtime=${XDG_RUNTIME_DIR:?}
+control=${THOR_GAMESCOPECTL:-/usr/bin/gamescopectl}
+
+# Each screen has a gamescope of its own. Armada links to the bottom one's.
+bottom=$(basename "$(readlink "$runtime/gamescope-secondary")")
+sleeping() { # <gamescope> <0 or 1>
+    GAMESCOPE_WAYLAND_DISPLAY=$1 WAYLAND_DISPLAY=$1 timeout 3 "$control" drm_sleep_internal_screen "$2" >/dev/null 2>&1
+}
+
+[[ $1 == off ]] && asleep=1 || asleep=0
+for socket in "$runtime"/gamescope-*; do
+    name=${socket##*/}
+    [[ "$name" =~ ^gamescope-[0-9]+$ && "$name" != "$bottom" ]] || continue
+    sleeping "$name" "$asleep"
+done
+# The bottom screen follows the top one to sleep, a moment later. Keep it on.
+if [[ $1 == off ]]; then
+    for wait in 0.1 0.2 0.4 0.8; do
+        sleep "$wait"
+        sleeping "$bottom" 0
+    done
+fi
+exit 0

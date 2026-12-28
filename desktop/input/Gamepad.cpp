@@ -17,7 +17,7 @@ namespace {
 
 // How far the stick moves before the page does, so that it doesn't drift, and
 // scrolls straight when it isn't pushed quite straight.
-constexpr qreal deadZone = 0.2;
+constexpr qreal deadZone = 0.15;
 // In pixels a second. The top screen is 480 high.
 constexpr qreal fullSpeed = 1800;
 // The mouse follows smaller moves, for small targets. The screen is 853 wide.
@@ -33,9 +33,15 @@ constexpr int tickMs = 8;
 // Devices come and are opened in several steps.
 constexpr int settleMs = 150;
 
+// Half way is a quarter of the speed. A stick follows the tilt evenly, which is right for
+// games, but here small moves are for small targets.
+qreal ease(qreal beyond) {
+    return beyond * beyond;
+}
+
 qreal speed(qreal stick) {
     const qreal beyond = (std::abs(stick) - deadZone) / (1 - deadZone);
-    return beyond > 0 ? std::copysign(std::min(beyond, 1.0) * fullSpeed, stick) : 0;
+    return beyond > 0 ? std::copysign(ease(std::min(beyond, 1.0)) * fullSpeed, stick) : 0;
 }
 
 QPointF scrollSpeed(const QPointF &stick) {
@@ -46,7 +52,7 @@ QPointF scrollSpeed(const QPointF &stick) {
 QPointF pointerSpeed(const QPointF &stick) {
     const qreal length = std::hypot(stick.x(), stick.y());
     const qreal beyond = (std::min(length, 1.0) - mouseDeadZone) / (1 - mouseDeadZone);
-    return beyond > 0 ? stick / length * beyond * mouseSpeed : QPointF();
+    return beyond > 0 ? stick / length * ease(beyond) * mouseSpeed : QPointF();
 }
 
 // The kernel lists what a device has as words of 64 bits, the highest first.

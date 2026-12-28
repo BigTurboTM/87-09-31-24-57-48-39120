@@ -4,6 +4,7 @@ import Quickshell
 import "." as Deck
 import ".." as Shell
 import "../settings" as Settings
+import "../settings/appearance" as Appearance
 import "../audio" as Audio
 
 // The action center that the AYN button opens.
@@ -12,7 +13,10 @@ Item {
   height: content.height
   // Where the controller is.
   property int at: 0
-  onVisibleChanged: at = 0
+  onVisibleChanged: {
+    at = 0;
+    if (visible) Deck.Brightness.refresh();
+  }
   readonly property var spots: ["Volume", "Brightness"].concat(share.visible ? ["Share"] : [], tiles.visible ? [topTile, bottomTile, gameTile] : [])
   readonly property var spot: Deck.State.guided ? spots[Math.min(at, spots.length - 1)] : null
 
@@ -39,6 +43,12 @@ Item {
       }
     }
   }
+  Connections {
+    target: Appearance.State
+    function onKeyboardBrightnessChanged(outputName, value) {
+      if (outputName === Deck.Brightness.primary) Deck.Brightness.value = value;
+    }
+  }
   // What shows of it without the bottom screen.
   readonly property Region blurRegion: Region {
     regions: [controls.blurRegion, share.visible ? share.blurRegion : null]
@@ -59,6 +69,7 @@ Item {
     Deck.Controls {
       id: controls
       width: parent.width
+      audio: Audio.State
       current: typeof root.spot === "string" ? root.spot : ""
     }
     Deck.Share {

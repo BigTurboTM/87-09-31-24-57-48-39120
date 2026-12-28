@@ -4,6 +4,7 @@ import QtCore
 import Quickshell
 import Quickshell.Io
 import Thor.Input
+import "."
 import ".." as Shell
 import "../settings" as Settings
 import "share.js" as Share
@@ -45,6 +46,7 @@ Singleton {
   readonly property bool appsOpen: view === "apps" || view === "find"
   readonly property bool shown: hasOwnScreen || view === "center" && !twoScreens
   readonly property bool paletteShown: appsOpen && !hasOwnScreen
+  Binding { target: Ground; property: "drawsGlass"; value: root.hasOwnScreen }
   // Notifications show there.
   readonly property string noticeName: topOn || docked || !hasOwnScreen ? targetName : secondary
 
