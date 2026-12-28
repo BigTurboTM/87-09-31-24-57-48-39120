@@ -1,0 +1,8 @@
+<!-- android-bluetooth, a program on the Linux side, provides this one. -->
+<manifest version="1.0" type="device">
+    <hal format="hidl">
+        <name>android.hardware.bluetooth</name>
+        <transport>hwbinder</transport>
+        <fqname>@1.0::IBluetoothHci/default</fqname>
+    </hal>
+</manifest>
