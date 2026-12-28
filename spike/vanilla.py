@@ -88,7 +88,10 @@ def main():
     print("\n#### the desktop ends and starts at once", flush=True)
     sh("niri msg action quit --skip-confirmation"); time.sleep(1)
     os.environ.pop("NIRI_SOCKET"); os.environ.pop("WAYLAND_DISPLAY")
-    begin()
+    old = set(pathlib.Path(os.environ["XDG_RUNTIME_DIR"]).glob("niri.*.sock"))
+    d.start()
+    socket = d.wait("niri starts", lambda: next(iter(set(pathlib.Path(os.environ["XDG_RUNTIME_DIR"]).glob("niri.*.sock")) - old), None))
+    os.environ["NIRI_SOCKET"] = str(socket); os.environ["WAYLAND_DISPLAY"] = socket.name.split(".")[1]
     d.wait("Android is ready", READY.exists, 150)
     try_apps("new desktop")
     print("\nRESULTS\n" + "\n".join(results))
