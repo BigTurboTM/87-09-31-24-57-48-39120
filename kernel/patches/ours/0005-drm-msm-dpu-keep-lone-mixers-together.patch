@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 19:35:17 +0000
+Subject: [PATCH] drm/msm/dpu: keep lone mixers together
+
+A monitor wider than 1080 takes a pair of layer mixers, and each of the
+Thor's own screens takes one. With two monitors that is all six. They only
+fit if the own screens share a pair, but one that is turned on while a
+monitor is connected, or after one was, can land in another pair and leave
+no room for the second monitor.
+
+Prefer a mixer whose peer is already in use when only one is needed. The
+result is the same as before with only the Thor's own screens.
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_rm.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_rm.c
+index 2994b7b5c..fdd86c989 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_rm.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_rm.c
+@@ -366,6 +366,28 @@ static int _dpu_rm_reserve_lms(struct dpu_rm *rm,
+ 		return -EINVAL;
+ 	}
+ 
++	/*
++	 * Put a mixer that needs no peer beside another one like that, so they
++	 * don't leave two halves that a wide display can't use.
++	 */
++	for (i = 0; topology->num_lm == 1 && !lm_count &&
++			i < ARRAY_SIZE(rm->mixer_blks); i++) {
++		int j;
++
++		if (!rm->mixer_blks[i])
++			continue;
++
++		j = _dpu_rm_get_lm_peer(rm, i);
++		if (j < 0 || !reserved_by_other(global_state->mixer_to_crtc_id, j, crtc_id))
++			continue;
++
++		lm_idx[0] = i;
++		if (_dpu_rm_check_lm_and_get_connected_blks(rm, global_state, crtc_id, i,
++							    &pp_idx[0], &dspp_idx[0],
++							    topology))
++			lm_count = 1;
++	}
++
+ 	/* Find a primary mixer */
+ 	for (i = 0; i < ARRAY_SIZE(rm->mixer_blks) &&
+ 			lm_count < topology->num_lm; i++) {

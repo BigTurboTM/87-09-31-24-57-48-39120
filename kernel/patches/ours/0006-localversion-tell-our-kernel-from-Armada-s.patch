@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 20:25:00 +0000
+Subject: [PATCH] localversion: tell our kernel from Armada's
+
+"uname -r" then ends in -thor.
+
+CONFIG_LOCALVERSION would do the same, but Armada's build asks for the
+kernel's version before the new config has reached
+include/config/auto.conf. It would put the kernel in one directory of
+/usr/lib/modules and the modules in another.
+
+---
+ localversion-thor | 1 +
+ 1 file changed, 1 insertion(+)
+ create mode 100644 localversion-thor
+
+diff --git a/localversion-thor b/localversion-thor
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/localversion-thor
+@@ -0,0 +1 @@
++-thor
+-- 
+2.43.0

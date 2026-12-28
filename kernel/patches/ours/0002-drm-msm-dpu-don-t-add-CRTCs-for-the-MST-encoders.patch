@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 19:30:50 +0000
+Subject: [PATCH] drm/msm/dpu: don't add CRTCs for the MST encoders
+
+The DPU creates a CRTC for each encoder and takes a primary plane for it
+from the planes that would be overlays. On SM8550 the two MST encoders
+raise that from four CRTCs to six and leave two overlays instead of four,
+also when no monitor is connected.
+
+Two screens of its own and two MST streams need four CRTCs, which is what
+there was before.
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+index 4fad25148..0fd948028 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+@@ -921,7 +921,13 @@ static int _dpu_kms_drm_obj_init(struct dpu_kms *dpu_kms)
+ 
+ 	num_encoders = 0;
+ 	drm_for_each_encoder(encoder, dev) {
+-		num_encoders++;
++		/*
++		 * Every CRTC takes a plane from the overlays. The MST streams
++		 * don't need any more of them: the first one replaces the SST
++		 * encoder, and the second can have the one that writeback adds.
++		 */
++		if (encoder->encoder_type != DRM_MODE_ENCODER_DPMST)
++			num_encoders++;
+ 		if (catalog->cwb_count > 0)
+ 			encoder->possible_clones = dpu_encoder_get_clones(encoder);
+ 	}
+@@ -963,7 +969,7 @@ static int _dpu_kms_drm_obj_init(struct dpu_kms *dpu_kms)
+ 
+ 	max_crtc_count = min(max_crtc_count, primary_planes_idx);
+ 
+-	/* Create one CRTC per encoder */
++	/* Create one CRTC per encoder, other than the MST ones */
+ 	for (i = 0; i < max_crtc_count; i++) {
+ 		crtc = dpu_crtc_init(dev, primary_planes[i], cursor_planes[i]);
+ 		if (IS_ERR(crtc)) {

@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 19:30:50 +0000
+Subject: [PATCH] drm/msm/dp: add a parameter to turn MST off
+
+msm.dp_mst=0 brings back the single picture that the dock copies to every
+monitor. It can also be changed while running, in
+/sys/module/msm/parameters/dp_mst, and counts from the next plug.
+
+diff --git a/drivers/gpu/drm/msm/dp/dp_mst_drm.c b/drivers/gpu/drm/msm/dp/dp_mst_drm.c
+index 99516ae6e..b36b698f3 100644
+--- a/drivers/gpu/drm/msm/dp/dp_mst_drm.c
++++ b/drivers/gpu/drm/msm/dp/dp_mst_drm.c
+@@ -7,6 +7,7 @@
+ #include <drm/drm_fixed.h>
+ #include <drm/drm_atomic_helper.h>
+ #include <drm/display/drm_dp_mst_helper.h>
++#include <linux/moduleparam.h>
+ #include <linux/pm_runtime.h>
+ 
+ #include "msm_kms.h"
+@@ -18,6 +19,10 @@
+ 
+ #define MSM_DP_MST_HPD_IRQ_MAX_TRIES 30
+ 
++static bool msm_dp_mst_allowed = true;
++module_param_named(dp_mst, msm_dp_mst_allowed, bool, 0644);
++MODULE_PARM_DESC(dp_mst, "Drive several DisplayPort monitors separately, from the next time one is plugged in (default: true)");
++
+ struct msm_dp_mst_connector {
+ 	struct drm_connector connector;
+ 	struct drm_dp_mst_port *mst_port;
+@@ -754,7 +759,7 @@ unsigned int msm_dp_mst_get_max_streams(struct msm_dp *dp_display)
+ {
+ 	struct msm_dp_mst *mst = dp_display->msm_dp_mst;
+ 
+-	return mst ? mst->max_streams : 1;
++	return mst && READ_ONCE(msm_dp_mst_allowed) ? mst->max_streams : 1;
+ }
+ 
+ int msm_dp_mst_atomic_check(struct drm_atomic_commit *state)

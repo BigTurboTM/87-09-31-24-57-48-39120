@@ -188,6 +188,7 @@ done
 
 # --- Default apps ---
 "$repo/build/remove-apps.sh" "$repo/build/removed-apps.txt" /tmp/thor-deleted
+cat /tmp/thor-kernel-deleted >>/tmp/thor-deleted
 # Armada Store lists Heroic as part of the system.
 /usr/bin/python3 -I - /usr/share/decky-plugins/armada-store/catalog.json <<'PY'
 import json, sys
@@ -230,12 +231,12 @@ fi
 "$repo/build/background-conditions.sh" "$repo/rootfs/usr/share/thor/background.conf" /usr/lib/systemd
 
 # --- Early boot image ---
-# It carries its own copy of the stick driver, which is loaded first and would
-# win. Rebuild it with Armada's script, after every change to the modules.
+# Our kernel has none yet, and it may carry its own copy of the stick driver, which
+# is loaded first and wins. So make it after every change to the modules.
 initramfs=/usr/lib/modules/$kver/initramfs.img
+bash "$armada/build_files/55-generate-initramfs.sh"
 early=$(lsinitrd "$initramfs" | awk '$NF ~ /\/rsinput\.ko/ {print $NF}')
 if [[ -n $early ]]; then
-    bash "$armada/build_files/55-generate-initramfs.sh"
     check=$(mktemp -d)
     lsinitrd -f "$early" "$initramfs" >"$check/${early##*/}"
     parms=$(modinfo -F parm "$check/${early##*/}")

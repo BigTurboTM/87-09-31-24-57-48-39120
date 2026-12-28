@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 19:30:49 +0000
+Subject: [PATCH] drm/msm/dp: mask the VCPF interrupts while the link clocks
+ are off
+
+Armada's "mask link interrupts while link clocks are off" keeps the
+STATUS2 sources from livelocking the CPU when one latches after the link
+clocks are gated. MST adds the VCPF sources in STATUS5 and STATUS7, which
+come from the same clock domain, and unmasks them all the time.
+
+Treat them the same way.
+
+diff --git a/drivers/gpu/drm/msm/dp/dp_ctrl.c b/drivers/gpu/drm/msm/dp/dp_ctrl.c
+index e97a1d505..45bcf9d74 100644
+--- a/drivers/gpu/drm/msm/dp/dp_ctrl.c
++++ b/drivers/gpu/drm/msm/dp/dp_ctrl.c
+@@ -396,9 +396,21 @@ static u32 msm_dp_ctrl_get_interrupt(struct msm_dp_ctrl_private *ctrl)
+ 	return intr;
+ }
+ 
++static void msm_dp_ctrl_vcpf_irq_enable(struct msm_dp_ctrl_private *ctrl,
++					bool enable)
++{
++	msm_dp_write_ahb(ctrl, REG_DP_INTR_STATUS5,
++			 (DP_INTERRUPT_STATUS5 << DP_INTERRUPT_STATUS_ACK_SHIFT) |
++			 (enable ? DP_INTERRUPT_STATUS5_MASK : 0));
++	if (ctrl->num_pixel_clks > DP_STREAM_2)
++		msm_dp_write_ahb(ctrl, REG_DP_INTR_STATUS7,
++				 (DP_INTERRUPT_STATUS7 << DP_INTERRUPT_STATUS_ACK_SHIFT) |
++				 (enable ? DP_INTERRUPT_STATUS7_MASK : 0));
++}
++
+ /*
+- * The STATUS2 sources (READY_FOR_VIDEO, IDLE_PATTERN_SENT, ...) live in the
+- * link clock domain. If one latches after the link clocks are gated, the ack
++ * The STATUS2 sources (READY_FOR_VIDEO, IDLE_PATTERN_SENT, ...) and the VCPF
++ * ones of STATUS5 and STATUS7 live in the link clock domain. If one latches after the link clocks are gated, the ack
+  * written over AHB never clears it and the interrupt fires again as soon as
+  * it is handled, which livelocks the CPU taking the MDSS interrupt. Unmask
+  * them only while the link clocks run.
+@@ -412,6 +424,7 @@ static void msm_dp_ctrl_link_irq_enable(struct msm_dp_ctrl_private *ctrl,
+ 	ctrl->intr2_mask = enable ? DP_INTERRUPT_STATUS2_MASK : 0;
+ 	msm_dp_write_ahb(ctrl, REG_DP_INTR_STATUS2,
+ 		     DP_INTERRUPT_STATUS2_ACK | ctrl->intr2_mask);
++	msm_dp_ctrl_vcpf_irq_enable(ctrl, enable);
+ 	spin_unlock_irqrestore(&ctrl->intr2_lock, flags);
+ }
+ 
+@@ -426,14 +439,8 @@ void msm_dp_ctrl_enable_irq(struct msm_dp_ctrl *msm_dp_ctrl)
+ 
+ 	spin_lock_irqsave(&ctrl->intr2_lock, flags);
+ 	msm_dp_write_ahb(ctrl, REG_DP_INTR_STATUS2, ctrl->intr2_mask);
++	msm_dp_ctrl_vcpf_irq_enable(ctrl, ctrl->intr2_mask);
+ 	spin_unlock_irqrestore(&ctrl->intr2_lock, flags);
+-
+-	msm_dp_write_ahb(ctrl, REG_DP_INTR_STATUS5,
+-			 DP_INTERRUPT_STATUS5_MASK);
+-	if (ctrl->num_pixel_clks > DP_STREAM_2) {
+-		msm_dp_write_ahb(ctrl, REG_DP_INTR_STATUS7,
+-				 DP_INTERRUPT_STATUS7_MASK);
+-	}
+ }
+ 
+ void msm_dp_ctrl_disable_irq(struct msm_dp_ctrl *msm_dp_ctrl)
+@@ -3106,9 +3113,15 @@ irqreturn_t msm_dp_ctrl_isr(struct msm_dp_ctrl *msm_dp_ctrl,
+ 		ret = IRQ_HANDLED;
+ 	}
+ 
+-	isr = msm_dp_ctrl_get_mst_vcpf_interrupt_0_1(ctrl);
+-	if (ctrl->num_pixel_clks > DP_STREAM_2)
+-		isr |= msm_dp_ctrl_get_mst_vcpf_interrupt_2_3(ctrl);
++	/* Reading them also unmasks them, so not while the link clocks are off. */
++	isr = 0;
++	spin_lock(&ctrl->intr2_lock);
++	if (ctrl->intr2_mask) {
++		isr = msm_dp_ctrl_get_mst_vcpf_interrupt_0_1(ctrl);
++		if (ctrl->num_pixel_clks > DP_STREAM_2)
++			isr |= msm_dp_ctrl_get_mst_vcpf_interrupt_2_3(ctrl);
++	}
++	spin_unlock(&ctrl->intr2_lock);
+ 
+ 	if (isr & (DP_INTR_MST_DP0_VCPF_SENT | DP_INTR_MST_DP1_VCPF_SENT |
+ 		   DP_INTR_MST_DP2_VCPF_SENT | DP_INTR_MST_DP3_VCPF_SENT)) {

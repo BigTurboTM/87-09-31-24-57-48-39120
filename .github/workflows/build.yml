@@ -25,7 +25,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    # Mostly for the kernel, which is only built after a change to it.
+    timeout-minutes: 240
     permissions:
       contents: write
       packages: write
@@ -76,17 +77,86 @@ jobs:
           } | tee -a "$GITHUB_OUTPUT"
 
       - name: Fetch Armada's source for that release
+        timeout-minutes: 10
         if: steps.base.outputs.build == 'true'
         env:
           REVISION: ${{ steps.base.outputs.revision }}
         run: |
           set -euo pipefail
           git init -q "$RUNNER_TEMP/armada"
-          git -C "$RUNNER_TEMP/armada" fetch -q --depth 1 https://github.com/armada-os/armada "$REVISION"
+          # GitHub sometimes stalls without an error. Give up on that and start over.
+          git config --global http.lowSpeedLimit 1000
+          git config --global http.lowSpeedTime 30
+          fetch() { timeout 120 git -C "$RUNNER_TEMP/armada" fetch -q --depth 1 https://github.com/armada-os/armada "$REVISION"; }
+          fetch || fetch || fetch
           git -C "$RUNNER_TEMP/armada" checkout -q FETCH_HEAD
 
+      - name: Put our kernel's recipe together
+        id: recipe
+        timeout-minutes: 10
+        if: steps.base.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          kernel/prepare.sh "$RUNNER_TEMP/armada" "$RUNNER_TEMP/recipe"
+          cd "$RUNNER_TEMP/recipe/packages"
+          echo "hash=$({ cat toolchain.env; find kernel -type f -print0 | sort -z | xargs -0 sha256sum; } | sha256sum | cut -c1-20)" >>"$GITHUB_OUTPUT"
+
+      - name: Look for a kernel built earlier
+        id: kernel
+        if: steps.base.outputs.build == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/kernel
+          key: kernel-${{ steps.recipe.outputs.hash }}
+
+      # Most of a kernel stays the same from one change to the next.
+      - name: Look for parts of a kernel built earlier
+        id: ccache
+        if: steps.base.outputs.build == 'true' && steps.kernel.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-${{ steps.recipe.outputs.hash }}
+          restore-keys: ccache-
+
+      - name: Build our kernel
+        if: steps.base.outputs.build == 'true' && steps.kernel.outputs.cache-hit != 'true'
+        timeout-minutes: 180
+        run: |
+          set -euo pipefail
+          # As Armada builds theirs, see packages/build-local.sh in its source.
+          builder=$(. "$RUNNER_TEMP/recipe/packages/toolchain.env"; echo "$BUILDER_IMAGE")
+          mkdir -p "$RUNNER_TEMP/kernel" "$RUNNER_TEMP/ccache"
+          sudo podman run --rm --entrypoint /bin/bash -w /work -e CCACHE_DIR=/ccache \
+              -v "$RUNNER_TEMP/recipe/packages/kernel:/work" -v "$RUNNER_TEMP/ccache:/ccache" \
+              "$builder" ./build.sh >"$RUNNER_TEMP/kernel.log" 2>&1 ||
+              { grep -nE '✗|error:|Error |ERROR' "$RUNNER_TEMP/kernel.log" | head -40; tail -60 "$RUNNER_TEMP/kernel.log"; exit 1; }
+          grep -E '==>|ccache|[Hh]its|warning:' "$RUNNER_TEMP/kernel.log" | tail -60
+          sudo chown -R "$(id -u)" "$RUNNER_TEMP/ccache" "$RUNNER_TEMP/recipe"
+          mv "$RUNNER_TEMP"/recipe/packages/kernel/out/* "$RUNNER_TEMP/kernel/"
+          rmdir "$RUNNER_TEMP/recipe/packages/kernel/out"
+          ls -l "$RUNNER_TEMP/kernel"
+          # Don't keep one that install.sh would refuse.
+          versions=$(tar -tf "$RUNNER_TEMP"/kernel/*.tar.zst | sed -nE 's#^(\./)?lib/modules/([^/]+)/.*#\2#p' | sort -u)
+          [[ $versions == *-thor && $versions != *$'\n'* ]] || { echo "::error::unexpected versions:" $versions; exit 1; }
+
+      # Kept even if a later step fails, as it takes the longest.
+      - name: Keep the kernel for the next build
+        if: steps.base.outputs.build == 'true' && steps.kernel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/kernel
+          key: ${{ steps.kernel.outputs.cache-primary-key }}
+
+      - name: Keep the parts of the kernel for the next change to it
+        if: steps.base.outputs.build == 'true' && steps.kernel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
       - name: Build the stick and touch drivers and fetch Armada's image
-        timeout-minutes: 20
+        timeout-minutes: 25
         if: steps.base.outputs.build == 'true'
         env:
           DIGEST: ${{ steps.base.outputs.digest }}
@@ -95,8 +165,8 @@ jobs:
           df -h / | tail -1
           sudo podman pull -q "$ARMADA@$DIGEST" >"$RUNNER_TEMP/pull.log" 2>&1 &
           pull=$!
-          # The compiler has to be the one Armada built its kernel with.
-          builder=$(. "$RUNNER_TEMP/armada/packages/toolchain.env"; echo "$BUILDER_IMAGE")
+          # The compiler has to be the one the kernel is built with.
+          builder=$(. "$RUNNER_TEMP/recipe/packages/toolchain.env"; echo "$BUILDER_IMAGE")
           mkdir -p "$RUNNER_TEMP/module"
           # Fedora's servers sometimes stall without an error. Give each try a
           # limit and start over, which usually lands on another mirror.
@@ -104,12 +174,13 @@ jobs:
               sudo podman rm -f builder >/dev/null 2>&1 || true
               if timeout 60 sudo podman pull -q "$builder" &&
                   sudo podman run -d --name builder --entrypoint sleep \
-                      -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/armada:/armada" -v "$RUNNER_TEMP/module:/out" \
+                      -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/recipe:/armada" -v "$RUNNER_TEMP/module:/out" \
                       "$builder" infinity &&
-                  timeout 150 sudo podman exec builder dnf -yq install \
+                  timeout 240 sudo podman exec builder dnf -yq install \
                       gcc binutils make bc bison flex openssl-devel elfutils-libelf-devel dwarves \
                       zstd xz cpio patch curl perl-interpreter python3 findutils diffutils gawk grep \
-                      sed coreutils hostname gzip tar kmod >"$RUNNER_TEMP/dnf.log" 2>&1; then
+                      sed coreutils hostname gzip tar kmod \
+                      rust rust-src bindgen-cli >"$RUNNER_TEMP/dnf.log" 2>&1; then
                   break
               fi
               echo "::warning::Preparing the compiler failed or stalled (try $try of 3)."
@@ -161,9 +232,10 @@ jobs:
           sudo podman run -d --name thor --entrypoint sleep \
               -v "$PWD:/run/repo:ro" -v "$RUNNER_TEMP/module:/run/module:ro" \
               -v "$RUNNER_TEMP/armada:/run/armada-source:ro" \
-              -v "$RUNNER_TEMP/desktop:/run/desktop:ro" \
+              -v "$RUNNER_TEMP/desktop:/run/desktop:ro" -v "$RUNNER_TEMP/kernel:/run/kernel:ro" \
               "$ARMADA@$DIGEST" infinity
-          # Compare with Armada's own module before it is replaced.
+          sudo podman exec thor /run/repo/kernel/install.sh /run/kernel /tmp/thor-kernel-deleted
+          # Compare with the kernel's own module before it is replaced.
           shipped=$(sudo podman exec thor bash -c 'find /usr/lib/modules -name "rsinput.ko*"')
           sudo podman cp "thor:$shipped" "$RUNNER_TEMP/shipped-${shipped##*/}"
           case $shipped in
@@ -181,8 +253,9 @@ jobs:
           sudo podman exec thor cat /usr/lib/os-release
           root=$(sudo podman mount thor)
           sudo podman diff --format json thor >"$RUNNER_TEMP/diff.json"
-          sudo build/make-layer.py "$root" "$RUNNER_TEMP/diff.json" "$RUNNER_TEMP/layer.tar.gz" "$root/tmp/thor-deleted"
-          ls -l "$RUNNER_TEMP/layer.tar.gz"
+          sudo build/make-layer.py "$root" "$RUNNER_TEMP/diff.json" "$RUNNER_TEMP/layer.tar.gz" "$root/tmp/thor-deleted" "$RUNNER_TEMP/kernel-layer.tar.gz"
+          ls -l "$RUNNER_TEMP"/*layer.tar.gz
+          sha256sum "$RUNNER_TEMP"/*layer.tar.gz
 
       - name: Try Steam's updater
         if: steps.base.outputs.build == 'true'
@@ -222,17 +295,17 @@ jobs:
           # armada-rebase only looks for images called "armada".
           image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/armada
           crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-          crane append --platform linux/arm64 -b "$ARMADA@$DIGEST" -f "$RUNNER_TEMP/layer.tar.gz" -t "$image:$VERSION"
+          crane append --platform linux/arm64 -b "$ARMADA@$DIGEST" -f "$RUNNER_TEMP/kernel-layer.tar.gz" -f "$RUNNER_TEMP/layer.tar.gz" -t "$image:$VERSION"
           crane mutate "$image:$VERSION" -t "$image:$VERSION" \
               --label "org.opencontainers.image.version=$VERSION" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.vendor=$GITHUB_REPOSITORY_OWNER"
-          # Armada's layers must come first and be unchanged, plus one of ours.
+          # Armada's layers must come first and be unchanged, plus two of ours.
           crane manifest "$ARMADA@$DIGEST" | jq -r '.layers[].digest' >"$RUNNER_TEMP/base-layers"
           crane manifest "$image:$VERSION" | jq -r '.layers[].digest' >"$RUNNER_TEMP/our-layers"
-          diff <(cat "$RUNNER_TEMP/base-layers") <(head -n -1 "$RUNNER_TEMP/our-layers")
+          diff <(cat "$RUNNER_TEMP/base-layers") <(head -n -2 "$RUNNER_TEMP/our-layers")
           crane tag "$image:$VERSION" "$CHANNEL"
           crane digest "$image:$CHANNEL"
 
