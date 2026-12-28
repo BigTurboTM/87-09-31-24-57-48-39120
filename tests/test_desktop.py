@@ -13,6 +13,8 @@ SESSION = REPO / "rootfs/usr/libexec/thor/pond-session"
 SCREEN = REPO / "rootfs/usr/bin/thor-screen"
 PAD = REPO / "rootfs/usr/libexec/thor/desktop-pad"
 AYN = REPO / "rootfs/usr/libexec/thor/ayn-button"
+GAME_TOP = REPO / "rootfs/usr/libexec/thor/game-top-screen"
+GAME_BOTTOM = REPO / "rootfs/usr/libexec/thor/bottom-keyboard"
 CONTROLLER = REPO / "rootfs/usr/bin/thor-controller"
 CHOOSE = REPO / "rootfs/usr/bin/thor-desktop"
 SCREENS = REPO / "rootfs/usr/libexec/thor/plasma-screens"
@@ -127,6 +129,39 @@ class SessionTest(Case):
         self.start("\nARMADA_PRIMARY_CONNECTOR=DSI-1\n")
         self.assertNotIn("device ", (self.niri / "shell/device.kdl").read_text())
         self.assertEqual((self.niri / "cfg/display.kdl").read_text().count("output "), 1)
+
+
+class GameModeTest(Case):
+    """What the action center does in Game Mode, with a gamescope for each screen."""
+
+    def test_top_screen(self):
+        for name in ("gamescope-0", "gamescope-0.lock", "gamescope-1", "gamescope-1.lock", "gamescope-stats"):
+            self.put(name, "")
+        (self.root / "gamescope-secondary").symlink_to("gamescope-1")
+        control = self.script("control", f'echo "$GAMESCOPE_WAYLAND_DISPLAY $*" >>{self.root}/log')
+        env = {"PATH": os.environ["PATH"], "XDG_RUNTIME_DIR": str(self.root), "THOR_GAMESCOPECTL": str(control)}
+
+        def sent(*args):
+            (self.root / "log").write_text("")
+            self.assertEqual(subprocess.run([GAME_TOP, *args], env=env, check=False).returncode, 0)
+            return (self.root / "log").read_text().splitlines()
+
+        first, *rest = sent("off")
+        self.assertEqual(first, "gamescope-0 drm_sleep_internal_screen 1")
+        # The bottom one goes to sleep with it, so it has to be woken after that.
+        self.assertEqual(set(rest), {"gamescope-1 drm_sleep_internal_screen 0"})
+        self.assertEqual(sent("on"), ["gamescope-0 drm_sleep_internal_screen 0"])
+
+    def test_bottom_window_knows_the_screens(self):
+        device = self.script("device-env", f"cat <<'END'{THOR}ARMADA_PRIMARY_BACKLIGHT=top\nEND")
+        env = {"PATH": os.environ["PATH"], "DISPLAY": ":5", "LD_PRELOAD": "", "STEAM": "1",
+               "ARMADA_DEVICE_ENV": str(device), "THOR_QUICKSHELL": str(self.script("qs", 'env; echo "args $*"')),
+               "THOR_POND": "/pond"}
+        out = subprocess.run([GAME_BOTTOM], env=env, capture_output=True, text=True, check=True).stdout.splitlines()
+        for line in ("DISPLAY=:5", "ARMADA_PRIMARY_CONNECTOR=DSI-2", "ARMADA_SECONDARY_CONNECTOR=DSI-1",
+                     "ARMADA_PRIMARY_BACKLIGHT=top", "args -p /pond/shell/game-mode.qml"):
+            self.assertIn(line, out)
+        self.assertNotIn("STEAM=1", out)
 
 
 class ScreenTest(Case):

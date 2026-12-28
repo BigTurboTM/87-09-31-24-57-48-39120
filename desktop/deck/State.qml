@@ -4,6 +4,7 @@ import QtCore
 import Quickshell
 import Quickshell.Io
 import Thor.Input
+import "."
 import ".." as Shell
 import "../settings" as Settings
 import "share.js" as Share
@@ -36,6 +37,7 @@ Singleton {
   // The screen that the palette is on, if it is open.
   property string paletteName: ""
   readonly property bool paletteShown: paletteName !== ""
+  Binding { target: Ground; property: "drawsGlass"; value: root.hasOwnScreen }
   // Notifications show there.
   readonly property string noticeName: topOn || !hasOwnScreen ? targetName : secondary
 
