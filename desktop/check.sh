@@ -61,6 +61,8 @@ fastfetch --show-errors -c "$HOME/.cache/thor/details.jsonc" | grep -q 'OS Age' 
 # Pond's helpers are Python: everything they import has to be here.
 python3 -I - /usr/share/pond-interface/{shell,wallpaper} <<'PY' || die "Pond's helpers miss Python modules"
 import ast, importlib.util, pathlib, sys
+# Where control.py finds Armada's own module.
+sys.path.append("/usr/lib/armada")
 missing = set()
 for path in (p for folder in sys.argv[1:] for p in pathlib.Path(folder).rglob("*.py")):
     own = {p.stem for p in [*path.parent.glob("*.py"), *path.parent.parent.glob("*.py")]}
