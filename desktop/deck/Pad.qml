@@ -44,7 +44,7 @@ Item {
     fontFamily: Shell.Theme.fontFamily
     picture: view.hasContent ? view : null
     onAction: name => {
-      if (name === "Apps") Deck.State.toggle();
+      if (name === "Apps") Deck.State.toggleApps();
       else if (name === "Overview") Quickshell.execDetached(["niri", "msg", "action", "toggle-overview"]);
       else if (name === "Resize") Deck.State.act("switch-preset-window-width");
       else if (name === "Close") Deck.State.act("close-window");
@@ -56,7 +56,7 @@ Item {
     onTyped: text => Deck.State.query = (Deck.State.query + text).replace(/^ +/, "")
     onErased: {
       if (Deck.State.query) Deck.State.query = Deck.State.query.slice(0, -1);
-      else Deck.State.open();
+      else Deck.State.show("apps");
     }
     onEntered: if (Deck.State.found.length) Deck.State.launch(Deck.State.found[Deck.State.hit])
     onLeft: Deck.State.close()

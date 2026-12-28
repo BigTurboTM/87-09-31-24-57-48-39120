@@ -5,6 +5,8 @@ set -euo pipefail
 data=${THOR_WAYDROID_DIR:-/var/lib/waydroid}
 home=${XDG_DATA_HOME:-$HOME/.local/share}
 ready=${THOR_ANDROID_DIR:-/run/thor-android}/ready
+# How often to look for the window of an app that was opened, 5 times a second.
+patience=${THOR_ANDROID_PATIENCE:-75}
 # This Thor's ID at Google. android-windows writes it.
 id_file=${ready%/*}/id
 off=${XDG_CONFIG_HOME:-$HOME/.config}/thor/android-off
@@ -45,13 +47,17 @@ need_android() { installed || die "Android isn't set up yet. $(what_it_waits_for
 need_desktop() { niri msg version >/dev/null 2>&1 || die "this only works in the Pond desktop"; }
 is_package() { [[ $1 =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$ ]]; }
 
-wait_until_ready() {
+is_ready() {
     for _ in {1..900}; do
         [[ -e $ready ]] && return
         unit is-active --quiet || break
         sleep 0.2
     done
-    die "Android didn't start. This may say why: journalctl --user -u thor-android"
+    return 1
+}
+
+wait_until_ready() {
+    is_ready || die "Android didn't start. This may say why: journalctl --user -u thor-android"
 }
 
 start() {
@@ -67,6 +73,56 @@ focus() {
     local id
     id=$(niri msg -j windows | jq -r --arg app "waydroid.$1" 'map(select(.app_id == $app)) | first | .id // empty')
     [[ -n $id ]] && niri msg action focus-window --id "$id"
+}
+
+# The numbers of all windows of Android apps.
+android_windows() {
+    niri msg -j windows | jq -c '[.[] | select((.app_id // "") | startswith("waydroid.")) | .id]'
+}
+
+tell() { notify-send -a Android "$@" || true; }
+
+# Opens the app. False if no window came of it.
+launch() {
+    local before
+    before=$(android_windows)
+    # It would wait for minutes if Android's inside is gone.
+    timeout 20 waydroid app launch "$1" || true
+    for ((i = 0; i < patience; i++)); do
+        jq -en --argjson old "$before" --argjson new "$(android_windows)" '$new - $old != []' >/dev/null && return
+        sleep 0.2
+    done
+    return 1
+}
+
+# When one of its main programs crashes, Android hangs for good, while Waydroid says
+# that it runs. No app opens then until it is started again.
+open_app() {
+    local started
+    [[ -e $ready ]] || tell "Android is starting" "The app opens in about 20 seconds."
+    unit start || true
+    if is_ready; then
+        started=$(stat -c %Y "$ready" 2>/dev/null) || true
+        launch "$1" && return
+        # It works if there are other windows. Restarting would close them.
+        if [[ $(android_windows) != "[]" ]]; then
+            tell "The app didn't open" "If it should have, close all Android windows and try again."
+            return 1
+        fi
+    fi
+    # Several apps may be waiting for this. One restart is enough for all.
+    exec 9>"${XDG_RUNTIME_DIR:-/tmp}/thor-android.lock"
+    flock 9
+    if [[ ! -e $ready || $(stat -c %Y "$ready") == "${started:-}" ]]; then
+        tell "Android hangs and starts again" "The app opens in about 20 seconds."
+        unit restart || true
+        is_ready || true
+    fi
+    # Android's programs must not inherit the lock.
+    exec 9>&-
+    [[ -e $ready ]] && launch "$1" && return
+    tell "The app didn't open" "This may say why: journalctl --user -u thor-android"
+    return 1
 }
 
 what_it_waits_for() {
@@ -195,7 +251,13 @@ case "${1:-}" in
             fi
             exit
         fi
-        unit is-active --quiet && echo "Android is running." || echo "Android isn't running."
+        if ! unit is-active --quiet; then
+            echo "Android isn't running."
+        elif [[ -e $ready ]]; then
+            echo "Android is running."
+        else
+            echo "Android is starting."
+        fi
         [[ -e $off ]] && echo "It starts when one of its apps is opened." || echo "It starts with the desktop."
         ;;
     setup) setup ;;
@@ -232,9 +294,7 @@ case "${1:-}" in
         is_package "${2:-}" || usage
         focus "$2" && exit
         need_android
-        [[ -e $ready ]] || notify-send -a Android "Android is starting" "The app opens in about 20 seconds." || true
-        start
-        exec waydroid app launch "$2"
+        open_app "$2"
         ;;
     focus)
         is_package "${2:-}" || usage

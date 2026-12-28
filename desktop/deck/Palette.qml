@@ -5,11 +5,12 @@ import Quickshell.Wayland
 import "." as Deck
 import ".." as Shell
 
-// The apps and a few commands over the windows of the top screen, while the bottom
-// screen has no letters to show them with.
+// The apps and a few commands over the windows of a screen: see Deck.State.open.
 PanelWindow {
   id: root
-  visible: Deck.State.paletteShown
+  // Not from the screen property, which changes when this shows.
+  required property string name
+  visible: Deck.State.paletteName === name
   color: "transparent"
   anchors { left: true; right: true; top: true; bottom: true }
   WlrLayershell.layer: WlrLayer.Overlay
@@ -17,11 +18,11 @@ PanelWindow {
   WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
   WlrLayershell.exclusionMode: ExclusionMode.Ignore
   // Otherwise it would take the taps on the on-screen keyboard.
-  margins.bottom: Deck.Keyboard.height
+  margins.bottom: name === Deck.State.targetName ? Deck.Keyboard.height : 0
   BackgroundEffect.blurRegion: Shell.Theme.translucent ? panel.blurRegion : null
 
   // Apps first. An empty field shows them all.
-  readonly property var rows: Deck.State.found.map(app => ({app, name: app.name,
+  readonly property var rows: !visible ? [] : Deck.State.found.map(app => ({app, name: app.name,
       icon: Quickshell.iconPath(app.icon, "application-x-executable"), note: Deck.State.isOpen(app) ? "Open" : ""}))
       .concat(Deck.State.foundCommands.map(command => ({command, name: command.name, icon: command.icon, note: ""})))
   property int current: 0

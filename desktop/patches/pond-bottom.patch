@@ -1,8 +1,8 @@
 diff --git a/shell/NiriMsg.qml b/shell/NiriMsg.qml
-index bb3b122..cf163bb 100644
+index 6c03429..9d5f2e3 100644
 --- a/shell/NiriMsg.qml
 +++ b/shell/NiriMsg.qml
-@@ -232,6 +232,12 @@ Singleton {
+@@ -231,6 +231,12 @@ Singleton {
      } else if (ev.ScreenshotCaptured) {
        Screenshot.State.receive(ev.ScreenshotCaptured.path, Displays.sidebarFor(focusedOutputName));
        return;
@@ -71,19 +71,20 @@ index fea5414..c4b0781 100755
          run("busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
              "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight",
 diff --git a/shell/shell.qml b/shell/shell.qml
-index 78441f4..d2afa10 100644
+index 874f6b6..96bd0f7 100644
 --- a/shell/shell.qml
 +++ b/shell/shell.qml
-@@ -79,9 +79,10 @@ ShellRoot {
-   }
-   Variants {
-     model: Quickshell.screens.filter(screen => screen.name === Deck.State.targetName)
--    delegate: Deck.Palette {
-+    delegate: Scope {
-       required property var modelData
--      screen: modelData
-+      Deck.Palette { screen: modelData }
-+      Deck.KeyboardEdge { screen: modelData }
+@@ -85,6 +85,13 @@ ShellRoot {
+       screen: modelData
      }
    }
++  Variants {
++    model: Quickshell.screens.filter(screen => screen.name === Deck.State.targetName)
++    delegate: Deck.KeyboardEdge {
++      required property var modelData
++      screen: modelData
++    }
++  }
    Variants {
+     model: Quickshell.screens.filter(screen => screen.name === Deck.State.noticeName)
+     delegate: Deck.Screenshot {
