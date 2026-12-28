@@ -1,0 +1,117 @@
+diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
+index f2a0f9f..230f1a7 100644
+--- a/niri-ipc/src/lib.rs
++++ b/niri-ipc/src/lib.rs
+@@ -79,6 +79,8 @@ pub enum Request {
+     KeyboardLayouts,
+     /// Request information about the focused output.
+     FocusedOutput,
++    /// Request the name of the output that the cursor is on.
++    OutputUnderCursor,
+     /// Request information about the focused window.
+     FocusedWindow,
+     /// Request picking a window and get its information.
+@@ -153,6 +155,10 @@ pub enum Response {
+     KeyboardLayouts(KeyboardLayouts),
+     /// Information about the focused output.
+     FocusedOutput(Option<Output>),
++    /// Name of the output that the cursor is on.
++    ///
++    /// `None` after a touch or with a tablet, when the cursor stays behind somewhere.
++    OutputUnderCursor(Option<String>),
+     /// Information about the focused window.
+     FocusedWindow(Option<Window>),
+     /// Information about the picked window.
+diff --git a/src/cli.rs b/src/cli.rs
+index 308b312..8cee750 100644
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -73,6 +73,8 @@ pub enum Msg {
+     KeyboardLayouts,
+     /// Print information about the focused output.
+     FocusedOutput,
++    /// Print the name of the output that the cursor is on.
++    OutputUnderCursor,
+     /// Print information about the focused window.
+     FocusedWindow,
+     /// Pick a window with the mouse and print information about it.
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index aef45b2..d394627 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -1736,7 +1736,9 @@ impl State {
+             Action::FocusMonitor(output) => {
+                 if let Some(output) = self.niri.output_by_name_match(&output).cloned() {
+                     self.niri.layout.focus_output(&output);
+-                    if !self.maybe_warp_cursor_to_focus_centered() {
++                    // The cursor may be there already.
++                    let is_there = self.niri.output_under_cursor().as_ref() == Some(&output);
++                    if !self.maybe_warp_cursor_to_focus_centered() && !is_there {
+                         self.move_cursor_to_output(&output);
+                     }
+                     self.niri.layer_shell_on_demand_focus = None;
+diff --git a/src/ipc/client.rs b/src/ipc/client.rs
+index e00c30c..e8cf850 100644
+--- a/src/ipc/client.rs
++++ b/src/ipc/client.rs
+@@ -34,6 +34,7 @@ pub fn handle_msg(mut msg: Msg, json: bool) -> anyhow::Result<()> {
+         Msg::Outputs => Request::Outputs,
+         Msg::FocusedWindow => Request::FocusedWindow,
+         Msg::FocusedOutput => Request::FocusedOutput,
++        Msg::OutputUnderCursor => Request::OutputUnderCursor,
+         Msg::PickWindow => Request::PickWindow,
+         Msg::PickColor => Request::PickColor,
+         Msg::Action { action } => Request::Action(action.clone()),
+@@ -280,6 +281,19 @@ pub fn handle_msg(mut msg: Msg, json: bool) -> anyhow::Result<()> {
+                 println!("No output is focused.");
+             }
+         }
++        Msg::OutputUnderCursor => {
++            let Response::OutputUnderCursor(name) = response else {
++                bail!("unexpected response: expected OutputUnderCursor, got {response:?}");
++            };
++
++            if json {
++                let name = serde_json::to_string(&name).context("error formatting response")?;
++                println!("{name}");
++                return Ok(());
++            }
++
++            println!("{}", name.as_deref().unwrap_or("The cursor is off."));
++        }
+         Msg::PickWindow => {
+             let Response::PickedWindow(window) = response else {
+                 bail!("unexpected response: expected PickedWindow, got {response:?}");
+diff --git a/src/ipc/server.rs b/src/ipc/server.rs
+index cbc482e..48e2dab 100644
+--- a/src/ipc/server.rs
++++ b/src/ipc/server.rs
+@@ -34,7 +34,7 @@ use crate::backend::IpcOutputMap;
+ use crate::input::pick_window_grab::PickWindowGrab;
+ use crate::layout::workspace::WorkspaceId;
+ use crate::layout::LayoutElement as _;
+-use crate::niri::State;
++use crate::niri::{PointerVisibility, State};
+ use crate::utils::{requested_fullscreen_output, version, with_toplevel_role};
+ use crate::window::Mapped;
+ 
+@@ -445,6 +445,19 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
+             let output = result.map_err(|_| String::from("error getting active output info"))?;
+             Response::FocusedOutput(output)
+         }
++        Request::OutputUnderCursor => {
++            let (tx, rx) = async_channel::bounded(1);
++            ctx.event_loop.insert_idle(move |state| {
++                // Hidden while typing, it is still where the user left it.
++                let is_used = state.niri.pointer_visibility != PointerVisibility::Disabled
++                    && state.niri.tablet_cursor_location.is_none();
++                let output = is_used.then(|| state.niri.output_under_cursor()).flatten();
++                let _ = tx.send_blocking(output.map(|output| output.name()));
++            });
++            let result = rx.recv().await;
++            let name = result.map_err(|_| String::from("error getting the cursor's output"))?;
++            Response::OutputUnderCursor(name)
++        }
+         Request::EventStream => Response::Handled,
+         Request::OverviewState => {
+             let state = ctx.event_stream_state.borrow();
