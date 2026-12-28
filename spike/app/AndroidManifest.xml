@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="thor.check" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="33"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <application android:label="Check" android:theme="@android:style/Theme.DeviceDefault.Light">
+    <activity android:name=".Main" android:exported="true"/>
+  </application>
+</manifest>
