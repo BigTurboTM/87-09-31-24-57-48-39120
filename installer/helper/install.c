@@ -686,8 +686,10 @@ static void commit(struct table *t, const struct layout *l)
 	for (uint32_t i = 0; i < t->count; i++)
 		if (used(entry(t, i)) && le64(entry(t, i) + 32) > le64(userdata + 40))
 			memset(entry(t, i), 0, t->size);
+	// Exactly as big as its F2FS. If resize.f2fs finds more room, it lays the F2FS out anew for that size, and as it can't
+	// do so for one that was shrunk in use, it destroys it.
 	if (!l->replaces)
-		put_le(userdata + 40, l->at[ESP] / disk.sector - 1, 8);
+		put_le(userdata + 40, (l->userdata_at + read_f2fs().blocks * 4096) / disk.sector - 1, 8);
 	for (int p = 0; p < PARTS; p++) {
 		uint32_t tries = 0;
 		uint8_t *new;

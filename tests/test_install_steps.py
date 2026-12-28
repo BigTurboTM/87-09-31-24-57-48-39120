@@ -145,8 +145,10 @@ class Steps(unittest.TestCase):
         """A stock disk with a plan for Linux, and Android's storage already shrunk."""
         self.disk()
         start = int(self.ok("plan", 80 * MIB, ESP, BOOT, 60 * MIB)["start"])
-        self.d.f2fs((start // SECTOR - UD) // 512 * 512)
-        return start, [self.d.parts[0], ("userdata", UD, start // SECTOR - 1)] + self.linux(start)
+        blocks = (start // SECTOR - UD) // 512 * 512 - 3
+        self.d.f2fs(blocks)
+        # Exactly as big as its F2FS: resize.f2fs destroys a shrunk F2FS when it finds more room.
+        return start, [self.d.parts[0], ("userdata", UD, UD + blocks - 1)] + self.linux(start)
 
     # The plan
 

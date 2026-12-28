@@ -24,7 +24,7 @@ while [ $((round += 1)) -le "$rounds" ]; do
     touch /data/run
     (while [ -e /data/run ]; do dd if=/dev/urandom of=/data/busy bs=$MIB count=5 2>/dev/null; mv /data/busy /data/busy2; done) &
     plan=$("$install" plan "$size" $((64 * MIB)) $((64 * MIB)) $((400 * MIB)))
-    start=${plan#*start=}; start=${start%%|*}
+    start=${plan#*start=}; start=${start%%[!0-9]*}
     answer=$("$install" shrink "$start" $((64 * MIB)) $((64 * MIB)))
     status=$(cat /sys/fs/f2fs/"${part##*/}"/stat/sb_status 2>/dev/null)
     rm /data/run

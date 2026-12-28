@@ -35,7 +35,7 @@ attach() {
 start_android() {
     # Android does these two at each start.
     fsck.f2fs -a "${loop}p4" >"$work/fsck-a" || true
-    resize.f2fs "${loop}p4" >/dev/null
+    resize.f2fs "${loop}p4" >"$work/resize"
     echo "0 $(blockdev --getsz "${loop}p4") linear ${loop}p4 0" | dmsetup create check-userdata
     mount -t f2fs -o discard /dev/mapper/check-userdata /data
 }
@@ -166,6 +166,7 @@ lsblk -o NAME,SIZE,PARTLABEL,FSTYPE,LABEL "$loop"
 cmp -n "$(stat -c %s "$work/menu")" "$work/menu" "${loop}p2"
 cmp -n "$(stat -c %s "$work/menu")" "$work/menu" "${loop}p3"
 start_android
+grep -q "Nothing to resize" "$work/resize" || fail "resize.f2fs changed Android's storage"
 [[ $(cd /data && sha256sum file 7? last) == "$files" ]] || fail "Android's files changed"
 fsck.vfat -n "${loop}p5" >/dev/null
 e2fsck -fn "${loop}p6" >/dev/null 2>&1
