@@ -3,14 +3,14 @@
 # mapping as Android's encryption has it. Needs root and a kernel with F2FS. Uses a loop device and /data, /dev/block.
 set -euo pipefail
 
-[[ ! -e /data && ! -e /dev/block ]] || { echo "/data or /dev/block exists already"; exit 1; }
+[[ ! -e /data && ! -e /dev/block/by-name ]] || { echo "/data or /dev/block/by-name exists already"; exit 1; }
 work=$(mktemp -d)
 loop=
 cleanup() {
     umount /data 2>/dev/null || true
     dmsetup remove check-userdata 2>/dev/null || true
-    [[ -z $loop ]] || losetup -d "$loop"
-    rm -rf "$work" /dev/block
+    [[ -z $loop ]] || { losetup -d "$loop"; rm -f "/dev/block/${loop##*/}"; }
+    rm -rf "$work" /dev/block/by-name
     rmdir /data 2>/dev/null || true
 }
 trap cleanup EXIT
