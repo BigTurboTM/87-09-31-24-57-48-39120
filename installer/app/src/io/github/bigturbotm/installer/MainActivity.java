@@ -311,7 +311,8 @@ public final class MainActivity extends Activity {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         title("The install stopped", "Android starts as before.");
         text(problem.words(), 15, TEXT);
-        text(problem.code + (problem.getMessage().isEmpty() ? "" : ": " + problem.getMessage()), 11, DIM).setTypeface(Typeface.MONOSPACE);
+        if (!problem.code.equals("stopped"))
+            text(problem.code + (problem.getMessage().isEmpty() ? "" : ": " + problem.getMessage()), 11, DIM).setTypeface(Typeface.MONOSPACE);
         row().addView(button("Try again", view -> {
             InstallService.status = null;
             check();
