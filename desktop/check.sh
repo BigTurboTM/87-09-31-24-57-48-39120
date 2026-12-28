@@ -52,6 +52,8 @@ thor-art update || die "thor-art can't color the picture"
 
 # What a new terminal shows. A mistake in the settings would bring back fastfetch's own.
 XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg fastfetch --show-errors | tee /dev/stderr | grep -q 'OS Age' || die "fastfetch doesn't use our settings"
+XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg fastfetch --logo none | grep -E 'Storage.* [0-9.]+ GiB / [0-9.]*[1-9][0-9.]* GiB \([0-9]+%\)' >/dev/null ||
+    die "a new terminal doesn't show how full the disk is"
 fastfetch --show-errors -c "$HOME/.cache/thor/details.jsonc" | grep -q 'OS Age' || die "fastfetch can't read what thor-art made"
 
 # Pond's helpers are Python: everything they import has to be here.
