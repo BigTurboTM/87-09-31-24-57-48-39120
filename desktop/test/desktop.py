@@ -827,6 +827,21 @@ def main():
     touch("bottom", *close)
     wait("the Close key closes the app on the top screen", lambda: dolphin not in [w["id"] for w in windows()] and len(windows()) == 4, 10)
 
+    # The Thor's kernel says how its screens are mounted. Here only pond-start turned them, which
+    # niri forgets when Settings saves something, so write it down.
+    display = CONFIG / "cfg/display.kdl"
+    text = display.read_text()
+    for name in (TOP, BOTTOM):
+        turned = niri("outputs")[name]["logical"]["transform"]
+        text = text.replace(f'output "{name}" {{\n', f'output "{name}" {{\n    transform "{turned}"\n')
+    display.write_text(text)
+    time.sleep(2)
+    # The scale that the top screen starts with can be picked again after another one.
+    for scale in ("2", "2.25"):
+        answer = subprocess.run(["python3", "/usr/share/pond-interface/shell/settings/display/control.py", "scale", TOP, scale],
+                                capture_output=True, text=True, check=False).stdout
+        wait(f"the scale can be set to {scale}: {answer[:200] if 'error' in answer else 'no error'}",
+             lambda: niri("outputs")[TOP]["logical"]["scale"] == float(scale), 5)
     updates()
     shell("settings", "open", "")
     picture("7-settings")
