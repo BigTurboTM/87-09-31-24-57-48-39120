@@ -533,6 +533,22 @@ def main():
     wait("the d-pad and Enter went to a page in them, and Back only left that", settings, 1)
     back()
     wait("Back closes them", lambda: not settings(), 5)
+    shell("settings", "open", "information")
+    wait("the settings open", settings, 5)
+    time.sleep(1)
+    down()
+    enter()
+    picture("4-factory-reset")
+    back()
+    time.sleep(1)
+    wait("Back only closes the question about the factory reset", settings, 1)
+    back()
+    wait("and then the settings", lambda: not settings(), 5)
+    # This container isn't an installed OS, so it is allowed to start but does nothing.
+    reset = subprocess.run(["systemctl", "start", "--no-ask-password", "thor-factory-reset.service"],
+                           capture_output=True, text=True, check=False)
+    print(f"      {reset.stderr.strip()}", flush=True)
+    wait("the desktop may start the factory reset", lambda: "Assertion failed" in reset.stderr, 1)
 
     before = {w["id"] for w in windows()}
     top_button()

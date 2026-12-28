@@ -126,9 +126,9 @@ while IFS= read -r file; do
     install -D -m "$mode" "$repo/rootfs/$file" "/$file"
 done < <(cd "$repo/rootfs" && find . -type f -printf '%P\n')
 mkdir -p /usr/lib/systemd/system/multi-user.target.wants
-ln -sf ../thor-schedutil.service ../thor-touch.service /usr/lib/systemd/system/multi-user.target.wants/
+ln -sf ../thor-schedutil.service ../thor-touch.service ../thor-factory-reset-cleanup.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
-systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-windows}.service
+systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-windows,factory-reset,factory-reset-cleanup}.service
 # For user units it wants a runtime directory, and nobody is logged in here.
 runtime=$(mktemp -d)
 XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-{desktop-pad,desktop-steam,android}.service

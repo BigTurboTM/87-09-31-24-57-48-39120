@@ -1,0 +1,111 @@
+#!/bin/bash
+# Factory reset: everything as it was after installing, except that the version
+# of the OS stays. Usage: factory-reset [cleanup]
+#
+# Only writes to the file system that this OS runs from, never to Android's
+# partitions. It works like Armada's installer: /var and /var/home are filled
+# from the OS's own image and /etc is a new copy of /usr/etc. The new folders
+# are made beside the old ones and trade places with them at the end, so a
+# failure before that changes nothing. The running system keeps using the old
+# ones until the restart. After it, "cleanup" deletes them.
+set -euo pipefail
+
+cmdline=${THOR_CMDLINE:-/proc/cmdline}
+# In the new /var, until the old data is gone and its space is free.
+leftovers=var/lib/thor/reset-leftovers
+
+die() { echo "${0##*/}: $*" >&2; exit 1; }
+mounted() { findmnt -no "$2" --mountpoint "$1" | tail -n 1; }
+is_subvolume() { [[ $(stat -c %i "$1") == 256 ]]; }
+
+[[ $(mounted /sysroot FSTYPE) == btrfs ]] || die "this OS isn't on btrfs"
+uuid=$(mounted /sysroot UUID)
+[[ -n $uuid ]] || die "can't tell which file system this OS is on"
+
+# Shows all of the file system. /var is a part of its own in an internal
+# installation, and a folder beside the OS on Armada's SD card.
+top=$(mktemp -d /run/thor-reset.XXXXXX)
+trap 'umount "$top" 2>/dev/null || true; rmdir "$top"' EXIT
+mount -t btrfs -o subvolid=5 "$(findmnt -no SOURCE --nofsroot --mountpoint /sysroot | tail -n 1)" "$top"
+
+folders=()
+for path in /var /var/home; do
+    if ! mountpoint -q "$path"; then
+        [[ $path != /var ]] || die "/var isn't mounted"
+        continue
+    fi
+    [[ $(mounted "$path" UUID) == "$uuid" ]] || die "$path is on another file system"
+    folder=$top$(mounted "$path" FSROOT)
+    [[ $folder != "$top/" && -d $folder ]] || die "can't find $path"
+    folders+=("$folder")
+done
+
+sysroot=$top$(mounted /sysroot FSROOT)
+booted=$(readlink -e "/sysroot$(grep -oP '(^| )ostree=\K\S+' "$cmdline")") || die "can't tell which version is running"
+[[ $booted =~ ^/sysroot(/ostree/deploy/[^/]+)/deploy/([0-9a-f]{64})\.[0-9]+$ ]] || die "strange place for an OS: $booted"
+state=$sysroot${BASH_REMATCH[1]}
+checksum=${BASH_REMATCH[2]}
+work=$state/thor-reset
+
+delete_leftovers() {
+    # Nothing is mounted inside, as this mount only shows the one file system.
+    rm -rf -- "$work" "${folders[@]/%/.thor-reset}"
+}
+
+if [[ ${1:-} == cleanup ]]; then
+    delete_leftovers
+    rm -f "/$leftovers"
+    exit
+fi
+[[ $# -eq 0 ]] || die "usage: factory-reset [cleanup]"
+
+# --- Make the new folders ---
+delete_leftovers
+mkdir -m 0700 "$work" "$work/etc"
+ostree checkout --repo="$sysroot/ostree/repo" --subpath=/var "$checksum" "$work/var"
+[[ -d $work/var/home/armada ]] || die "the image has no home folder"
+if [[ ${#folders[@]} -eq 2 ]]; then
+    mv "$work/var/home" "$work/home"
+    mkdir "$work/var/home"
+fi
+mkdir -p "$work/${leftovers%/*}"
+touch "$work/$leftovers"
+for i in "${!folders[@]}"; do
+    new=${folders[i]}.thor-reset
+    if is_subvolume "${folders[i]}"; then btrfs subvolume create "$new"; else mkdir "$new"; fi
+    from=("$work/var" "$work/home")
+    cp -a "${from[i]}/." "$new/"
+done
+rm -rf "$work/var" "$work/home"
+
+# The version to roll back to has its own /etc, with the same passwords in it. An
+# update that waits for the restart has none yet, and gets the running one's.
+deployments=()
+for deployment in "$state"/deploy/*.*/; do
+    deployment=${deployment%/}
+    [[ -d $deployment/usr/etc && -d $deployment/etc ]] || continue
+    new=$work/etc/${deployment##*/}
+    cp -a "$deployment/usr/etc" "$new"
+    # Says where /var is.
+    [[ ! -e $deployment/etc/fstab ]] || cp -a "$deployment/etc/fstab" "$new/"
+    deployments+=("$deployment")
+done
+[[ " ${deployments[*]} " == *" $sysroot${booted#/sysroot} "* ]] || die "the running version has no /etc"
+
+# --- Trade places ---
+sync -f "$top"
+for deployment in "${deployments[@]}"; do
+    # OSTree protects these folders from changes.
+    attributes=$(lsattr -d "$deployment")
+    protected=
+    [[ ${attributes%% *} != *i* ]] || protected=1
+    [[ -z $protected ]] || chattr -i "$deployment"
+    mv --exchange -T "$work/etc/${deployment##*/}" "$deployment/etc"
+    [[ -z $protected ]] || chattr +i "$deployment"
+done
+for folder in "${folders[@]}"; do
+    mv --exchange -T "$folder.thor-reset" "$folder"
+done
+sync -f "$top"
+echo "Everything is reset. Restarting."
+systemctl reboot --no-block --check-inhibitors=no

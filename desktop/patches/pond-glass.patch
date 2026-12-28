@@ -2916,10 +2916,16 @@ index c103de2..83ac5b5 100644
    readonly property var selected: monitors.find(m => m.name === selectedName) || null
    readonly property string summary: !loaded ? "Loading…" : monitors.length > 1 ? monitors.length + " monitors" : monitors.length ? monitors[0].label : "No displays"
 diff --git a/shell/settings/information/Panel.qml b/shell/settings/information/Panel.qml
-index 5de359d..abed831 100644
+index 5de359d..f741c0a 100644
 --- a/shell/settings/information/Panel.qml
 +++ b/shell/settings/information/Panel.qml
-@@ -8,8 +8,10 @@ import QtQuick.Controls
+@@ -3,13 +3,16 @@ import QtQuick
+ import "." as Information
+ import ".." as Settings
+ import "../.." as Shell
++import "../../deck" as Deck
+ import QtQuick.Controls
+ 
  Settings.Modal {
    id:root
    objectName:"informationPanel"
@@ -2927,12 +2933,12 @@ index 5de359d..abed831 100644
 -  contentHeight:556
 +  title:"About"
 +  bodyTop:Shell.Theme.glass ? Settings.Style.pageTop : 82
-+  contentHeight:Shell.Theme.glass ? 300 : 410
++  contentHeight:reset.y + reset.height + Settings.Style.pageInset
 +  readonly property int pitch:Shell.Theme.glass ? 36 : 52
    onBackRequested:Settings.State.back()
    Keys.onEscapePressed:Settings.State.back()
    readonly property var rows: [
-@@ -27,25 +29,16 @@ Settings.Modal {
+@@ -27,25 +30,16 @@ Settings.Modal {
        id:row
        required property var modelData
        required property int index
@@ -2961,7 +2967,7 @@ index 5de359d..abed831 100644
          text:Information.State.value(row.modelData.key)
          font.family:Shell.Theme.titleFontFamily; font.styleName:"Book"; font.pixelSize:17
          font.letterSpacing:0; color:Shell.Theme.colors.text; elide:Text.ElideRight
-@@ -55,34 +48,14 @@ Settings.Modal {
+@@ -55,34 +49,26 @@ Settings.Modal {
        }
        Rectangle {
          visible:row.modelData.line>0
@@ -2991,13 +2997,24 @@ index 5de359d..abed831 100644
 -    Information.Label {
 -      x:54; capY:26; text:"Manual"; color:Shell.Theme.colors.text
 -      font.family:Shell.Theme.titleFontFamily; font.styleName:"Book"; font.pixelSize:17; font.letterSpacing:0
--    }
++  Settings.Field {
++    id:reset
++    objectName:"informationReset"
++    x:Settings.Style.pageInset; y:Shell.Theme.glass ? 268 : 372; width:root.width-2*x
++    navigation:true; title:"Factory reset"
++    onClicked:question.active=true
++  }
++  overlay:Loader {
++    id:question
++    // Over the tabs too.
++    x:-Settings.Style.tabsWidth; width:parent.width-x; height:parent.height
++    active:false
++    sourceComponent:Deck.FactoryReset {
++      radius:root.radius
++      onClosed:{ reset.forceActiveFocus(); question.active=false; }
+     }
 -    HoverHandler { id:manualHover; cursorShape:Qt.PointingHandCursor }
 -    TapHandler { onTapped:Settings.State.openPage("manual") }
-+  Information.Label {
-+    x:Settings.Style.pageInset + 4; capY:Shell.Theme.glass ? 272 : 380
-+    text:"The desktop is based on Pond by Butterfly."
-+    font.pixelSize:13; font.letterSpacing:0; color:Qt.alpha(Shell.Theme.colors.text, 0.6)
    }
 -  Footer { objectName:"informationFooter"; y:438 }
  }

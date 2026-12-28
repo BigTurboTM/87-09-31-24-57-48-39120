@@ -188,11 +188,17 @@ jobs:
         if: steps.base.outputs.build == 'true'
         run: sudo podman exec thor /run/repo/tests/updater-in-image.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/armada"
 
-      - name: Try the desktop on two virtual screens
+      - name: Try the factory reset on a small file system
         if: steps.base.outputs.build == 'true'
         run: |
           set -euo pipefail
           sudo podman commit -q thor thor-test
+          sudo podman run --rm --privileged -v /dev:/dev -v "$PWD:/repo:ro" --entrypoint /repo/tests/reset-in-image.sh thor-test
+
+      - name: Try the desktop on two virtual screens
+        if: steps.base.outputs.build == 'true'
+        run: |
+          set -euo pipefail
           sudo desktop/test/run.sh thor-test "$RUNNER_TEMP/desktop-test"
 
       - name: Keep the pictures and logs
