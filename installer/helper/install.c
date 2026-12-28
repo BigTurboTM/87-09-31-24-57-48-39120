@@ -420,8 +420,8 @@ static int write_text(const char *path, const char *text)
 // that part can come up. Normally F2FS takes minutes for this, so it is told to hurry meanwhile.
 static void finish_discards(const char *name)
 {
-	static const char *hurry[][2] = {{"discard_granularity", "1"}, {"max_discard_request", "256"}, {"min_discard_issue_time", "1"},
-		{"mid_discard_issue_time", "10"}, {"max_discard_issue_time", "100"}};
+	static const char *hurry[][2] = {{"max_discard_request", "256"}, {"min_discard_issue_time", "1"},
+		{"mid_discard_issue_time", "10"}, {"max_discard_issue_time", "100"}, {"gc_urgent_sleep_time", "60000"}};
 	enum { SETTINGS = sizeof(hurry) / sizeof(*hurry), SECONDS = 300 };
 	char path[PATH_MAX], before[SETTINGS][64], text[64];
 	int left = 0, first = -1;
@@ -431,10 +431,10 @@ static void finish_discards(const char *name)
 		if (read_text(path, before[i], sizeof(*before)) || !write_text(path, hurry[i][1]))
 			*before[i] = 0;
 	}
-	// 1 wakes it up, but would also clean up all of Android's storage. 2 only lets it go on while Android is busy.
+	// This wakes it up, and has it go on while Android is busy. It is also meant to clean up all of Android's storage, which
+	// would leave ever more to forget. The last setting above has that take a break after its first step.
 	snprintf(path, sizeof(path), "/sys/fs/f2fs/%s/gc_urgent", name);
 	write_text(path, "1");
-	write_text(path, "2");
 	snprintf(path, sizeof(path), "/sys/fs/f2fs/%s/pending_discard", name);
 	for (int tries = 0; tries < SECONDS * 200; tries++) {
 		if (read_text(path, text, sizeof(text))) {

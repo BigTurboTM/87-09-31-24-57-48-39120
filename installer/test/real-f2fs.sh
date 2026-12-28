@@ -94,7 +94,7 @@ start=$(value start)
 layout=("$start" $esp $boot)
 refused android commit "${layout[@]}"
 (
-    sleep 20
+    sleep 15
     cd "/sys/fs/f2fs/$(basename "$(readlink -f /dev/mapper/check-userdata)")"
     for i in 1 2 3; do
         grep . pending_discard issued_discard queued_discard gc_urgent discard_* ./*_discard_* stat/sb_status
