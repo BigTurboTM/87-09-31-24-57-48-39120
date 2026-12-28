@@ -90,7 +90,12 @@ def main():
     sh("cd /tmp; /way/phone/softtoken create /tmp/token")
     if setup.poll() is None: setup.kill()
     print(raw(f"cmd role add-role-holder android.app.role.BROWSER {PKG} 2>&1; pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>&1"))
-    subprocess.Popen(["thor-android", "open", PKG]); d.wait("it opens", window, 60); time.sleep(15)
+    subprocess.Popen(["thor-android", "open", PKG]); d.wait("it opens", window, 25) if False else None
+    for n in range(4):
+        time.sleep(20)
+        if window(): break
+        print(raw(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1 2>&1 | tail -2"))
+    time.sleep(15)
     picture("first")
     for n in range(10):
         page = " ".join(t for t, *_ in ui()); picture(f"welcome-{n}")
@@ -101,9 +106,8 @@ def main():
     for n in range(3):
         print(raw(f"am start -a android.intent.action.VIEW -d https://webauthn.io {PKG} 2>&1")); time.sleep(12); picture(f"site-{n}")
         if tap("example.?username", 10): break
-        tap("^(cancel|not now|skip|continue|no thanks|dismiss|got it|ok|allow)$", 3)
+        tap("^(cancel|not now|maybe later|skip|continue|no thanks|dismiss|got it|ok|allow)$", 3)
     else:
-        network()
         android("logcat -d -v time | grep -iE 'gecko|chromium|libEGL|gralloc|netd|cr_| F/|avc' | tail -90")
         android("dumpsys SurfaceFlinger --list | tail -30"); android("ps -A -o PID,USER,%CPU,NAME | grep -E 'firefox|brave|gms'"); return
     time.sleep(2); raw("input text thor$(date +%s)"); time.sleep(2); picture("typed")

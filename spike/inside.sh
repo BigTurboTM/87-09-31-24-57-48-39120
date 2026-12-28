@@ -26,7 +26,7 @@ mkdir -p /etc/systemd/system/waydroid-container.service.wants
 ln -sf /usr/lib/systemd/system/armada-waydroid-input.service /etc/systemd/system/waydroid-container.service.wants/
 # This branch's files
 cd /repo/rootfs
-for f in usr/bin/thor-android usr/libexec/thor/{android-windows,pond-start,pond-session} usr/lib/systemd/system/thor-android-windows.service \
+for f in usr/bin/thor-android usr/libexec/thor/{android-windows,android-setup,pond-start,pond-session} usr/lib/systemd/system/thor-android-setup.service usr/lib/systemd/user/thor-android-news.service usr/lib/systemd/system/thor-android-windows.service \
     usr/lib/systemd/user/thor-android.service usr/share/polkit-1/rules.d/60-thor-android.rules usr/libexec/thor/android-bluetooth usr/lib/systemd/system/thor-android-bluetooth.service; do
     mode=0644; [[ -x $f ]] && mode=0755; install -D -m $mode "$f" "/$f"
 done
@@ -60,8 +60,8 @@ else
     sed -i 's/^def host():/def is_32bit_capable():\n    return False\n\n&/' /usr/lib/waydroid/tools/helpers/arch.py; rm -rf /usr/lib/waydroid/tools/helpers/__pycache__/arch*
     # No graphics chip here: Waydroid has to know before it starts.
     mkdir -p /etc/waydroid-extra
-    sed -i 's|^    sudo waydroid upgrade --offline|    sudo /usr/bin/python3 -I -c "import configparser as c; p=\\"/var/lib/waydroid/waydroid.cfg\\"; x=c.ConfigParser(); x.read(p); x[\\"properties\\"][\\"ro.hardware.gralloc\\"]=\\"default\\"; x[\\"properties\\"][\\"ro.hardware.egl\\"]=\\"swiftshader\\"; x.write(open(p,\\"w\\"))"\n&|' /usr/bin/thor-android
-    grep -n -A1 swiftshader /usr/bin/thor-android
+    sed -i 's|^ *"persist.waydroid.suspend": "false",|&\n    "ro.hardware.gralloc": "default", "ro.hardware.egl": "swiftshader",|' /usr/libexec/thor/android-setup
+    grep -n -B2 -A2 swiftshader /usr/libexec/thor/android-setup
 fi
 mount -o remount,rw /sys/fs/cgroup 2>/dev/null || true
 chown -R armada: /var/home/armada
