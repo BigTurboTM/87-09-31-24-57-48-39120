@@ -9,7 +9,7 @@ def raw(cmd, seconds=40):
     except subprocess.TimeoutExpired: return "TIMED OUT"
 
 def ui(show=True):
-    out = raw("uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1; cat /data/local/tmp/ui.xml")
+    out = raw("rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml 2>&1; cat /data/local/tmp/ui.xml")
     found = []
     try:
         for n in ET.fromstring(out[out.index("<?xml"):]).iter("node"):
@@ -31,6 +31,9 @@ def tap(pattern, seconds=20, kind=None):
         time.sleep(1)
     print("NOT FOUND", pattern, flush=True); ui(); return False
 
+def window():
+    return next((w for w in d.windows() if w["app_id"].startswith("waydroid.org.mozilla")), None)
+
 def phone(name):
     """Scan the QR code on the screen, as a phone would."""
     for attempt in range(6):
@@ -50,6 +53,7 @@ def phone(name):
 
 def main():
     begin()
+    sh("sudo ln -sf /usr/bin/true /usr/bin/xdg-open")
     log = open("/results/setup.log", "w")
     setup = subprocess.Popen(["thor-android", "setup"], stdin=subprocess.PIPE, stdout=log, stderr=log, text=True)
     setup.stdin.write("y\n"); setup.stdin.flush()
@@ -65,7 +69,9 @@ def main():
     sh("cp /way/fenix.apk /var/home/armada/; waydroid app install /var/home/armada/fenix.apk", 180)
     d.wait("Firefox is there", lambda: "org.mozilla.firefox" in raw("pm list packages"), 90)
     sh("cd /tmp; /way/phone/softtoken create /tmp/token")
-    raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox"); time.sleep(30); picture("site"); ui()
+    if setup.poll() is None: setup.kill()
+    print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); time.sleep(25); picture("first"); tasks()
+    if not window(): sh("setsid -f thor-android open org.mozilla.firefox >/tmp/open 2>&1; sleep 15; cat /tmp/open"); print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); time.sleep(15); picture("site"); ui()
     tap("example_username|username", kind="EditText"); time.sleep(1); raw("input text thor"); time.sleep(1); picture("typed")
     if not tap("^register$"): return
     time.sleep(6); picture("register"); ui()
