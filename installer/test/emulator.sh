@@ -116,7 +116,7 @@ shown "Linux is installed"
 picture installed
 adb shell ls /sdcard/Download
 adb shell cat /data/local/tmp/root.log | cut -c1-200
-adb logcat -d | grep -E "AndroidRuntime|$app.*(rror|xception)" | tail -20
+adb logcat -d | grep -E "AndroidRuntime|$app.*(rror|xception)" | tail -20 || true
 
 # What is on the disk now, read inside the emulator, which keeps changes in a file of its own.
 disk=$(adb shell readlink /dev/block/by-name/userdata | tr -d '\r')

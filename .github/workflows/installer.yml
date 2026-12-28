@@ -11,14 +11,11 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  storage:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Test
-        run: python3 -m unittest tests.test_installer tests.test_install_steps tests.test_install_app
 
       - name: Check and install on a real F2FS
         run: |
@@ -28,6 +25,15 @@ jobs:
           # Some runner kernels keep F2FS in a package of its own.
           sudo modprobe f2fs || { sudo apt-get install -yq "linux-modules-extra-$(uname -r)" >/dev/null && sudo modprobe f2fs; }
           sudo installer/test/real-f2fs.sh
+
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test
+        run: python3 -m unittest tests.test_installer tests.test_install_steps tests.test_install_app
 
       # For the emulator, and signed with a key that is thrown away.
       - name: Build the app
