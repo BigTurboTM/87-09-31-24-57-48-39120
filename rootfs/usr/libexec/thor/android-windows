@@ -23,6 +23,11 @@ ATTACH = os.environ.get("THOR_ATTACH", "lxc-attach -P /var/lib/waydroid/lxc -n w
 SETTLE = 0.12
 # An app that starts over in its new size gets a new window within this time.
 RESTART = 5
+# How often it asks for this Thor's ID at Google, which is there once Android was online.
+ASK_FOR_ID = 20
+# Waydroid's own shell, as sqlite3 needs all of Android's environment.
+ID = ("waydroid", "shell", "--", "sh", "-c", "sqlite3 /data/data/com.google.android.gsf/databases/gservices.db "
+      "'select value from main where name = \"android_id\";'")
 SETTINGS = (
     # The desktop has a keyboard. niri hides the empty window that Android's own still has.
     "cmd settings put secure show_ime_with_hard_keyboard 0",
@@ -110,6 +115,20 @@ def screen(android):
     if sizes:
         width, height = max(sizes, key=lambda size: size[0] * size[1])
         android.run(f"setprop persist.waydroid.width {width}; setprop persist.waydroid.height {height}")
+
+
+def save_id():
+    """Write the ID down for `thor-android register`. False if there is none yet."""
+    try:
+        said = subprocess.run(ID, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, check=False).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if not (found := re.fullmatch(r"\d{5,}", said.strip())):
+        return False
+    new = RUN / "id.new"
+    new.write_text(found[0] + "\n")
+    new.replace(RUN / "id")
+    return True
 
 
 class Windows:
@@ -217,8 +236,13 @@ def main():
 
     buffer = b""
     due, tries = None, 0
+    ask_id = time.monotonic()
     while True:
-        left = None if due is None else max(0, due - time.monotonic())
+        # Windows come first.
+        if due is None and ask_id is not None and time.monotonic() >= ask_id:
+            ask_id = None if save_id() else time.monotonic() + ASK_FOR_ID
+        next_time = ask_id if due is None else due
+        left = None if next_time is None else max(0, next_time - time.monotonic())
         if select.select([events], [], [], left)[0]:
             data = events.recv(65536)
             if not data:
@@ -228,6 +252,8 @@ def main():
             for line in lines:
                 if line and windows.event(json.loads(line)):
                     due, tries = time.monotonic() + SETTLE, 0
+            continue
+        if due is None or time.monotonic() < due:
             continue
         windows.share_gamepad()
         due = None
