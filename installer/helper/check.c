@@ -4,127 +4,12 @@
 //
 // Prints one line of key=value pairs separated by '|', because some root services return only the first line.
 #define _GNU_SOURCE
-#include <errno.h>
-#include <fcntl.h>
-#include <inttypes.h>
-#include <limits.h>
-#include <stdarg.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <dirent.h>
-#include <sys/ioctl.h>
-#include <sys/stat.h>
 #include <sys/statvfs.h>
-#include <sys/sysmacros.h>
 #include <sys/utsname.h>
-#include <unistd.h>
 
-#define F2FS_IOC_RESIZE_FS _IOW(0xf5, 16, uint64_t)
-#define BLKSSZGET _IO(0x12, 104)
-#define BLKGETSIZE64 _IOR(0x12, 114, size_t)
+#include "common.h"
+
 #define BLKROGET _IO(0x12, 94)
-
-static const char *by_name = "/dev/block/by-name";
-static const char *data_dir = "/data";
-
-static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
-static uint64_t le64(const uint8_t *p) { return le32(p) | (uint64_t)le32(p + 4) << 32; }
-
-static void put(const char *key, const char *format, ...) __attribute__((format(printf, 2, 3)));
-static void put(const char *key, const char *format, ...)
-{
-	char value[512];
-	va_list args;
-
-	va_start(args, format);
-	vsnprintf(value, sizeof(value), format, args);
-	va_end(args);
-	for (char *c = value; *c; c++)
-		if (*c == '|' || (unsigned char)*c < ' ')
-			*c = ' ';
-	printf("%s=%s|", key, value);
-}
-
-static int read_text(const char *path, char *text, size_t size)
-{
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
-	ssize_t n = fd < 0 ? -1 : read(fd, text, size - 1);
-
-	if (fd >= 0)
-		close(fd);
-	text[n > 0 ? n : 0] = 0;
-	text[strcspn(text, "\n")] = 0;
-	return n > 0 ? 0 : -1;
-}
-
-static int read_at(int fd, void *buffer, size_t size, uint64_t at)
-{
-	for (size_t done = 0; done < size;) {
-		ssize_t n = pread(fd, (char *)buffer + done, size - done, at + done);
-		if (n <= 0)
-			return -1;
-		done += n;
-	}
-	return 0;
-}
-
-static uint32_t crc32(const uint8_t *p, size_t size)
-{
-	uint32_t crc = ~0u;
-
-	while (size--) {
-		crc ^= *p++;
-		for (int bit = 0; bit < 8; bit++)
-			crc = crc >> 1 ^ (crc & 1 ? 0xedb88320 : 0);
-	}
-	return ~crc;
-}
-
-// The kernel's name of a block device, whatever its node is called.
-static int kernel_name(const char *node, char name[NAME_MAX + 1])
-{
-	struct stat st;
-	char link[64], target[PATH_MAX];
-	ssize_t n;
-
-	if (stat(node, &st) || !S_ISBLK(st.st_mode))
-		return -1;
-	snprintf(link, sizeof(link), "/sys/dev/block/%u:%u", major(st.st_rdev), minor(st.st_rdev));
-	n = readlink(link, target, sizeof(target) - 1);
-	if (n <= 0)
-		return -1;
-	target[n] = 0;
-	return snprintf(name, NAME_MAX + 1, "%s", strrchr(target, '/') ? strrchr(target, '/') + 1 : target) > NAME_MAX ? -1 : 0;
-}
-
-static uint64_t sectors_of(const char *name)
-{
-	char path[PATH_MAX], text[64];
-
-	snprintf(path, sizeof(path), "/sys/class/block/%s/size", name);
-	return read_text(path, text, sizeof(text)) ? 0 : strtoull(text, NULL, 10);
-}
-
-// The one device that a mapping (dm-N) lies on, or an error if there are none or several.
-static int only_slave(const char *name, char slave[NAME_MAX + 1])
-{
-	char path[PATH_MAX];
-	int count = 0;
-	struct dirent *entry;
-	DIR *dir;
-
-	snprintf(path, sizeof(path), "/sys/class/block/%s/slaves", name);
-	dir = opendir(path);
-	while (dir && (entry = readdir(dir)))
-		if (entry->d_name[0] != '.') {
-			snprintf(slave, NAME_MAX + 1, "%s", entry->d_name);
-			count++;
-		}
-	if (dir)
-		closedir(dir);
-	return count == 1 ? 0 : -1;
-}
 
 // F2FS keeps two copies of its description. Android's fsck notes the kernel's version and the time in only one of them,
 // so on a healthy device they differ there, and in the checksum if there is one.
@@ -140,21 +25,12 @@ static int same_f2fs(uint8_t *a, uint8_t *b)
 
 static void check_data(const char *userdata)
 {
-	char line[PATH_MAX * 2], source[PATH_MAX] = "", type[64] = "", name[NAME_MAX + 1] = "", below[NAME_MAX + 1] = "";
-	FILE *mounts = fopen("/proc/self/mounts", "re");
+	char source[PATH_MAX], type[64], name[NAME_MAX + 1] = "", below[NAME_MAX + 1] = "";
 	uint64_t impossible = UINT64_MAX;
 	struct statvfs space;
 	int fd;
 
-	while (mounts && fgets(line, sizeof(line), mounts)) {
-		char from[PATH_MAX], at[PATH_MAX], kind[64];
-		if (sscanf(line, "%4095s %4095s %63s", from, at, kind) == 3 && !strcmp(at, data_dir)) {
-			strcpy(source, from);
-			strcpy(type, kind);
-		}
-	}
-	if (mounts)
-		fclose(mounts);
+	data_mount(source, type);
 	put("data_type", "%s", type);
 	if (!kernel_name(source, name)) {
 		uint64_t mapped = sectors_of(name), whole = sectors_of(userdata);
@@ -176,7 +52,7 @@ static void check_data(const char *userdata)
 	fd = open(source, O_RDONLY | O_CLOEXEC);
 	if (fd >= 0) {
 		uint8_t sb[8192];
-		if (!read_at(fd, sb, sizeof(sb), 0) && le32(sb + 1024) == 0xf2f52010) {
+		if (!read_at(fd, sb, sizeof(sb), 0) && le32(sb + 1024) == F2FS_MAGIC) {
 			put("f2fs_blocks", "%" PRIu64, le64(sb + 1024 + 36));
 			put("f2fs_section", "%u", 512 * le32(sb + 1024 + 24));
 			put("f2fs_copies", "%s", same_f2fs(sb + 1024, sb + 5120) ? "same" : "differ");
@@ -194,44 +70,6 @@ static void check_data(const char *userdata)
 	} else {
 		put("shrink", "%s", strerror(errno));
 	}
-}
-
-struct table {
-	uint8_t header[4096], *entries;
-	uint64_t entries_at, first, last, other;
-	uint32_t count, size;
-};
-
-static int read_table(int fd, uint32_t sector, uint64_t at, struct table *t)
-{
-	uint32_t length, crc;
-
-	t->entries = NULL;
-	if (read_at(fd, t->header, sector, at * sector) || memcmp(t->header, "EFI PART", 8))
-		return -1;
-	length = le32(t->header + 12);
-	crc = le32(t->header + 16);
-	if (length < 92 || length > sector || le64(t->header + 24) != at)
-		return -1;
-	memset(t->header + 16, 0, 4);
-	if (crc32(t->header, length) != crc)
-		return -1;
-	t->other = le64(t->header + 32);
-	t->first = le64(t->header + 40);
-	t->last = le64(t->header + 48);
-	t->entries_at = le64(t->header + 72);
-	t->count = le32(t->header + 80);
-	t->size = le32(t->header + 84);
-	if (t->size < 128 || t->size > 4096 || !t->count || t->count > 1024)
-		return -1;
-	t->entries = malloc((size_t)t->count * t->size);
-	if (!t->entries || read_at(fd, t->entries, (size_t)t->count * t->size, t->entries_at * sector) ||
-	    crc32(t->entries, (size_t)t->count * t->size) != le32(t->header + 88)) {
-		free(t->entries);
-		t->entries = NULL;
-		return -1;
-	}
-	return 0;
 }
 
 static void check_table(const char *disk)
@@ -263,9 +101,7 @@ static void check_table(const char *disk)
 	main_ok = !read_table(fd, sector, 1, &main_copy);
 	spare_ok = !read_table(fd, sector, bytes / sector - 1, &spare);
 	put("table", "%s", !main_ok && !spare_ok ? "none" : !main_ok ? "main copy damaged" : !spare_ok ? "spare copy damaged"
-		: main_copy.count != spare.count || main_copy.size != spare.size || main_copy.last != spare.last ||
-		  memcmp(main_copy.header + 56, spare.header + 56, 16) ||
-		  memcmp(main_copy.entries, spare.entries, (size_t)spare.count * spare.size) ? "copies differ" : "good");
+		: !same_tables(&main_copy, &spare) ? "copies differ" : "good");
 	t = main_ok ? &main_copy : &spare;
 	if (main_ok || spare_ok) {
 		for (int pass = 0; pass < 2; pass++)
@@ -277,11 +113,7 @@ static void check_table(const char *disk)
 					free_slots += !pass;
 					continue;
 				}
-				for (int c = 0; c < 36; c++) {
-					uint8_t low = entry[56 + 2 * c], high = entry[57 + 2 * c];
-					name[c] = high || low > '~' ? '?' : low;
-				}
-				name[36] = 0;
+				entry_name(entry, name);
 				if (!pass && !strcmp(name, "userdata")) {
 					userdatas++;
 					userdata_first = le64(entry + 32);
@@ -331,9 +163,8 @@ static void check_bootloader(const char *key, const char *node)
 
 int main(int argc, char **argv)
 {
-	char userdata[NAME_MAX + 1] = "", disk[PATH_MAX] = "", path[PATH_MAX], link[PATH_MAX], text[256];
+	char userdata[NAME_MAX + 1] = "", disk[PATH_MAX] = "", path[PATH_MAX], text[256];
 	struct utsname kernel;
-	ssize_t n;
 
 	if (argc == 3 && !strcmp(argv[1], "table")) {
 		check_table(argv[2]);
@@ -355,13 +186,7 @@ int main(int argc, char **argv)
 		put("userdata", "%s", userdata);
 	check_data(userdata);
 
-	// The disk is the partition's parent in sysfs.
-	snprintf(path, sizeof(path), "/sys/class/block/%s", userdata);
-	n = *userdata ? readlink(path, link, sizeof(link) - 1) : -1;
-	if (n > 0) {
-		link[n] = 0;
-		*strrchr(link, '/') = 0;
-		snprintf(disk, sizeof(disk), "/dev/block/%s", strrchr(link, '/') + 1);
+	if (!disk_of(userdata, disk)) {
 		put("disk", "%s", disk);
 		check_table(disk);
 		check_writable("write_disk", disk);
