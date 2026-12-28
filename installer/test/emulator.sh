@@ -6,11 +6,12 @@ set -euo pipefail
 apk=$1 pictures=$2
 app=io.github.bigturbotm.installer
 export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
-mkdir -p "$pictures"
+export ANDROID_AVD_HOME=${ANDROID_AVD_HOME:-$HOME/.android/avd}
+mkdir -p "$pictures" "$ANDROID_AVD_HOME"
 echo no | avdmanager create avd -n check -k "system-images;android-33;google_apis;x86_64" --force >/dev/null
 # About the Thor's top screen.
 printf 'hw.lcd.width=1920\nhw.lcd.height=1080\nhw.lcd.density=%s\nhw.initialOrientation=landscape\nhw.ramSize=4096\n' \
-    "${DENSITY:-400}" >>"${ANDROID_AVD_HOME:-$HOME/.android/avd}/check.avd/config.ini"
+    "${DENSITY:-400}" >>"$ANDROID_AVD_HOME/check.avd/config.ini"
 emulator -avd check -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >"$pictures/emulator.log" 2>&1 &
 trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
 timeout 300 adb wait-for-device
