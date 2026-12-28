@@ -1,0 +1,80 @@
+#!/usr/bin/python3
+"""Throwaway: do Android apps open after a restart?"""
+import sys
+sys.path.insert(0, "/spike")
+from common import *
+
+READY = pathlib.Path("/run/thor-android/ready")
+window = lambda pkg: next((w for w in d.windows() if w["app_id"] == f"waydroid.{pkg}"), None)
+APPS = "com.android.calculator2", "com.android.settings", "org.lineageos.etar"
+results = []
+
+
+def state():
+    sh("thor-android; waydroid status; ls /run/thor-android; systemctl is-active thor-android-windows waydroid-container")
+    android("getprop | grep -E 'waydroid|boot_completed|bootanim|zygote|surfaceflinger|composer' | grep -v product")
+    tasks()
+
+
+def logs():
+    android("logcat -d -b all -t 6000 | grep -iE 'FATAL|died|crash|hwcomposer|wayland-hwc|HWC|hotplug|SurfaceFlinger|ActivityTaskManager|DisplayManager|WaydroidPlat' | tail -90", 90)
+    sh("cat ~/.local/share/waydroid/data/waydroid_hwc_wayland_error.txt")
+
+
+def try_apps(label):
+    good = 0
+    for app in APPS:
+        began = time.time()
+        sh(f"timeout 60 thor-android open {app}", 70)
+        while time.time() < began + 15 and not window(app):
+            time.sleep(0.1)
+        opened = time.time() - began
+        if not window(app):
+            results.append(f"{label}: {app} NEVER OPENED"); print(results[-1], flush=True); continue
+        time.sleep(6)
+        stays = bool(window(app)); good += stays
+        results.append(f"{label}: {app} opened after {opened:.1f} s, still there: {stays}"); print(results[-1], flush=True)
+    show(); state()
+    if good < len(APPS):
+        logs(); picture(label.replace(" ", "-"))
+    for one in d.windows(): sh(f"niri msg action close-window --id {one['id']}")
+    time.sleep(2)
+
+
+def restart(label, wait=True):
+    print(f"\n#### {label}", flush=True)
+    sh("systemctl --user restart thor-android", 60)
+    began = time.time()
+    if wait:
+        if not d.wait("Android is ready", READY.exists, 150):
+            state(); logs(); results.append(f"{label}: never ready"); return
+        print(f"      after {time.time() - began:.0f} s")
+    try_apps(label)
+
+
+def scale(x):
+    sh(f"niri msg output {d.TOP} scale {x}"); time.sleep(2)
+    sh("niri msg -j outputs | jq -c '.[]|[.name,.logical]'")
+
+
+def main():
+    begin()
+    sh("sed 's/{1..60}/1/' /usr/bin/thor-android >/tmp/setup; yes '' | timeout 200 bash /tmp/setup setup 2>&1 | tail -30", 220)
+    d.wait("Android is ready", READY.exists, 90)
+    if not READY.exists():
+        state(); logs(); return
+    try_apps("after setup")
+    restart("plain restart")
+    restart("opened at once", wait=False)
+    scale(1.5)
+    restart("first after scale change")
+    restart("second after scale change")
+    scale(2.25)
+    restart("first after scale back", wait=False)
+    restart("second after scale back")
+    sh("sudo lxc-stop -P /var/lib/waydroid/lxc -n waydroid -k; sudo systemctl kill -s KILL waydroid-container; systemctl --user stop thor-android", 60)
+    restart("after a hard stop")
+    print("\nRESULTS\n" + "\n".join(results))
+
+
+main()
