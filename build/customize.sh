@@ -109,6 +109,13 @@ for profile in eco balanced; do
     sed -i "${range}s/^cpu_governor=conservative\$/cpu_governor=schedutil/" "$profiles"
 done
 
+# --- Short realtime jobs don't need the fastest core at full speed ---
+# rootfs/usr/lib/sysctl.d/60-thor-power.conf has the setting, this kernel option reads it.
+grep -qx 'CONFIG_UCLAMP_TASK=y' "/usr/lib/modules/$kver/config" || die "the kernel can't set a speed for realtime jobs any more"
+if grep -rqs 'sched_util_clamp_min_rt_default' /usr/lib/sysctl.d; then
+    echo "::warning::Armada sets the speed of realtime jobs itself now: compare it with ours"
+fi
+
 # --- Battery estimates for Steam ---
 # Ours is a rewrite, so a new version of Armada's has to be looked at first.
 estimates=/usr/libexec/armada/armada-steam-charging-eta

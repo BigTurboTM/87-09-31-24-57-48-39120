@@ -2,11 +2,13 @@
 
 import json
 import os
+import re
 import runpy
 import struct
 import subprocess
 import tarfile
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -18,6 +20,7 @@ SUSPEND = REPO / "rootfs/usr/libexec/thor/suspend"
 INTERCEPT = REPO / "rootfs/usr/libexec/armada/inputplumber-intercept"
 TOUCH = REPO / "rootfs/usr/libexec/thor/use-touch-driver"
 SCHEDUTIL = REPO / "rootfs/usr/libexec/thor/use-schedutil"
+BATTERY = REPO / "rootfs/usr/bin/thor-battery"
 LAYER = REPO / "build/make-layer.py"
 CONVERTERS = REPO / "build/free-converters.py"
 BACKGROUND = REPO / "rootfs/usr/bin/thor-background"
@@ -190,6 +193,59 @@ class SchedutilTest(Case):
     def test_no_saved_profiles(self):
         self.assertEqual(self.run_tool(SCHEDUTIL).returncode, 0)
         self.assertFalse((self.root / "etc/armada/power-profiles.conf").exists())
+
+
+class BatteryTest(Case):
+    START = 1_800_000_000
+
+    def history(self, kind, rows, name="Thor"):
+        self.put(f"var/lib/upower/history-{kind}-{name}.dat",
+                 "".join(f"{self.START + at}\t{value:.3f}\t{state}\n" for at, value, state in rows))
+
+    def show(self, journal=(), boots=()):
+        self.put("journal", "".join(json.dumps(entry) + "\n" for entry in journal))
+        self.put("boots", json.dumps(list(boots)))
+        self.put("bin/journalctl", f"#!/bin/sh\ncase \"$*\" in *--list-boots*) cat {self.root}/boots ;; "
+                                   f"*) cat {self.root}/journal ;; esac\n", 0o755)
+        done = self.run_tool(BATTERY, "--days", "100000", TZ="UTC", HOME=str(self.root / "home"),
+                             PATH=f"{self.root}/bin:{os.environ['PATH']}")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return [re.split(r"  +", line.strip()) for line in done.stdout.splitlines()[1:]]
+
+    def entry(self, at, message, boot="a"):
+        return {"__REALTIME_TIMESTAMP": str((self.START + at) * 1_000_000), "MESSAGE_ID": message, "_BOOT_ID": boot}
+
+    def test_tells_modes_downloads_and_sleep_apart(self):
+        self.history("rate", [(0, 0, "unknown")] + [(at, 3 if at < 1200 else 15, "discharging")
+                                                    for at in range(0, 3601, 60)]
+                     # Asleep for two hours, then awake again.
+                     + [(at, 2, "discharging") for at in range(10800, 11401, 60)]
+                     + [(11460, 20, "charging"), (12000, 20, "charging")])
+        self.history("charge", [(0, 80, "discharging"), (1200, 78, "discharging"), (2400, 60, "discharging"),
+                                (3600, 41, "discharging"), (10800, 40, "discharging")])
+        # A controller's battery is not ours.
+        self.history("rate", [(0, 1, "discharging")], "Pad")
+        lines = [f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(self.START + at))}] Current download rate: {speed} Mbps\n"
+                 for at, speed in [(600, "0.000"), *((at, "512.250") for at in range(2520, 3601, 60))]]
+        self.put("home/.local/share/Steam/logs/content_log.txt", "".join(lines))
+        # The battery ran out in Game Mode: it never says that it stopped.
+        rows = self.show([self.entry(1200, "39f53479d3a045ac8e11786248231fbf")],
+                         [{"boot_id": "a", "last_entry": (self.START + 3600) * 1_000_000}])
+        self.assertEqual([row[1:] for row in rows], [
+            ["Desktop Mode", "20", "80% to 78%", "3.0 W"],
+            ["Game Mode", "20", "78% to 60%", "15.0 W"],
+            ["Game Mode, downloading", "20", "60% to 41%", "15.0 W"],
+            ["Desktop Mode", "11", "40% to 40%", "2.0 W"]])
+
+    def test_game_mode_ends_with_its_stop(self):
+        self.history("rate", [(at, 4, "discharging") for at in range(0, 1201, 60)])
+        rows = self.show([self.entry(0, "39f53479d3a045ac8e11786248231fbf"),
+                          self.entry(600, "9d1aaa27d60140bd96365438aad20286")])
+        self.assertEqual([row[1] for row in rows], ["Game Mode", "Desktop Mode"])
+
+    def test_no_history(self):
+        done = self.run_tool(BATTERY)
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
 
 
 class BackgroundTest(Case):

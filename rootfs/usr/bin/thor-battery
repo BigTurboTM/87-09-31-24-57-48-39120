@@ -1,0 +1,143 @@
+#!/usr/bin/python3 -I
+"""Show what used the battery in the last days, and how fast.
+
+Nothing is measured for this. It reads what the system wrote down anyway: UPower's
+battery history, when Game Mode ran, and Steam's download log.
+"""
+
+import argparse
+import bisect
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(os.environ.get("THOR_ROOT", "/"))
+HISTORY = ROOT / "var/lib/upower"
+STEAM_LOG = Path(os.environ.get("HOME", "/")) / ".local/share/Steam/logs/content_log.txt"
+GAME_MODE = "gamescope-session-plus@steam.service"
+# systemd's ids for: started, stopped, ended by itself, failed.
+STARTED = "39f53479d3a045ac8e11786248231fbf"
+ENDED = ("9d1aaa27d60140bd96365438aad20286", "7ad2d189f7e94e70a38c781354912448",
+         "d9b373ed55a64feb8242e02dbe79a49c")
+# UPower looks every two minutes at least, so a longer silence means asleep or off.
+SILENCE = 10 * 60
+# Steam logs its speed now and then during a download.
+DOWNLOAD = 2 * 60
+
+
+def history(kind):
+    """The Thor's own battery: [(time, value, state)], without other devices' batteries."""
+    best = []
+    for path in HISTORY.glob(f"history-{kind}-*.dat"):
+        rows = []
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            fields = line.split("\t")
+            try:
+                rows.append((int(fields[0]), float(fields[1]), fields[2].strip()))
+            except (IndexError, ValueError):
+                continue
+        # UPower writes "unknown" with a zero each time it starts.
+        rows = sorted(row for row in rows if row[2] != "unknown")
+        if sum(row[2] == "discharging" for row in rows) > sum(row[2] == "discharging" for row in best):
+            best = rows
+    return best
+
+
+def journal(*arguments):
+    done = subprocess.run(["journalctl", "-q", "--no-pager", "-o", "json", *arguments],
+                          stdout=subprocess.PIPE, text=True, check=False)
+    return done.stdout
+
+
+def game_mode():
+    """When Game Mode ran: [(start, end)]."""
+    boots = {}
+    for boot in json.loads(journal("--list-boots") or "[]"):
+        boots[boot["boot_id"]] = boot["last_entry"] / 1e6
+    periods, start, boot = [], None, None
+    for line in journal(f"USER_UNIT={GAME_MODE}").splitlines():
+        entry = json.loads(line)
+        now, message = int(entry["__REALTIME_TIMESTAMP"]) / 1e6, entry.get("MESSAGE_ID")
+        if start is not None and entry.get("_BOOT_ID") != boot:
+            # An empty battery ends it without a word.
+            periods.append((start, boots.get(boot, start)))
+            start = None
+        if message == STARTED and start is None:
+            start, boot = now, entry.get("_BOOT_ID")
+        elif message in ENDED and start is not None:
+            periods.append((start, now))
+            start = None
+    if start is not None:
+        periods.append((start, boots.get(boot, time.time())))
+    return periods
+
+
+def downloads():
+    """When Steam was downloading: sorted times."""
+    times = []
+    for path in (STEAM_LOG.with_name("content_log.previous.txt"), STEAM_LOG):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for stamp, speed in re.findall(r"^\[([\d-]+ [\d:]+)\].*download rate: ([\d.]+)", text, re.M):
+            if float(speed) > 1:
+                times.append(time.mktime(time.strptime(stamp, "%Y-%m-%d %H:%M:%S")))
+    return sorted(times)
+
+
+def near(times, moment):
+    place = bisect.bisect(times, moment)
+    return any(abs(other - moment) <= DOWNLOAD for other in times[max(place - 1, 0):place + 1])
+
+
+def spans(rates, periods, loads):
+    """Stretches of time on battery with the same thing going on: [what, start, end, joules]."""
+    found = []
+    for (begin, watts, state), (end, _, _) in zip(rates, rates[1:]):
+        if state != "discharging" or end - begin > SILENCE:
+            continue
+        middle = (begin + end) / 2
+        what = "Game Mode" if any(a <= middle <= b for a, b in periods) else "Desktop Mode"
+        if near(loads, middle):
+            what += ", downloading"
+        if found and found[-1][0] == what and found[-1][2] == begin:
+            found[-1][2] = end
+            found[-1][3] += watts * (end - begin)
+        else:
+            found.append([what, begin, end, watts * (end - begin)])
+    return found
+
+
+def percent(charges, moment):
+    place = bisect.bisect([row[0] for row in charges], moment)
+    return charges[max(place - 1, 0)][1] if charges else float("nan")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="thor-battery", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--days", type=float, default=7, help="how far back to look, 7 at most")
+    args = parser.parse_args()
+    oldest = time.time() - args.days * 86400
+    rates = [row for row in history("rate") if row[0] >= oldest]
+    charges = history("charge")
+    if not rates:
+        print("thor-battery: no battery history yet", file=sys.stderr)
+        return 1
+    print(f"{'When':<20}{'What':<27}{'Minutes':>7}  {'Battery':<13}{'Power':>7}")
+    for what, begin, end, joules in spans(rates, game_mode(), downloads()):
+        if end - begin < 180:
+            continue
+        when = time.strftime("%a %d %H:%M", time.localtime(begin)) + time.strftime("-%H:%M", time.localtime(end))
+        battery = f"{percent(charges, begin):.0f}% to {percent(charges, end):.0f}%"
+        print(f"{when:<20}{what:<27}{(end - begin) / 60:>7.0f}  {battery:<13}{joules / (end - begin):>5.1f} W")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
