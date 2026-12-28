@@ -61,6 +61,7 @@ if [[ $what == shrink ]]; then
     link_disk
     # Android's own /data stays as it is outside of that shell.
     adb push "$here/shrink-again.sh" /dev/shrink-again.sh >/dev/null
+    echo "panic_on_warn: $(adb shell cat /proc/sys/kernel/panic_on_warn), panic_on_oops: $(adb shell cat /proc/sys/kernel/panic_on_oops)"
     adb shell "cp \$(find /data/app -name libinstall.so) /dev/install; chmod 755 /dev/install
         unshare -m sh -c 'mount -o rprivate none / || mount -o private,rec none / || mount --make-rprivate /
             if grep -q shared: /proc/self/mountinfo; then echo FAIL: not private; exit 1; fi

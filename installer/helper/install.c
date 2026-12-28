@@ -526,6 +526,8 @@ static void shrink(const struct layout *l)
 	    (strcmp(name, userdata) && (only_slave(name, below) || strcmp(below, userdata))))
 		fail("android", "its storage is laid out in an unknown way");
 	fd = open_or_fail(data_dir, O_RDONLY | O_DIRECTORY);
+	// The kernel only warns about the bug that f2fs.h is about, again and again until the restart. Some are set to crash then.
+	write_text("/proc/sys/kernel/panic_on_warn", "0");
 	if (before > room) {
 		// The kernel refuses too if it doesn't fit. This keeps some room for Android to go on working.
 		if (fstatvfs(fd, &space))
