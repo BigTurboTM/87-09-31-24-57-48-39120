@@ -26,6 +26,29 @@ jobs:
           sudo modprobe f2fs || { sudo apt-get install -yq "linux-modules-extra-$(uname -r)" >/dev/null && sudo modprobe f2fs; }
           sudo installer/test/real-f2fs.sh
 
+  shrink:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Shrink again and again
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -yq f2fs-tools gdisk >/dev/null
+          sudo modprobe f2fs || { sudo apt-get install -yq "linux-modules-extra-$(uname -r)" >/dev/null && sudo modprobe f2fs; }
+          cc -O2 -o install installer/helper/install.c
+          truncate -s 2G disk
+          loop=$(sudo losetup -f --show disk)
+          sudo sgdisk -n1:0:0 -c1:userdata "$loop" >/dev/null
+          sudo losetup -d "$loop"
+          loop=$(sudo losetup -fP --show disk)
+          sudo mkdir -p /dev/block/by-name /data
+          sudo ln -s "$loop" "/dev/block/${loop##*/}"
+          sudo ln -s "${loop}p1" /dev/block/by-name/userdata
+          sudo sh installer/test/shrink-again.sh "$PWD/install" 20
+
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

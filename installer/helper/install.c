@@ -183,8 +183,12 @@ static void open_disk(int flags)
 		fail("io", "%s: %s", disk.node, strerror(errno));
 #endif
 	disk.sectors = bytes / disk.sector;
-	if (flock(disk.fd, LOCK_EX | LOCK_NB))
-		fail("busy", "another step is still running");
+	// Some systems lock a disk themselves for a moment after it was changed.
+	for (int tries = 0; flock(disk.fd, LOCK_EX | LOCK_NB); tries++) {
+		if (tries == 20)
+			fail("busy", "another step is still running");
+		usleep(100 * 1000);
+	}
 }
 
 // The partition table

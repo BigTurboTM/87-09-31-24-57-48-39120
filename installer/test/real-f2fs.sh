@@ -72,11 +72,12 @@ echo "The check is good, and it changed nothing."
 # The install. Files all over the storage, some of them in the part that Linux gets.
 MIB=$((1 << 20)) want=$((5 << 30)) esp=$((64 << 20)) boot=$((64 << 20))
 step() {
-    answer=$("$work/install" "$@")
+    # udev locks the disk for a moment after each change.
+    until answer=$("$work/install" "$@") && [[ $answer != "error=busy|"* ]]; do sleep 1; done
     [[ $answer == *"ok=1|end=1" ]] || fail "$1: $answer"
 }
 refused() {
-    answer=$("$work/install" "${@:2}")
+    until answer=$("$work/install" "${@:2}") && [[ $answer != "error=busy|"* ]]; do sleep 1; done
     [[ $answer == "error=$1|"* ]] || fail "$2 said: $answer"
 }
 value() { tr '|' '\n' <<<"$answer" | sed -n "s/^$1=//p"; }
@@ -93,14 +94,9 @@ echo "Plan: $answer"
 start=$(value start)
 layout=("$start" $esp $boot)
 refused android commit "${layout[@]}"
-dmesg -C
-shrunk=0
-time timeout 60 "$work/install" shrink "${layout[@]}" || shrunk=$?
-grep . /sys/fs/f2fs/dm-*/{pending_discard,gc_urgent,stat/sb_status} || true
-dmesg | tail -100
-[[ $shrunk == 0 ]]
-step shrink "${layout[@]}"
+time step shrink "${layout[@]}"
 echo "Shrink: $answer, Android has $(df -h --output=size,used /data | tail -1)"
+[[ $(value changed) == 1 ]] || fail "it was not shrunk"
 [[ $(cd /data && sha256sum file 7?) == "$files" ]] || fail "Android's files changed"
 
 # A small Linux: its three file systems, cut into pieces, over a disk that has other data there.

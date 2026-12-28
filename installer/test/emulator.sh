@@ -85,6 +85,12 @@ for disk in /sys/block/*; do
     for name in misc abl_a abl_b userdata; do n=$((n + 1)); ln -sf /dev/block/${disk##*/}$n /dev/block/by-name/$name; done
 done
 ls -l /dev/block/by-name'
+# First, whether this kernel, which is the Thor's but for the processor, can shrink an F2FS in use without harm. Android's
+# own /data stays as it is outside of that shell.
+adb push "$here/shrink-again.sh" /dev/shrink-again.sh >/dev/null
+adb shell "cp \$(find /data/app -name libinstall.so) /dev/install; mkdir -p /tmp; chmod 755 /dev/install
+    unshare -m sh /dev/shrink-again.sh /dev/install 10" | tee "$pictures/shrink.txt"
+grep -q "^10: .*ok=1" "$pictures/shrink.txt"
 adb reverse tcp:8099 tcp:8099
 adb shell pm grant $app android.permission.POST_NOTIFICATIONS
 
