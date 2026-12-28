@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 kind=$1
-for _ in {1..600}; do
+for _ in {1..1400}; do
     [[ -e /results/booting ]] && systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break
     sleep 0.2
 done

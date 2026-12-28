@@ -28,4 +28,4 @@ podman run -d --name thor-test --privileged --systemd=always --pids-limit=-1 \
     -v "$results:/results" -v "$pipes:/pipes" -v "$way:/way:ro" \
     -v "$data:/var/lib/waydroid" -v "$home:/var/home/armada" \
     --entrypoint /test/boot.sh "$image" >/dev/null
-podman exec thor-test /spike/inside.sh "$kind"
+podman exec thor-test /spike/inside.sh "$kind" || { podman logs thor-test 2>&1 | tail -20; exit 1; }
