@@ -5,17 +5,26 @@ set -euo pipefail
 data=${THOR_WAYDROID_DIR:-/var/lib/waydroid}
 home=${XDG_DATA_HOME:-$HOME/.local/share}
 ready=${THOR_ANDROID_DIR:-/run/thor-android}/ready
+# This Thor's ID at Google. android-windows writes it.
+id_file=${ready%/*}/id
 off=${XDG_CONFIG_HOME:-$HOME/.config}/thor/android-off
-# Waydroid's own server. Fedora's Waydroid wants to be told.
-source=https://ota.waydro.id
+lib=${THOR_LIB_DIR:-/var/lib/thor}
+# What the setup waits for, see /usr/libexec/thor/android-setup.
+progress=${THOR_RUN_DIR:-/run/thor}/android-setup
+state=${XDG_STATE_HOME:-$HOME/.local/state}/thor
+registered=$state/android-registered
+# In the app list until the Thor is registered.
+entry=$home/applications/thor-android-register.desktop
 register=https://www.google.com/android/uncertified
 
 usage() {
     cat >&2 <<END
-usage: thor-android [setup|on|off|id|update|remove]
+usage: thor-android [setup|register|on|off|id|update|remove]
 
   thor-android          whether Android is set up and running
-  thor-android setup    download Android with Google's apps, and set it up
+  thor-android setup    set Android up now. The Thor also does it by itself, unless
+                        Android was removed.
+  thor-android register tell Google about this Thor, which the Play Store needs once
   thor-android off      start Android only when one of its apps is opened. Nothing
                         arrives from its apps until then.
   thor-android on       start Android with the desktop again
@@ -32,7 +41,7 @@ die() { echo "${0##*/}: $*" >&2; exit 1; }
 # Waydroid writes this last.
 installed() { [[ -e $data/waydroid_base.prop ]]; }
 unit() { systemctl --user "$@" thor-android.service; }
-need_android() { installed || die "Android isn't set up yet. Run: thor-android setup"; }
+need_android() { installed || die "Android isn't set up yet. $(what_it_waits_for)"; }
 need_desktop() { niri msg version >/dev/null 2>&1 || die "this only works in the Pond desktop"; }
 is_package() { [[ $1 =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$ ]]; }
 
@@ -51,14 +60,7 @@ start() {
 }
 
 # The ID appears a little after Android first reached Google.
-android_id() {
-    local id
-    # shellcheck disable=SC2016
-    id=$(sudo waydroid shell -- sh -c \
-        'sqlite3 /data/data/com.google.android.gsf/databases/gservices.db "select value from main where name = \"android_id\";"' 2>/dev/null) || true
-    id=${id//[^0-9]/}
-    [[ -n $id ]] && echo "$id"
-}
+android_id() { [[ -s $id_file ]] && cat "$id_file"; }
 
 # Focuses the app's window, if it has one.
 focus() {
@@ -67,56 +69,46 @@ focus() {
     [[ -n $id ]] && niri msg action focus-window --id "$id"
 }
 
-write_settings() {
-    sudo /usr/bin/python3 -I - "$data/waydroid.cfg" <<'PY'
-import configparser, sys
-path = sys.argv[1]
-config = configparser.ConfigParser()
-config.read(path)
-if not config.has_section("properties"):
-    config.add_section("properties")
-config["properties"].update({
-    # A window for each app.
-    "persist.waydroid.multi_windows": "true",
-    # Android draws the title bars itself then, where android-windows can take them away.
-    "persist.wm.debug.caption_on_shell": "true",
-    # Otherwise it freezes a minute after the last window closed, and nothing arrives.
-    "persist.waydroid.suspend": "false",
-})
-with open(path, "w", encoding="utf-8") as f:
-    config.write(f)
-PY
-    sudo waydroid upgrade --offline
+what_it_waits_for() {
+    case $(cat "$progress" 2>/dev/null) in
+        internet) echo "It is waiting for the internet." ;;
+        metered) echo "It is waiting for a connection without a data limit." ;;
+        space) echo "It needs 8 GB of free space." ;;
+        reset) echo "It is waiting for the factory reset to free its space." ;;
+        download) echo "It is downloading." ;;
+        broken) echo "The download was damaged. It tries again after a restart." ;;
+        *) echo "It starts soon." ;;
+    esac
 }
 
 setup() {
-    local id=
     need_desktop
     if ! installed; then
-        (($(df --output=avail -B1G /var | tail -n 1) >= 8)) || die "Android needs 8 GB of free space"
         echo "This downloads Android with Google's apps, about 1.5 GB. It then uses about 4 GB,"
         echo "and about 1 GB of memory while the desktop runs."
         read -rp "Go on? [y/N] " answer
         [[ $answer == [yY]* ]] || exit 1
+        sudo rm -f -- "$lib/android-removed"
+        # What it has already stays.
+        sudo systemctl stop thor-android-setup.service
+        sudo /usr/libexec/thor/android-setup now || die "Android isn't set up yet. The Thor goes on by itself after a restart, or run this again"
     fi
-    unit stop 2>/dev/null || true
-    # Goes on where it stopped, if a download broke off.
-    if ! installed; then
-        sudo waydroid init --system_channel "$source/system" --vendor_channel "$source/vendor" --system_type GAPPS || true
-        installed || die "the download broke off. Run this again"
-    fi
-    write_settings
     echo "Starting Android. The first time takes a minute."
+    start
+    [[ -e $registered ]] || register
+}
+
+register() {
+    local id=
+    need_android
+    need_desktop
     start
     echo "Waiting for this Thor's ID from Google."
     for _ in {1..60}; do
         id=$(android_id) && break
         sleep 5
     done
-    if [[ -z $id ]]; then
-        echo "There is no ID yet. Is the Thor online? Later, run: thor-android id"
-        return
-    fi
+    [[ -n $id ]] || die "there is no ID yet. Is the Thor online? Later, run: thor-android register"
     cat <<END
 
 Google only lets devices into the Play Store that it knows. Register this one once:
@@ -128,36 +120,86 @@ END
     wl-copy "$id" || true
     # The browser stays open after this.
     setsid -f xdg-open "$register" >/dev/null 2>&1 || true
-    read -rp "Press Enter when it is registered. "
+    read -rp "Is it registered? [y/N] " answer
+    [[ $answer == [yY]* ]] || die "the Play Store doesn't work until then. Later, run: thor-android register"
+    mkdir -p "$state"
+    touch "$registered"
+    rm -f -- "$entry"
     unit restart
     wait_until_ready
     echo "Done. The Play Store is in the app list. If it still says that the device isn't"
     echo "certified, give Google half an hour, then restart the Thor."
 }
 
+# After the setup in the background: what only the user can do. Says each thing once.
+news() {
+    local answer
+    niri msg version >/dev/null 2>&1 || return 0
+    if ! installed; then
+        [[ $(cat "$progress" 2>/dev/null) == space && ! -e $state/android-no-space ]] || return 0
+        notify-send -a Android "Android needs 8 GB of free space" "It sets itself up once there is room." || return 0
+        mkdir -p "$state"
+        touch "$state/android-no-space"
+        return
+    fi
+    [[ -e $lib/android-new && ! -e $registered && ! -e $off ]] || return 0
+    start
+    [[ ! -e $entry ]] || return 0
+    # There is none before Android has reached Google.
+    until android_id >/dev/null; do
+        unit is-active --quiet || return 0
+        sleep 10
+    done
+    mkdir -p "${entry%/*}"
+    cat >"$entry" <<END
+[Desktop Entry]
+Type=Application
+Name=Set up Play Store
+Comment=Tell Google about this Thor
+Icon=waydroid
+Exec=kitty --hold thor-android register
+END
+    # Waits for a tap, or until it is gone.
+    answer=$(notify-send -a Android --action=default=Open "Android is ready" \
+        "The Play Store needs one more step. Tap here, or open Set up Play Store in the app list.") || return 0
+    # In the app list's way, as this service ends now and would take it along.
+    [[ $answer != default ]] || systemd-run --user --quiet --collect kitty --hold thor-android register
+}
+
 remove() {
-    installed || [[ -d $home/waydroid ]] || die "Android isn't set up"
+    installed || [[ -d $home/waydroid || ! -e $lib/android-removed ]] || die "Android isn't set up"
     [[ $home == /*/* ]] || die "bad data directory: $home"
     read -rp "Delete Android with all of its apps and their data? [y/N] " answer
     [[ $answer == [yY]* ]] || exit 1
     unit stop 2>/dev/null || true
-    sudo systemctl stop waydroid-container.service
+    sudo systemctl stop thor-android-setup.service waydroid-container.service
     # Android's files are mounted there while it runs, the user's data too.
     ! findmnt -rno TARGET | grep -q "^$data/" || die "Android is still running. Restart the Thor, then try again."
-    sudo find "$data" -xdev -mindepth 1 -delete
+    # Otherwise the next start would set it up again.
+    sudo mkdir -p "$lib"
+    sudo touch "$lib/android-removed"
+    [[ ! -d $data ]] || sudo find "$data" -xdev -mindepth 1 -delete
     sudo rm -rf --one-file-system -- "${home:?}/waydroid"
-    rm -f -- "$home"/applications/waydroid.*.desktop "$off"
+    rm -f -- "$home"/applications/waydroid.*.desktop "$off" "$entry" "$registered"
     echo "Android is gone. thor-android setup brings it back."
 }
 
 [[ $# -le 2 && $EUID -ne 0 ]] || usage
 case "${1:-}" in
     "")
-        installed || { echo "Android isn't set up. Run: thor-android setup"; exit; }
+        if ! installed; then
+            if [[ -e $lib/android-removed ]]; then
+                echo "Android was removed. To get it back, run: thor-android setup"
+            else
+                echo "Android sets itself up. $(what_it_waits_for)"
+            fi
+            exit
+        fi
         unit is-active --quiet && echo "Android is running." || echo "Android isn't running."
         [[ -e $off ]] && echo "It starts when one of its apps is opened." || echo "It starts with the desktop."
         ;;
     setup) setup ;;
+    register) register ;;
     on)
         need_android
         rm -f -- "$off"
@@ -183,6 +225,8 @@ case "${1:-}" in
         [[ -e $off ]] || unit start
         ;;
     remove) remove ;;
+    # thor-android-news.service.
+    news) news ;;
     # The app list and notifications use these two.
     open)
         is_package "${2:-}" || usage
