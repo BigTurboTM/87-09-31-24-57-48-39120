@@ -144,8 +144,8 @@ shown "Android starts as before."
 # As after the helper restarted Android to make room: the install goes on without the app being opened.
 adb shell "echo restart=yes >>/data/data/$app/files/install/install.properties; stop; setprop sys.boot_completed 0; start"
 timeout 300 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 1; done'
-timeout 180 bash -c "until adb shell cat /data/local/tmp/root.log | grep -q ' commit '; do sleep 1; done" ||
-    { echo "FAIL: the install did not go on by itself"; adb logcat -d | grep -iE "$app|AndroidRuntime" | tail -40; exit 1; }
+timeout 180 bash -c "until adb shell cat /data/local/tmp/root.log | grep -qw commit; do sleep 1; done" ||
+    { echo "FAIL: the install did not go on by itself"; adb logcat -d | grep -E "$app|Installer" | tail -40; exit 1; }
 adb shell am start -W -n $app/.MainActivity
 shown "Linux is installed"
 shown "The old boot menu is in Downloads"
