@@ -2,11 +2,13 @@
 
 import json
 import os
+import re
 import runpy
 import struct
 import subprocess
 import tarfile
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -18,6 +20,7 @@ SUSPEND = REPO / "rootfs/usr/libexec/thor/suspend"
 INTERCEPT = REPO / "rootfs/usr/libexec/armada/inputplumber-intercept"
 TOUCH = REPO / "rootfs/usr/libexec/thor/use-touch-driver"
 SCHEDUTIL = REPO / "rootfs/usr/libexec/thor/use-schedutil"
+BATTERY = REPO / "rootfs/usr/bin/thor-battery"
 LAYER = REPO / "build/make-layer.py"
 CONVERTERS = REPO / "build/free-converters.py"
 DOCK = REPO / "rootfs/usr/bin/thor-dock"
@@ -96,7 +99,7 @@ class SticksTest(Case):
     def setUp(self):
         super().setUp()
         self.params = self.root / "sys/module/rsinput/parameters"
-        for name, value in {"curve_left": 60, "curve_right": 60, "curve_bypass": 1,
+        for name, value in {"curve_left": 10, "curve_right": 10, "curve_bypass": 1,
                             "update_params": 0}.items():
             self.put(f"sys/module/rsinput/parameters/{name}", str(value))
         self.set_range(1408)
@@ -118,12 +121,12 @@ class SticksTest(Case):
 
     def test_sets_one_stick(self):
         self.run_tool(STICKS, "35", "right")
-        self.assertEqual((self.param("curve_left"), self.param("curve_right")), (60, 35))
+        self.assertEqual((self.param("curve_left"), self.param("curve_right")), (10, 35))
 
     def test_rejects_bad_strengths(self):
         for bad in ("101", "-1", "fast", "5.5"):
             self.assertNotEqual(self.run_tool(STICKS, "--", bad).returncode, 0, bad)
-        self.assertEqual(self.param("curve_left"), 60)
+        self.assertEqual(self.param("curve_left"), 10)
 
     def test_boot_applies_saved_curve_and_real_range(self):
         self.run_tool(STICKS, "20", "left")
@@ -132,7 +135,7 @@ class SticksTest(Case):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.param("curve_left"), 20)
         self.assertEqual(self.param("curve_bypass"), 0)
-        self.assertEqual((self.param("axis_leftx_min"), self.param("axis_righty_max")), (-1100, 1100))
+        self.assertEqual((self.param("axis_leftx_min"), self.param("axis_righty_max")), (-1045, 1045))
         self.assertEqual(self.param("update_params"), 1)
 
     def test_boot_keeps_a_calibration(self):
@@ -145,13 +148,23 @@ class SticksTest(Case):
         self.run_tool(STICKS, "boot")
         self.assertEqual(self.param("axis_leftx_max"), 1408)
 
+    def test_starts_afresh_after_the_old_curve(self):
+        self.put("etc/thor/sticks.conf", "left=60\nright=60\n")
+        self.run_tool(STICKS, "boot")
+        self.assertEqual((self.param("curve_left"), self.param("curve_right")), (10, 10))
+
+    def test_default_matches_the_driver(self):
+        header = (REPO / "driver/rsinput-curve.h").read_text(encoding="utf-8")
+        self.assertRegex(header, r"RSINPUT_CURVE_DEFAULT\t10\n")
+        self.assertIn("left: xbox (10)", self.run_tool(STICKS).stdout)
+
     def test_damaged_config_falls_back(self):
-        self.put("etc/thor/sticks.conf", "left=banana\nnonsense\nright=10\n")
+        self.put("etc/thor/stick-curve.conf", "left=banana\nnonsense\nright=30\n")
         self.assertEqual(self.run_tool(STICKS, "boot").returncode, 0)
-        self.assertEqual((self.param("curve_left"), self.param("curve_right")), (60, 10))
-        (self.root / "etc/thor/sticks.conf").write_bytes(b"\xff\xfe\x00")
+        self.assertEqual((self.param("curve_left"), self.param("curve_right")), (10, 30))
+        (self.root / "etc/thor/stick-curve.conf").write_bytes(b"\xff\xfe\x00")
         self.assertEqual(self.run_tool(STICKS, "boot").returncode, 0)
-        self.assertEqual(self.param("curve_right"), 60)
+        self.assertEqual(self.param("curve_right"), 10)
 
 
 class InterceptTest(Case):
@@ -218,6 +231,67 @@ class SchedutilTest(Case):
     def test_no_saved_profiles(self):
         self.assertEqual(self.run_tool(SCHEDUTIL).returncode, 0)
         self.assertFalse((self.root / "etc/armada/power-profiles.conf").exists())
+
+
+class BatteryTest(Case):
+    START = 1_800_000_000
+
+    def history(self, kind, rows, name="Thor"):
+        self.put(f"var/lib/upower/history-{kind}-{name}.dat",
+                 "".join(f"{self.START + at}\t{value:.3f}\t{state}\n" for at, value, state in rows))
+
+    def show(self, journal=(), boots=()):
+        self.put("journal", "".join(json.dumps(entry) + "\n" for entry in journal))
+        self.put("boots", json.dumps(list(boots)))
+        self.put("bin/journalctl", f"#!/bin/sh\ncase \"$*\" in *--list-boots*) cat {self.root}/boots ;; "
+                                   f"*) cat {self.root}/journal ;; esac\n", 0o755)
+        done = self.run_tool(BATTERY, "--days", "100000", TZ="UTC", HOME=str(self.root / "home"),
+                             PATH=f"{self.root}/bin:{os.environ['PATH']}")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        table, _, self.note = done.stdout.partition("\n\n")
+        return [re.split(r"  +", line.strip()) for line in table.splitlines()[1:]]
+
+    def entry(self, at, message, boot="a"):
+        return {"__REALTIME_TIMESTAMP": str((self.START + at) * 1_000_000), "MESSAGE_ID": message, "_BOOT_ID": boot}
+
+    def test_tells_modes_downloads_and_sleep_apart(self):
+        self.history("rate", [(0, 0, "unknown")] + [(at, 3 if at < 1200 else 15, "discharging")
+                                                    for at in range(0, 3601, 60)]
+                     # Asleep for two hours, then awake again.
+                     + [(at, 2, "discharging") for at in range(10800, 11401, 60)]
+                     + [(11460, 20, "charging"), (12000, 20, "charging")])
+        self.history("charge", [(0, 80, "discharging"), (1200, 78, "discharging"), (2400, 60, "discharging"),
+                                (3600, 41, "discharging"), (10800, 40, "discharging")])
+        # A controller's battery is not ours.
+        self.history("rate", [(0, 1, "discharging")], "Pad")
+        lines = [f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(self.START + at))}] Current download rate: {speed} Mbps\n"
+                 for at, speed in [(600, "0.000"), *((at, "512.250") for at in range(2520, 3601, 60))]]
+        self.put("home/.local/share/Steam/logs/content_log.txt", "".join(lines))
+        # The battery ran out in Game Mode: it never says that it stopped.
+        rows = self.show([self.entry(1200, "39f53479d3a045ac8e11786248231fbf")],
+                         [{"boot_id": "a", "last_entry": (self.START + 3600) * 1_000_000}])
+        self.assertEqual([row[1:] for row in rows], [
+            ["Desktop Mode", "20", "80% to 78%", "4%", "3.0 W"],
+            ["Game Mode", "20", "78% to 60%", "22%", "15.0 W"],
+            ["Game Mode, downloading", "20", "60% to 41%", "22%", "15.0 W"],
+            ["Desktop Mode", "11", "40% to 40%", "2%", "2.0 W"]])
+        self.assertEqual(self.note, "")
+
+    def test_game_mode_ends_with_its_stop(self):
+        self.history("rate", [(at, 4, "discharging") for at in range(0, 1201, 60)])
+        rows = self.show([self.entry(0, "39f53479d3a045ac8e11786248231fbf"),
+                          self.entry(600, "9d1aaa27d60140bd96365438aad20286")])
+        self.assertEqual([row[1] for row in rows], ["Game Mode", "Desktop Mode"])
+
+    def test_says_when_the_percentage_was_wrong(self):
+        self.history("rate", [(at, 7, "discharging") for at in range(0, 1801, 60)])
+        self.history("charge", [(0, 43, "discharging"), (1800, 3, "discharging")])
+        self.assertEqual(self.show()[0][1:], ["Desktop Mode", "30", "43% to 3%", "15%", "7.0 W"])
+        self.assertIn("it was wrong", self.note)
+
+    def test_no_history(self):
+        done = self.run_tool(BATTERY)
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
 
 
 class BackgroundTest(Case):
@@ -324,8 +398,8 @@ class UpdateTest(Case):
 ROOT = pathlib.Path(os.environ["THOR_ROOT"])
 def privileged_request(action):
     return json.loads((ROOT / "state.json").read_text())
-def privileged_operation(action):
-    (ROOT / "state.json").write_text((ROOT / "after.json").read_text())
+def privileged_command(action):
+    return [str(ROOT / "bin/update-os")]
 def confirm(message, yes):
     if not yes:
         raise RuntimeError("Cancelled")
@@ -336,6 +410,14 @@ def confirm(message, yes):
         self.put("usr/lib/armada/armada_tools.py", self.BACKEND)
         self.put("usr/share/thor/image", self.IMAGE + "\n")
         self.put("bin/skopeo", '#!/bin/sh\n[ -n "$NEWEST" ] && echo "$NEWEST"\n', 0o755)
+        self.put("bin/notify-send", '#!/bin/sh\necho "$*" >>"$THOR_ROOT/notified"\n', 0o755)
+        # Keeps what Settings would show in the middle of it.
+        self.put("bin/update-os", '#!/bin/sh\necho 0%\necho 42%\nsleep 0.5\ncp "$XDG_STATE_HOME/thor/update.json" "$THOR_ROOT/during.json"\n'
+                                  '[ -e "$THOR_ROOT/after.json" ] || exit 7\ncp "$THOR_ROOT/after.json" "$THOR_ROOT/state.json"\n', 0o755)
+        self.put("usr/lib/armada/version", "v1\n")
+
+    def saved(self):
+        return json.loads((self.root / "home/thor/update.json").read_text())
 
     def state(self, name, booted, staged=None, image=IMAGE):
         def deployment(version, source):
@@ -344,7 +426,7 @@ def confirm(message, yes):
                                    "staged": deployment(staged, image)}))
 
     def update(self, *args, newest="v2"):
-        return self.run_tool(REPO / "rootfs/usr/bin/thor-update", *args, NEWEST=newest,
+        return self.run_tool(REPO / "rootfs/usr/bin/thor-update", *args, NEWEST=newest, XDG_STATE_HOME=str(self.root / "home"),
                              PATH=f"{self.root / 'bin'}:{os.environ['PATH']}")
 
     def test_installs_the_newest(self):
@@ -377,6 +459,54 @@ def confirm(message, yes):
         self.assertIn("online", self.update(newest="").stderr)
         self.state("state.json", "v1", image="ghcr.io/me/armada-other")
         self.assertIn("armada-rebase", self.update().stderr)
+
+    def test_announces_each_version_once(self):
+        self.state("state.json", "v1")
+        for newest in ("v1", "v2", "v2", "v3"):
+            self.assertEqual(self.update("background", newest=newest).returncode, 0)
+        self.assertEqual((self.root / "notified").read_text().count("Update available"), 2)
+        self.assertTrue(self.saved()["available"])
+        # systemd tries again later.
+        self.assertEqual(self.update("background", newest="").returncode, 1)
+        self.assertTrue(self.saved()["available"])
+
+    def test_settings_follow_an_install(self):
+        self.state("state.json", "v1")
+        self.state("after.json", "v1", "v2")
+        self.update("status")
+        result = self.update("install")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        during = json.loads((self.root / "during.json").read_text())
+        self.assertEqual((bool(during["installing"]), during["percent"]), (True, 42))
+        after = self.saved()
+        self.assertEqual((after["waiting"], after["available"], after["installing"]), ("v2", False, None))
+        self.assertIn("Restart to use it", (self.root / "notified").read_text())
+        # And the restart into it.
+        self.put("home/thor/update.json", json.dumps(after | {"boot": "earlier"}))
+        self.put("usr/lib/armada/version", "v2\n")
+        self.update("saved")
+        after = self.saved()
+        self.assertEqual((after["version"], after["waiting"], after["available"]), ("v2", None, False))
+
+    def test_settings_show_what_went_wrong(self):
+        self.state("state.json", "v1")
+        self.update("status")
+        self.assertNotEqual(self.update("install").returncode, 0)
+        self.assertIn("did not finish", self.saved()["error"])
+        self.assertTrue(self.saved()["available"])
+        # Killed in the middle.
+        self.put("home/thor/update.json", json.dumps(self.saved() | {"installing": 2 ** 30}))
+        self.update("saved")
+        self.assertIsNone(self.saved()["installing"])
+
+    def test_never_offers_a_restart_into_another_image(self):
+        self.state("state.json", "v1", "v2")
+        state = json.loads((self.root / "state.json").read_text())
+        state["staged"]["image"] = "ghcr.io/armada-os/armada:stable"
+        self.put("state.json", json.dumps(state))
+        self.assertIn("A restart would switch", self.update("status").stderr)
+        self.update("saved")
+        self.assertIsNone(self.saved()["waiting"])
 
 
 class LayerTest(Case):

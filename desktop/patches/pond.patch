@@ -446,10 +446,20 @@ index d12a5f3..baba04c 100644
            hovered: tileHover.hovered
            activeFocusOnTab: true
 diff --git a/shell/settings/display/control.py b/shell/settings/display/control.py
-index e4811c6..408b57a 100644
+index e4811c6..9905c71 100644
 --- a/shell/settings/display/control.py
 +++ b/shell/settings/display/control.py
-@@ -118,6 +118,8 @@ def status(data=None):
+@@ -22,7 +22,8 @@ from kdl import atomic_write, nodes, tokens
+ CONFIG = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'niri'
+ GREETER = Path('/var/lib/pond-greeter/outputs.kdl')
+ GREETER_KEYS = ('mode', 'scale', 'transform', 'position', 'focus-at-startup')
+-SCALES = (0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2)
++# The last two are what the Thor's screens start with.
++SCALES = (0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5)
+ TRANSFORMS = {
+     'Normal': 'normal', '90': '90', '180': '180', '270': '270',
+     'Flipped': 'flipped', 'Flipped90': 'flipped-90',
+@@ -118,6 +119,8 @@ def status(data=None):
          # Fractional scaling is a compositor capability, not an EDID mode list.
          scales = sorted(set(SCALES) | {monitor['logical']['scale']})
          label = 'Built-in' if name.startswith(('eDP-', 'LVDS-', 'DSI-', 'DPI-')) else monitor.get('model') or monitor.get('make') or name
@@ -458,6 +468,31 @@ index e4811c6..408b57a 100644
          monitors.append(dict(name=name, label=label,
              identity=identity(monitor), logical=placement(monitor), mode=mode_id(mode),
              width=mode['width'], height=mode['height'], refresh=mode['refresh_rate'],
+diff --git a/shell/settings/information/State.qml b/shell/settings/information/State.qml
+index eb0684b..ed83ec3 100644
+--- a/shell/settings/information/State.qml
++++ b/shell/settings/information/State.qml
+@@ -16,7 +16,8 @@ Singleton {
+     command: ["fastfetch", "--config", "-", "--format", "json"]
+     onStarted: {
+       const modules = usageOnly ? ["Memory"] : ["OS", "Title", "Board", "CPU", "GPU", "Memory"];
+-      write(JSON.stringify({modules: modules.concat([{type: "disk", folders: "/", useAvailable: false}])}));
++      // The system is a tiny read-only image at /. The disk that fills up holds the home folder.
++      write(JSON.stringify({modules: modules.concat([{type: "command", text: "df -B1 --output=used,size ~ | tail -n1"}])}));
+       stdinEnabled = false;
+     }
+     stdout: StdioCollector {
+@@ -42,8 +43,8 @@ Singleton {
+   function updateFacts(text, usageOnly) {
+     const data = {};
+     for (const item of JSON.parse(text)) data[item.type] = item.result;
+-    const disk = data.Disk?.[0]?.bytes;
+-    const next = {memory: usage(data.Memory?.used, data.Memory?.total), disk: usage(disk?.total - disk?.free, disk?.total)};
++    const [used, total] = String(data.Command || "").trim().split(/\s+/).map(Number);
++    const next = {memory: usage(data.Memory?.used, data.Memory?.total), disk: usage(used, total)};
+     if (!usageOnly) {
+       const threads = data.CPU?.cores?.online;
+       Object.assign(next, {
 diff --git a/shell/settings/session.py b/shell/settings/session.py
 index bbb9003..ce75dfb 100644
 --- a/shell/settings/session.py

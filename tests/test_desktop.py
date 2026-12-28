@@ -13,6 +13,9 @@ SESSION = REPO / "rootfs/usr/libexec/thor/pond-session"
 SCREEN = REPO / "rootfs/usr/bin/thor-screen"
 PAD = REPO / "rootfs/usr/libexec/thor/desktop-pad"
 AYN = REPO / "rootfs/usr/libexec/thor/ayn-button"
+GAME_TOP = REPO / "rootfs/usr/libexec/thor/game-top-screen"
+GAME_BOTTOM = REPO / "rootfs/usr/libexec/thor/bottom-keyboard"
+CONTROLLER = REPO / "rootfs/usr/bin/thor-controller"
 CHOOSE = REPO / "rootfs/usr/bin/thor-desktop"
 SCREENS = REPO / "rootfs/usr/libexec/thor/plasma-screens"
 ADD_CHOICE = REPO / "desktop/add-choice.py"
@@ -128,6 +131,39 @@ class SessionTest(Case):
         self.assertEqual((self.niri / "cfg/display.kdl").read_text().count("output "), 1)
 
 
+class GameModeTest(Case):
+    """What the action center does in Game Mode, with a gamescope for each screen."""
+
+    def test_top_screen(self):
+        for name in ("gamescope-0", "gamescope-0.lock", "gamescope-1", "gamescope-1.lock", "gamescope-stats"):
+            self.put(name, "")
+        (self.root / "gamescope-secondary").symlink_to("gamescope-1")
+        control = self.script("control", f'echo "$GAMESCOPE_WAYLAND_DISPLAY $*" >>{self.root}/log')
+        env = {"PATH": os.environ["PATH"], "XDG_RUNTIME_DIR": str(self.root), "THOR_GAMESCOPECTL": str(control)}
+
+        def sent(*args):
+            (self.root / "log").write_text("")
+            self.assertEqual(subprocess.run([GAME_TOP, *args], env=env, check=False).returncode, 0)
+            return (self.root / "log").read_text().splitlines()
+
+        first, *rest = sent("off")
+        self.assertEqual(first, "gamescope-0 drm_sleep_internal_screen 1")
+        # The bottom one goes to sleep with it, so it has to be woken after that.
+        self.assertEqual(set(rest), {"gamescope-1 drm_sleep_internal_screen 0"})
+        self.assertEqual(sent("on"), ["gamescope-0 drm_sleep_internal_screen 0"])
+
+    def test_bottom_window_knows_the_screens(self):
+        device = self.script("device-env", f"cat <<'END'{THOR}ARMADA_PRIMARY_BACKLIGHT=top\nEND")
+        env = {"PATH": os.environ["PATH"], "DISPLAY": ":5", "LD_PRELOAD": "", "STEAM": "1",
+               "ARMADA_DEVICE_ENV": str(device), "THOR_QUICKSHELL": str(self.script("qs", 'env; echo "args $*"')),
+               "THOR_POND": "/pond"}
+        out = subprocess.run([GAME_BOTTOM], env=env, capture_output=True, text=True, check=True).stdout.splitlines()
+        for line in ("DISPLAY=:5", "ARMADA_PRIMARY_CONNECTOR=DSI-2", "ARMADA_SECONDARY_CONNECTOR=DSI-1",
+                     "ARMADA_PRIMARY_BACKLIGHT=top", "args -p /pond/shell/game-mode.qml"):
+            self.assertIn(line, out)
+        self.assertNotIn("STEAM=1", out)
+
+
 class ScreenTest(Case):
     """thor-screen and the AYN button, with a niri that only remembers what is off."""
 
@@ -214,51 +250,82 @@ class PadTest(Case):
         self.pad.mkdir(parents=True)
         (self.pad / "vendor").write_text("0001\n")
         (self.pad / "product").write_text("0b12\n")
+        self.uhid = self.root / "misc/uhid"
+        # A real one over Bluetooth.
+        (self.uhid / "0005:054C:0CE6.0001/input/input3").mkdir(parents=True)
+        self.env = {"PATH": f"{self.root}:{os.environ['PATH']}", "HOME": str(self.root / "home"),
+                    "THOR_DESKTOP_PAD": str(PAD), "THOR_CONTROLLER_TYPE": str(self.root / "controller-type"),
+                    "THOR_PROC": str(self.root / "proc"), "THOR_STEAM_GRACE": "1",
+                    "THOR_VIRTUAL_DEVICES": str(self.root), "THOR_SYSTEMCTL": str(self.root / "restart")}
 
     def start(self, what, chosen="deck-uhid", stuck=""):
         """stuck: InputPlumber does nothing until the restart that ends it."""
         if stuck:
             (self.root / "stuck").write_text(stuck)
-        systemctl = self.script("systemctl", f"""
+        self.script("restart", f"""
 echo "$*" >>{self.log}.restarts
 [[ $(wc -l <{self.log}.restarts) -lt $(<{self.root}/stuck) ]] || rm {self.root}/stuck
 """)
-        control = self.put("controller-type", f"""
-def available_types(): return ["deck-uhid", "xbox-series"]
+        self.put("controller-type", f"""
+def available_types(): return ["deck-uhid", "xbox-series", "ds5"]
 def load_type(types): return "{chosen}"
 def target_devices(value): return [value, "keyboard", "mouse", "touchpad"]
 def apply_with_retry(value):
     assert target_devices(value) == [value, "keyboard", "mouse"]
-    import os
+    import os, shutil
     print(value, file=open("{self.log}", "a"))
     if not os.path.exists("{self.root}/stuck"):
         print("045e" if value == "xbox-series" else "0001", file=open("{self.pad}/vendor", "w"))
+        ours = "{self.uhid}/0003:054C:0CE6.0002"
+        shutil.rmtree(ours, ignore_errors=True)
+        if value == "ds5":
+            os.makedirs(ours + "/input/input10")
     return True
 """)
         (self.root / "proc").mkdir(exist_ok=True)
-        return subprocess.Popen([PAD, what], env={"PATH": os.environ["PATH"], "THOR_CONTROLLER_TYPE": str(control),
-                                                  "THOR_PROC": str(self.root / "proc"), "THOR_STEAM_GRACE": "1",
-                                                  "THOR_VIRTUAL_INPUT": str(self.root / "input"), "THOR_SYSTEMCTL": str(systemctl)})
+        return subprocess.Popen([PAD, what], env=self.env)
+
+    def choose(self, *what, steam=False):
+        """steam: whether it runs, with the desktop started."""
+        self.script("systemctl", '[[ $* == *thor-desktop-pad.service || -n "$STEAM" ]]')
+        return subprocess.run([CONTROLLER, *what], env=self.env | {"STEAM": "1" if steam else ""},
+                              capture_output=True, text=True, check=False)
 
     def applied(self):
         return self.log.read_text().split() if self.log.exists() else []
 
     def test_switches(self):
-        self.assertEqual([self.start("xbox").wait(), self.start("chosen").wait()], [0, 0])
-        self.assertEqual(self.applied(), ["xbox-series", "deck-uhid"])
+        self.assertEqual([self.start("games").wait(), self.start("chosen").wait()], [0, 0])
+        self.assertEqual(self.applied(), ["ds5", "deck-uhid"])
+
+    def test_the_choice_for_games(self):
+        self.assertEqual(self.choose().stdout, "playstation\n")
+        self.assertEqual(self.start("games").wait(), 0)
+        self.assertEqual(self.choose("xbox").stdout, "xbox\n")
+        self.assertEqual(self.choose().stdout, "xbox\n")
+        self.assertEqual(self.choose("playstation").returncode, 0)
+        self.assertEqual(self.applied(), ["ds5", "xbox-series", "ds5"])
+        self.assertEqual(self.choose("xbox", steam=True).returncode, 0)
+        self.assertEqual(self.applied(), ["ds5", "xbox-series", "ds5"])
+        self.assertEqual(self.start("games").wait(), 0)
+        self.assertEqual(self.applied()[3:], ["xbox-series"])
+        self.assertEqual(self.choose("nintendo").returncode, 2)
+        self.assertEqual(self.choose().stdout, "xbox\n")
 
     def test_restarts_a_stuck_inputplumber(self):
         restarts = self.root / "log.restarts"
-        self.assertEqual(self.start("xbox", stuck="1").wait(), 0)
-        self.assertEqual(self.applied(), ["xbox-series"] * 2)
+        self.assertEqual(self.start("games", stuck="1").wait(), 0)
+        self.assertEqual(self.applied(), ["ds5"] * 2)
         self.assertEqual(restarts.read_text().split("restart ")[1:], ["inputplumber.service armada-controller-type.service\n"])
         restarts.unlink()
+        # So that there is something to change back.
+        self.assertEqual(self.start("games").wait(), 0)
         self.assertEqual(self.start("chosen", stuck="9").wait(), 1)
         self.assertEqual(len(restarts.read_text().splitlines()), 3)
 
     def test_leaves_other_types_alone(self):
-        for what in ("xbox", "chosen"):
-            self.assertEqual(self.start(what, "ds5").wait(), 0)
+        for what in ("games", "chosen"):
+            self.assertEqual(self.start(what, "xbox-series").wait(), 0)
         self.assertEqual(self.applied(), [])
 
     def test_while_steam_runs(self):
@@ -271,11 +338,11 @@ def apply_with_retry(value):
         self.assertEqual(self.applied(), ["deck-uhid"])
         (entry / "exe").unlink()
         self.assertEqual(pad.wait(10), 0)
-        self.assertEqual(self.applied(), ["deck-uhid", "xbox-series"])
+        self.assertEqual(self.applied(), ["deck-uhid", "ds5"])
 
     def test_steam_that_never_starts(self):
         self.assertEqual(self.start("steam").wait(10), 0)
-        self.assertEqual(self.applied(), ["deck-uhid", "xbox-series"])
+        self.assertEqual(self.applied(), ["deck-uhid", "ds5"])
 
 
 class PlasmaScreensTest(Case):
@@ -351,7 +418,7 @@ class AddChoiceTest(Case):
         super().setUp()
         self.edits = runpy.run_path(str(ADD_CHOICE))["EDITS"]
         for name, edits in self.edits.items():
-            self.put(name, "".join(old for old, _ in edits))
+            self.put(name, "\n".join(old for old, _ in edits))
 
     def add(self):
         return subprocess.run([ADD_CHOICE, self.root], capture_output=True, text=True)
@@ -359,7 +426,7 @@ class AddChoiceTest(Case):
     def test_adds(self):
         self.assertEqual(self.add().returncode, 0)
         for name, edits in self.edits.items():
-            self.assertEqual((self.root / name).read_text(), "".join(new for _, new in edits))
+            self.assertEqual((self.root / name).read_text(), "\n".join(new for _, new in edits))
 
     def test_stops_when_armada_changed(self):
         name = next(iter(self.edits))

@@ -1,0 +1,109 @@
+diff --git a/shell/notifications/State.qml b/shell/notifications/State.qml
+index eb8df0a..c026de6 100644
+--- a/shell/notifications/State.qml
++++ b/shell/notifications/State.qml
+@@ -4,6 +4,7 @@ import Quickshell
+ import Quickshell.Io
+ import Quickshell.Services.Notifications
+ import ".." as Shell
++import "../settings" as Settings
+ import "../settings/system" as System
+ 
+ Singleton {
+@@ -254,6 +255,7 @@ Singleton {
+     const n = live[notification.id]?.notification;
+     const action = n?.actions.find(a => a.identifier === "default");
+     if (action) action.invoke();
++    else if (notification.desktopEntry === "thor-update") Settings.State.open("", "updates");
+     else Shell.NiriMsg.focusApp(notification.appName, notification.desktopEntry);
+     remove(notification);
+     transientId = "";
+diff --git a/shell/settings/Field.qml b/shell/settings/Field.qml
+index c6e3cdd..b41786c 100644
+--- a/shell/settings/Field.qml
++++ b/shell/settings/Field.qml
+@@ -9,6 +9,7 @@ Rectangle {
+   property bool toggle: false
+   property bool checked: false
+   property bool navigation: false
++  property bool badge: false
+   signal clicked
+   signal toggled(bool checked)
+   width: 520; height: Settings.Style.rowHeight; radius: Settings.Style.rowRadius
+@@ -27,6 +28,12 @@ Rectangle {
+     text: root.title; color: Shell.Theme.colors.text; opacity: 0.7
+     font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+   }
++  Rectangle {
++    visible: root.badge
++    anchors.left: label.right; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter
++    width: 8; height: 8; radius: 4
++    color: Settings.Style.badge
++  }
+   Text {
+     anchors.right: parent.right; anchors.rightMargin: root.navigation ? 40 : 20; anchors.verticalCenter: parent.verticalCenter
+     width: Math.max(0, parent.width - label.x - label.width - 20 - anchors.rightMargin)
+diff --git a/shell/settings/Style.qml b/shell/settings/Style.qml
+index 9309edb..0e388ce 100644
+--- a/shell/settings/Style.qml
++++ b/shell/settings/Style.qml
+@@ -33,6 +33,7 @@ QtObject {
+   // Room for the window's close button.
+   readonly property int headerEnd: Shell.Theme.glass ? 64 : 30
+   readonly property int headerY: Shell.Theme.glass ? 10 : 21
++  readonly property color badge: "#ff9f67"
+   readonly property int closeDuration: 180
+   readonly property int hoverDuration: 100
+ }
+diff --git a/shell/settings/Window.qml b/shell/settings/Window.qml
+index 1df91c3..4f5c2f3 100644
+--- a/shell/settings/Window.qml
++++ b/shell/settings/Window.qml
+@@ -9,6 +9,7 @@ import "appearance" as Appearance
+ import "display" as Display
+ import "information" as Information
+ import "system" as System
++import "../updates" as Updates
+ import Quickshell
+ import Quickshell.Wayland
+ 
+@@ -175,6 +176,14 @@ PanelWindow {
+             font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+             font.weight: tab.chosen ? Font.DemiBold : Font.Normal
+           }
++          // The way to an update that waits.
++          Rectangle {
++            objectName: "settingsBadge"
++            visible: tab.modelData.page === "system" && Updates.State.pending
++            anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
++            width: 8; height: 8; radius: 4
++            color: Settings.Style.badge
++          }
+           HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
+           TapHandler { onTapped: tab.choose() }
+         }
+diff --git a/shell/settings/system/Panel.qml b/shell/settings/system/Panel.qml
+index 1331959..37abcdd 100644
+--- a/shell/settings/system/Panel.qml
++++ b/shell/settings/system/Panel.qml
+@@ -2,6 +2,7 @@ import QtQuick
+ import "." as System
+ import ".." as Settings
+ import "../.." as Shell
++import "../../updates" as Updates
+ 
+ Settings.Modal {
+   id: root
+@@ -13,6 +14,12 @@ Settings.Modal {
+   Column {
+     id: fields
+     x: Settings.Style.pageInset; width: root.width - 2 * x; spacing: Settings.Style.rowGap
++    Settings.Field {
++      objectName: "systemUpdates"
++      width: parent.width; navigation: true
++      title: "System update"; value: Updates.State.summary; badge: Updates.State.pending
++      onClicked: Settings.State.openPage("updates")
++    }
+     Settings.Field {
+       objectName: "systemMouse"
+       width: parent.width; navigation: true
