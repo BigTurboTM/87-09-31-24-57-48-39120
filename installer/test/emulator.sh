@@ -38,7 +38,8 @@ shown() {
     done
     echo "FAIL: \"$1\" was not shown"
     picture failure
-    adb logcat -d | grep -E "AndroidRuntime|$app" | tail -40
+    adb shell cat /data/local/tmp/root.log 2>/dev/null | cut -c1-300 || true
+    adb logcat -d | grep -E "AndroidRuntime: [A-Z ]*(EXC|java|at )|$app|Installer" | tail -40
     exit 1
 }
 

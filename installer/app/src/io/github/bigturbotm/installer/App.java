@@ -3,6 +3,7 @@ package io.github.bigturbotm.installer;
 import android.content.Context;
 import android.content.res.AssetManager;
 import android.os.Build;
+import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -48,7 +49,9 @@ final class App {
                 command.append(" '").append(part).append('\'');
             }
             try {
-                return Root.run(command.toString());
+                String answer = Root.run(command.toString());
+                Log.i("Installer", String.join(" ", step) + ": " + answer.trim());
+                return answer;
             } catch (Root.Refused e) {
                 throw new Problem("root", e.getMessage());
             }
