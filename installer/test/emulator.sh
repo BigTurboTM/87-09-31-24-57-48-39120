@@ -17,8 +17,7 @@ printf 'hw.lcd.width=1920\nhw.lcd.height=1080\nhw.lcd.density=%s\nhw.initialOrie
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 truncate -s 40G "$work/disk.img"
-sgdisk -n1:2048:+8M -c1:misc -n2:0:+8M -c2:abl_a -n3:0:+8M -c3:abl_b -n4:0:+3G -c4:userdata \
-    -n5:0:+16M -c5:ARMADA -n6:0:+64M -c6:ARMADA_BOOT -n7:0:0 -c7:ARMADA_ROOT "$work/disk.img" >/dev/null
+sgdisk -n1:2048:+8M -c1:misc -n2:0:+8M -c2:abl_a -n3:0:+8M -c3:abl_b -n4:0:0 -c4:userdata "$work/disk.img" >/dev/null
 python3 "$here/serve.py" 8099 "$work" &
 server=$!
 emulator -avd check -sdcard "$work/disk.img" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >"$pictures/emulator.log" 2>&1 &
@@ -91,8 +90,13 @@ adb push "$here/shrink-again.sh" /dev/shrink-again.sh >/dev/null
 adb shell "cp \$(find /data/app -name libinstall.so) /dev/install; chmod 755 /dev/install
     unshare -m sh -c 'mount -o rprivate none / || mount -o private,rec none / || mount --make-rprivate /
         if grep -q shared: /proc/self/mountinfo; then echo FAIL: not private; exit 1; fi
-        sh /dev/shrink-again.sh /dev/install 10' 2>&1" | tee "$pictures/shrink.txt"
+        sh /dev/shrink-again.sh /dev/install 10 8 37000' 2>&1" | tee "$pictures/shrink.txt"
 grep -q "^10: .*ok=1" "$pictures/shrink.txt"
+
+# Then the app, on the same disk but with a Linux on it.
+adb shell 'disk=$(readlink /dev/block/by-name/userdata); disk=${disk%4}
+sgdisk -d4 -n4:0:+1G -c4:userdata -n5:0:+16M -c5:ARMADA -n6:0:+64M -c6:ARMADA_BOOT -n7:0:0 -c7:ARMADA_ROOT $disk >/dev/null
+blockdev --rereadpt $disk; sleep 1; ls $disk*'
 adb reverse tcp:8099 tcp:8099
 adb shell pm grant $app android.permission.POST_NOTIFICATIONS
 

@@ -54,6 +54,9 @@ public final class InstallService extends Service {
     static volatile String backupName;
     static volatile boolean stop;
 
+    /** Whether an install runs. Only used on the main thread. */
+    private static boolean working;
+
     private String shown;
 
     @Override
@@ -66,7 +69,8 @@ public final class InstallService extends Service {
         NotificationManager notifications = getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(new NotificationChannel(CHANNEL, "Install", NotificationManager.IMPORTANCE_LOW));
         startForeground(1, notification("Getting ready", 0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        if (status != null && status.running) return START_NOT_STICKY;
+        if (working) return START_NOT_STICKY;
+        working = true;
         stop = false;
         status = new Status("Getting ready", 0, 0, null, true);
         long linux = intent.getLongExtra(LINUX, 0);
@@ -88,9 +92,13 @@ public final class InstallService extends Service {
                 wifi.release();
                 awake.release();
             }
-            status = new Status(null, 0, 0, problem, false);
-            stopForeground(STOP_FOREGROUND_REMOVE);
-            stopSelf();
+            Problem result = problem;
+            getMainExecutor().execute(() -> {
+                working = false;
+                status = new Status(null, 0, 0, result, false);
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+            });
         }).start();
         return START_NOT_STICKY;
     }
