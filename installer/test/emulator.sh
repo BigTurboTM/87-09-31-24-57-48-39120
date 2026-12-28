@@ -148,6 +148,12 @@ timeout 180 bash -c "until adb shell cat /data/local/tmp/root.log | grep -q ' co
     { echo "FAIL: the install did not go on by itself"; adb logcat -d | grep -iE "$app|AndroidRuntime" | tail -40; exit 1; }
 adb shell am start -W -n $app/.MainActivity
 shown "Linux is installed"
+shown "The old boot menu is in Downloads"
+# Android may close the app before anyone looks.
+home
+adb shell am force-stop $app
+adb shell am start -W -n $app/.MainActivity
+shown "Linux is installed"
 picture installed
 adb shell ls /sdcard/Download
 adb shell cat /data/local/tmp/root.log | cut -c1-200

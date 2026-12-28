@@ -67,6 +67,7 @@ public final class MainActivity extends Activity {
         scroll.addView(page);
         setContentView(scroll);
         if (InstallService.status != null) showInstall();
+        else if (InstallService.justFinished(this)) showDone();
         else check();
     }
 
@@ -328,7 +329,8 @@ public final class MainActivity extends Activity {
         text("Restart, and the boot menu opens. Set Boot mode to Linux there, then choose Start. The volume buttons move, and "
             + "Power selects.", 15, TEXT);
         text("To get to that menu later, hold Volume Down while the handheld starts.", 13, DIM);
-        if (InstallService.backupName != null) text("The old boot menu is in Downloads as \"" + InstallService.backupName
+        String backup = InstallService.backupName(this);
+        if (backup != null) text("The old boot menu is in Downloads as \"" + backup
             + "\". Copy it to another device: it is the way back if the boot menu ever makes trouble.", 13, NOTE);
         row().addView(button("Restart", view -> new Thread(() -> {
             try {

@@ -7,7 +7,9 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
@@ -15,6 +17,7 @@ import android.os.Environment;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.provider.MediaStore;
+import android.provider.Settings;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -46,12 +49,12 @@ public final class InstallService extends Service {
     }
 
     static final String LINUX = "linux";
+    /** Kept for later: the copy of the old boot menu in Downloads, and the start of Android in which an install finished. */
+    private static final String BACKUP = "backup", FINISHED = "finished";
     private static final String CHANNEL = "install";
 
     /** Null if nothing was started since the app was. */
     static volatile Status status;
-    /** The copy of the old boot menu in Downloads. */
-    static volatile String backupName;
     static volatile boolean stop;
 
     /** Whether an install runs. Only used on the main thread. */
@@ -71,6 +74,7 @@ public final class InstallService extends Service {
         startForeground(1, notification("Getting ready", 0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         if (working) return START_NOT_STICKY;
         working = true;
+        notifications.cancel(2);
         stop = false;
         status = new Status("Getting ready", 0, 0, null, true);
         long linux = intent.getLongExtra(LINUX, 0);
@@ -96,7 +100,11 @@ public final class InstallService extends Service {
             getMainExecutor().execute(() -> {
                 working = false;
                 status = new Status(null, 0, 0, result, false);
+                if (result == null) kept(this).edit().putInt(FINISHED, starts(this)).commit();
                 stopForeground(STOP_FOREGROUND_REMOVE);
+                // Nobody may be looking, above all after the restart.
+                if (result == null) finished("Linux is installed", "Open this for the last step.");
+                else if (!result.code.equals("stopped")) finished("The install stopped", result.words());
                 stopSelf();
             });
         }).start();
@@ -126,11 +134,38 @@ public final class InstallService extends Service {
             .run(linux, App.bootMenu(this, handheld), handheld.bootMenuSha256, handheld.deviceTree, App.slot());
     }
 
+    /** The name of the copy in Downloads, or null. */
+    static String backupName(Context context) {
+        return kept(context).getString(BACKUP, null);
+    }
+
+    /** Whether an install finished and Android wasn't restarted since. */
+    static boolean justFinished(Context context) {
+        return kept(context).getInt(FINISHED, -1) == starts(context);
+    }
+
+    private static SharedPreferences kept(Context context) {
+        return context.getSharedPreferences("install", MODE_PRIVATE);
+    }
+
+    private static int starts(Context context) {
+        return Settings.Global.getInt(context.getContentResolver(), Settings.Global.BOOT_COUNT, 0);
+    }
+
+    private PendingIntent open() {
+        return PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private void finished(String title, String text) {
+        getSystemService(NotificationManager.class).notify(2, new Notification.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle(title).setContentText(text)
+            .setContentIntent(open()).setAutoCancel(true).build());
+    }
+
     private Notification notification(String what, long done, long total) {
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Installing Linux")
             .setContentText(what).setProgress(1000, total > 0 ? (int) (done * 1000 / total) : 0, total <= 0).setOngoing(true)
-            .setContentIntent(open).build();
+            .setContentIntent(open()).build();
     }
 
     /** Puts the old boot menu and partition table into Downloads. */
@@ -152,6 +187,6 @@ public final class InstallService extends Service {
                 zip.closeEntry();
             }
         }
-        backupName = name;
+        kept(this).edit().putString(BACKUP, name).commit();
     }
 }
