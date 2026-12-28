@@ -143,7 +143,9 @@ class Install(unittest.TestCase):
         for name, size in ("ARMADA", ESP), ("ARMADA_BOOT", BOOT), ("ARMADA_ROOT", None):
             self.assertEqual(disk.read(at, len(self.parts[name])), self.parts[name], name)
             at += size or 0
-        table = [disk.parts[0], ("userdata", UD, first - 1), ("ARMADA", first, first + ESP // SECTOR - 1),
+        # Android's partition ends with its F2FS, which has whole sections of 512 blocks.
+        last = first - 1 if disk.parts[2:] else UD + (first - UD) // 512 * 512 - 1
+        table = [disk.parts[0], ("userdata", UD, last), ("ARMADA", first, first + ESP // SECTOR - 1),
                  ("ARMADA_BOOT", first + ESP // SECTOR, first + (ESP + BOOT) // SECTOR - 1),
                  ("ARMADA_ROOT", first + (ESP + BOOT) // SECTOR, LAST)]
         self.assertEqual((disk.copy(False), disk.copy(True)), (table, table))
