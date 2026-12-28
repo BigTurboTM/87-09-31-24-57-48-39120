@@ -71,6 +71,7 @@ class SessionTest(Case):
         device = (self.niri / "shell/device.kdl").read_text()
         self.assertIn('device "top_touchscreen" { map-to-output "DSI-2"; }', device)
         self.assertIn('device "bottom_touchscreen" { map-to-output "DSI-1"; }', device)
+        self.assertIn('\nkeyboard-output "DSI-1"\n', device)
         self.assertEqual((self.niri / "config.kdl").read_text(), "pond config")
         self.assertEqual((self.niri / "cfg/misc.kdl").read_text(), "pond misc")
         display = (self.niri / "cfg/display.kdl").read_text()
@@ -125,6 +126,7 @@ class SessionTest(Case):
     def test_one_screen(self):
         self.start("\nARMADA_PRIMARY_CONNECTOR=DSI-1\n")
         self.assertNotIn("device ", (self.niri / "shell/device.kdl").read_text())
+        self.assertNotIn("keyboard-output", (self.niri / "shell/device.kdl").read_text())
         self.assertEqual((self.niri / "cfg/display.kdl").read_text().count("output "), 1)
 
 
@@ -137,11 +139,14 @@ class ScreenTest(Case):
             echo "$@" >>log
             off() {{ [[ -e off-$1 ]] && echo true || echo false; }}
             case "$*" in
-                "msg -j outputs") for c in DSI-1 DSI-2; do
+                "msg -j focused-output") echo "{{\\"name\\": \\"$(cat focused)\\"}}" ;;
+                "msg action focus-monitor "*) echo "$4" >focused ;;
+                "msg -j outputs") for c in DSI-1 DSI-2 $(cat docked 2>/dev/null); do
                     echo "{{\\"$c\\": {{\\"logical\\": {{}}, \\"is_powered_off\\": $(off $c)}}}}"; done | jq -s add ;;
                 *power-off) [[ -e stuck ]] || touch "off-$3" ;;
                 *power-on) rm -f "off-$3" ;;
             esac""")
+        self.put("focused", "DSI-1\n")
         self.script("bin/gsettings", f'echo "$4" >{self.root}/keyboard')
         self.script("bin/logger", "")
         self.script("bin/qs", f'echo "$@" >>{self.root}/shell; [[ ! -e {self.root}/crashed ]]')
@@ -176,6 +181,19 @@ class ScreenTest(Case):
             self.assertNotEqual(self.screen(second, "off").returncode, 0)
             self.assertEqual(self.screen(second).stdout, "on\n")
             self.screen(first, "on")
+
+    def test_a_docked_monitor_is_enough(self):
+        self.put("docked", "DP-1\n")
+        self.assertEqual(self.screen("top", "off").returncode, 0)
+        self.assertEqual(self.screen("bottom", "off").returncode, 0)
+        self.assertEqual(self.saved(), {"top": False, "bottom": False})
+        self.assertEqual((self.root / "focused").read_text(), "DP-1\n")
+
+    def test_leaves_the_monitor_in_use_focused(self):
+        self.put("docked", "DP-1\n")
+        self.put("focused", "DP-1\n")
+        self.assertEqual(self.screen("bottom", "off").returncode, 0)
+        self.assertNotIn("focus-monitor", (self.root / "log").read_text())
 
     def test_two_at_once(self):
         both = [subprocess.Popen([SCREEN, name, "off"], env=self.env, stderr=subprocess.DEVNULL) for name in ("top", "bottom")]

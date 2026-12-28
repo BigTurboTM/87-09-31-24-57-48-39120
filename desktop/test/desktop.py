@@ -19,6 +19,7 @@ CONFIG = HOME / ".config/niri"
 CHOICES = HOME / ".config/pond-interface/bottom-screen.json"
 ENV = dict(line.split("=", 1) for line in pathlib.Path("/run/test.env").read_text().split("\n") if line)
 TOP, BOTTOM = ENV["TEST_TOP"], ENV["TEST_BOTTOM"]
+SCREENS = [TOP, BOTTOM]
 failures = []
 
 
@@ -54,7 +55,7 @@ def explain(seconds):
         if float(when) > since:
             print(f"      {float(when) - time.time():.2f} {event[:260]}", flush=True)
     subprocess.run(["journalctl", "--user", "-t", "pond-shell", "--since", f"@{since:.0f}", "--no-pager", "-o", "cat"], check=False)
-    for output in (TOP, BOTTOM):
+    for output in SCREENS:
         shot = subprocess.run(["grim", "-c", "-s", "0.6", "-t", "jpeg", "-q", "40", "-o", output, "-"], capture_output=True, check=False)
         # Nothing once the desktop is gone.
         print(f"PICTURE {output} {base64.b64encode(shot.stdout).decode()}", flush=True)
@@ -323,15 +324,23 @@ def game_keyboard():
     wait("nothing was lost", lambda: " dropped " not in seen.read_text(), 1)
 
 
-def main():
-    prepare()
+def connect():
+    """Start the desktop, and talk to it from here on."""
     session = start()
     runtime = pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
     socket = wait("niri starts", lambda: next(iter(runtime.glob("niri.*.sock")), None))
     if not socket:
-        return
+        return None
     os.environ["NIRI_SOCKET"] = str(socket)
     os.environ["WAYLAND_DISPLAY"] = socket.name.split(".")[1]
+    return session
+
+
+def main():
+    prepare()
+    session = connect()
+    if not session:
+        return
 
     with open(RESULTS / "events", "w", encoding="utf-8") as events:
         subprocess.Popen(["sh", "-c", "niri msg -j event-stream | while read -r line; do echo \"$(date +%s.%N) $line\"; done"], stdout=events)

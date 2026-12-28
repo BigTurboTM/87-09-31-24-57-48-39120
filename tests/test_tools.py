@@ -15,6 +15,8 @@ STICKS = REPO / "rootfs/usr/bin/thor-sticks"
 HOOK = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-bluetooth"
 POWER_KEY = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-power-key"
 SUSPEND = REPO / "rootfs/usr/libexec/thor/suspend"
+DOCKED = REPO / "rootfs/usr/libexec/thor/docked"
+UNDOCKED = REPO / "rootfs/usr/libexec/thor/undocked"
 INTERCEPT = REPO / "rootfs/usr/libexec/armada/inputplumber-intercept"
 TOUCH = REPO / "rootfs/usr/libexec/thor/use-touch-driver"
 SCHEDUTIL = REPO / "rootfs/usr/libexec/thor/use-schedutil"
@@ -401,6 +403,51 @@ class PowerKeyTest(Case):
     def test_only_the_power_key_is_muted_while_asleep(self):
         self.assertEqual(self.hook("pre", "suspend"), ["0", "1", "0"])
         self.assertEqual(self.hook("post", "suspend"), ["0", "0", "0"])
+
+
+class DockTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.put("lid", "closed")
+        self.put("bin/systemctl", '#!/bin/bash\necho "$@" >>"$ROOT/asked"\n', 0o755)
+        # What changes while it waits.
+        self.put("bin/sleep", '#!/bin/bash\n[[ ! -e "$ROOT/later" ]] || source "$ROOT/later"\n', 0o755)
+        self.put("input-lib", 'armada_lid_closed() { [[ $(<"$ROOT/lid") == closed ]]; }\n')
+        self.connect("DSI-1", "DSI-2", "Writeback-1")
+
+    def connect(self, *names):
+        for name in names:
+            self.put(f"drm/card0-{name}/status", "connected\n")
+
+    def docked(self):
+        return self.run_tool(DOCKED, THOR_DRM=str(self.root / "drm")).returncode == 0
+
+    def sleeps(self):
+        result = self.run_tool(UNDOCKED, ROOT=str(self.root), THOR_DRM=str(self.root / "drm"), THOR_DOCKED=str(DOCKED),
+                               ARMADA_INPUT_LIB=str(self.root / "input-lib"), PATH=f"{self.root / 'bin'}:{os.environ['PATH']}")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        return (self.root / "asked").exists()
+
+    def test_only_other_monitors_count(self):
+        self.put("drm/card0-DP-1/status", "disconnected\n")
+        self.assertFalse(self.docked())
+        self.connect("DP-2")
+        self.assertTrue(self.docked())
+
+    def test_sleeps_without_the_dock(self):
+        self.assertTrue(self.sleeps())
+
+    def test_stays_awake_with_the_dock_or_an_open_lid(self):
+        self.connect("DP-1")
+        self.assertFalse(self.sleeps())
+        self.put("drm/card0-DP-1/status", "disconnected\n")
+        self.put("lid", "open")
+        self.assertFalse(self.sleeps())
+
+    def test_a_monitor_that_comes_back(self):
+        self.put("drm/card0-DP-1/status", "disconnected\n")
+        self.put("later", 'echo connected >"$ROOT/drm/card0-DP-1/status"')
+        self.assertFalse(self.sleeps())
 
 
 class SuspendTest(Case):

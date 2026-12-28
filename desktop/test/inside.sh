@@ -11,17 +11,22 @@ mkdir -p /var/home/armada
 chown armada: /var/home/armada
 usermod -aG video,render,input,wheel armada 2>/dev/null || true
 
-# The card with two connectors, and any other one, which niri has to ignore.
+# The card with three connectors, and any other one, which niri has to ignore.
 for card in /dev/dri/card*; do
     connectors=("/sys/class/drm/${card##*/}"-Virtual-*)
-    if ((${#connectors[@]} == 2)); then
+    if ((${#connectors[@]} == 3)); then
         ours=$card
-        names=("${connectors[@]##*/card?-}")
+        names=()
+        for connector in "${connectors[@]}"; do
+            # Nothing is plugged into the dock yet.
+            if [[ $(<"$connector/status") == disconnected ]]; then dock=${connector##*/card?-}
+            else names+=("${connector##*/card?-}"); fi
+        done
     else
         others+=("$card")
     fi
 done
-echo "screens: ${names[*]} on $ours"
+echo "screens: ${names[*]} on $ours, dock: $dock"
 
 # The top screen is the second connector on the Thor too.
 cat >/run/test.env <<END
@@ -30,6 +35,7 @@ TEST_IGNORE=${others[*]:-}
 ARMADA_MODEL="AYN Thor"
 TEST_TOP=${names[1]}
 TEST_BOTTOM=${names[0]}
+TEST_DOCK=$dock
 END
 
 SEATD_VTBOUND=0 seatd -g video >/results/seatd.log 2>&1 &
@@ -71,6 +77,7 @@ status=0
 run /test/pad.sh || { status=$?; journalctl -b -u inputplumber --no-pager | tail -60; }
 run /test/default.sh || status=$?
 run /test/desktop.py || status=$?
+run timeout -k 5 240 /test/dock.py || status=$?
 ((status == 0)) || journalctl -b -u inputplumber --no-pager | grep -iE 'target device|defer|error|warn' | tail -40 || true
 # Armada's Plasma desktops, on two screens of KWin's own.
 sed -e 's/=DSI-2$/=Virtual-1/' -e 's/=DSI-1$/=Virtual-0/' \

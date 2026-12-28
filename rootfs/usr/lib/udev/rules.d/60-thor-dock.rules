@@ -1,0 +1,2 @@
+# A monitor was plugged in or unplugged.
+ACTION=="change", SUBSYSTEM=="drm", ENV{HOTPLUG}=="1", RUN+="/usr/bin/systemctl --no-block start thor-undocked.service"

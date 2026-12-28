@@ -1,0 +1,17 @@
+#!/bin/bash
+# Go to sleep if the last monitor was unplugged while the lid is closed.
+#
+# While docked, a closed lid doesn't put the Thor to sleep. The system's login
+# service looks at the lid again later, but nothing tells it when, and in Game
+# Mode it leaves the lid to Steam. The Thor would stay awake in a bag.
+set -uo pipefail
+
+docked=${THOR_DOCKED:-/usr/libexec/thor/docked}
+source "${ARMADA_INPUT_LIB:-/usr/lib/armada/input-lib}" || exit 1
+
+! "$docked" && armada_lid_closed || exit 0
+# Monitors go away for a moment when a dock starts or changes its picture.
+sleep "${THOR_UNDOCK_WAIT:-5}"
+! "$docked" && armada_lid_closed || exit 0
+echo "The dock is gone and the lid is closed, going to sleep"
+exec systemctl suspend

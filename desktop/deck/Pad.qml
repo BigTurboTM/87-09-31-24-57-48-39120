@@ -15,7 +15,8 @@ Item {
   // The glass below what is in place of the letters.
   property alias panes: pad.panes
   readonly property bool finding: Deck.State.view === "find"
-  readonly property var topScreen: Quickshell.screens.find(screen => screen.name === Deck.State.targetName) ?? null
+  readonly property var topScreen: Quickshell.screens.find(screen => screen.name === Deck.State.primary)
+      ?? Quickshell.screens.find(screen => screen.name === Deck.State.targetName) ?? null
 
   ScreencopyView {
     id: view

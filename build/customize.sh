@@ -136,6 +136,17 @@ rm -rf "$runtime"
 [[ $(systemd-analyze cat-config systemd/logind.conf | grep '^HoldoffTimeoutSec=' | tail -n 1) == HoldoffTimeoutSec=5s ]] ||
     die "something else sets how long the lid is ignored"
 
+# --- The lid while docked ---
+# In Game Mode, Steam sleeps for a closed lid. Not while a monitor is connected.
+buttond=/usr/libexec/armada/powerbuttond
+[[ $(grep -cx ' *\*"(SW_LID), value 1"\*)' "$buttond") -eq 1 ]] || die "$buttond changed"
+sed -i 's|^\( *\)\*"(SW_LID), value 1"\*)$|&\n\1    /usr/libexec/thor/docked \&\& continue|' "$buttond"
+bash -n "$buttond"
+logind=$(systemd-analyze cat-config systemd/logind.conf | grep '^HandleLidSwitchDocked=' | tail -n 1)
+[[ $logind == HandleLidSwitchDocked=ignore ]] || die "a docked Thor would sleep when the lid closes: $logind"
+systemd-analyze verify /usr/lib/systemd/system/thor-undocked.service
+udevadm verify --no-summary /usr/lib/udev/rules.d/60-thor-dock.rules
+
 # --- Updates ---
 "$repo/build/own-updates.py" "$THOR_IMAGE" "$THOR_VERSION"
 

@@ -42,11 +42,12 @@ write_device_config() {
         echo "    }"
         echo "}"
         echo
-        echo "// Apps open on the top screen. The bottom one has the keyboard."
-        echo "window-rule {"
-        echo "    open-on-output \"$ARMADA_PRIMARY_CONNECTOR\""
-        echo "}"
-        echo
+        if [[ -n "${ARMADA_SECONDARY_CONNECTOR:-}" ]]; then
+            echo "// The bottom screen has the keyboard. Apps open on the one that is in use,"
+            echo "// the top screen or a docked monitor, but not there."
+            echo "keyboard-output \"$ARMADA_SECONDARY_CONNECTOR\""
+            echo
+        fi
         echo "// Android's first window asks to be maximized, and would lack the gaps."
         echo "window-rule {"
         echo "    match app-id=r\"^waydroid\\.\""

@@ -9,7 +9,7 @@ import "../settings" as Settings
 import "share.js" as Share
 
 // The deck is the home of the bottom screen: a keyboard and trackpad for the top
-// screen, where all windows are. In place of the letters it can show the apps, or
+// screen and docked monitors, where all windows are. In place of the letters it can show the apps, or
 // the action center, which the AYN button opens. While the bottom screen is off,
 // the apps open over the windows on the top one instead: see Palette.
 Singleton {
@@ -24,9 +24,21 @@ Singleton {
   readonly property bool hasOwnScreen: twoScreens && bottomOn
   readonly property string outputName: hasOwnScreen ? secondary
       : hasScreen(primary) ? primary : Quickshell.screens[0]?.name ?? ""
+  // Monitors on a dock. With the lid closed, they are the only screens.
+  readonly property var monitors: primary === "" ? []
+      : Quickshell.screens.map(screen => screen.name).filter(name => name !== primary && name !== secondary)
+  readonly property bool docked: monitors.length > 0
+  // The one of the others that was in use last.
+  property string inUse: ""
+  readonly property string focusedName: Shell.NiriMsg.focusedOutputName
+  onFocusedNameChanged: if (focusedName && focusedName !== secondary) inUse = focusedName
   // The screen that the keys and buttons act on.
-  readonly property string targetName: twoScreens && hasScreen(primary) ? primary
-      : Quickshell.screens.find(screen => !twoScreens || screen.name !== secondary)?.name ?? ""
+  readonly property string targetName: {
+    if (docked && monitors.includes(inUse)) return inUse;
+    if (docked && !(topOn && hasScreen(primary))) return monitors[0];
+    if (twoScreens && hasScreen(primary)) return primary;
+    return Quickshell.screens.find(screen => !twoScreens || screen.name !== secondary)?.name ?? "";
+  }
 
   // What is open: "", "apps", "find" (the letters look for an app) or "center".
   property string view: ""
@@ -34,7 +46,7 @@ Singleton {
   readonly property bool shown: hasOwnScreen || view === "center" && !twoScreens
   readonly property bool paletteShown: appsOpen && !hasOwnScreen
   // Notifications show there.
-  readonly property string noticeName: topOn || !hasOwnScreen ? targetName : secondary
+  readonly property string noticeName: topOn || docked || !hasOwnScreen ? targetName : secondary
 
   // The screenshot that shows for a while: see Screenshot.
   property var shot: null
@@ -355,9 +367,10 @@ Singleton {
     }
   }
 
-  // With one screen, a keyboard that opens by itself for text takes over.
+  // With one screen, a keyboard that opens by itself for text takes over. Docked
+  // monitors have a real one.
   Process {
-    running: !root.hasOwnScreen
+    running: !root.hasOwnScreen && !root.docked
     command: ["systemd-cat", "-t", "wheekboard", "/usr/bin/wheekboard"]
   }
 
