@@ -109,6 +109,8 @@ build_wheekboard() {
         "https://gitlab.com/CalcProgrammer1/wheekboard/-/archive/$WHEEKBOARD_COMMIT/wheekboard-$WHEEKBOARD_COMMIT.tar.gz"
     echo "$WHEEKBOARD_SHA256  wheekboard.tar.gz" | sha256sum -c -
     tar -xf wheekboard.tar.gz
+    # It asks for exactly 0.3.6, which was withdrawn for a mistake that 0.3.8 fixes.
+    sed -i 's/^field-offset = "=0\.3\.6"$/field-offset = "=0.3.8"/' "wheekboard-$WHEEKBOARD_COMMIT/Cargo.toml"
     meson setup --prefix=/usr --libdir=lib64 --buildtype=release wheekboard "wheekboard-$WHEEKBOARD_COMMIT" >/dev/null
     ninja -C wheekboard >/dev/null
     DESTDIR=$out meson install -C wheekboard --no-rebuild >/dev/null
