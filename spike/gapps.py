@@ -83,7 +83,7 @@ def main():
     d.wait("Firefox is there", lambda: PKG in raw("pm list packages"), 90)
     sh("cd /tmp; /way/phone/softtoken create /tmp/token")
     if setup.poll() is None: setup.kill()
-    print(raw(f"cmd role add-role-holder android.app.role.BROWSER org.mozilla.firefox 2>&1; pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>&1"))
+    print(raw(f"cmd role add-role-holder android.app.role.BROWSER {PKG} 2>&1; pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>&1"))
     subprocess.Popen(["thor-android", "open", PKG]); d.wait("it opens", window, 20); print(raw(f"am start -a android.intent.action.VIEW -d https://webauthn.io {PKG} 2>&1")); d.wait("it opens", window, 40); time.sleep(15)
     picture("first")
     for n in range(10):
