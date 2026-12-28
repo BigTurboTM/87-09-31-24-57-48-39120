@@ -39,15 +39,15 @@ jobs:
           sudo apt-get install -yq f2fs-tools gdisk >/dev/null
           sudo modprobe f2fs || { sudo apt-get install -yq "linux-modules-extra-$(uname -r)" >/dev/null && sudo modprobe f2fs; }
           cc -O2 -o install installer/helper/install.c
-          truncate -s 2G disk
-          loop=$(sudo losetup -f --show disk)
+          truncate -s 8G disk
+          loop=$(sudo losetup -f --show -b 4096 disk)
           sudo sgdisk -n1:0:0 -c1:userdata "$loop" >/dev/null
           sudo losetup -d "$loop"
-          loop=$(sudo losetup -fP --show disk)
+          loop=$(sudo losetup -fP --show -b 4096 disk)
           sudo mkdir -p /dev/block/by-name /data
           sudo ln -s "$loop" "/dev/block/${loop##*/}"
           sudo ln -s "${loop}p1" /dev/block/by-name/userdata
-          sudo sh installer/test/shrink-again.sh "$PWD/install" 20
+          sudo sh installer/test/shrink-again.sh "$PWD/install" 6 60 5000
 
   check:
     runs-on: ubuntu-24.04

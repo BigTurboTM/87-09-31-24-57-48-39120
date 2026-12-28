@@ -18,7 +18,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-fail() { echo "FAIL: $*"; exit 1; }
+fail() { echo "FAIL: $*"; dmesg | tail -60; exit 1; }
 
 for helper in check install; do cc -O2 -Wall -Wextra -Werror -o "$work/$helper" "$(dirname "$0")/../helper/$helper.c"; done
 truncate -s 8G "$work/disk"

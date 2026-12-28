@@ -426,7 +426,7 @@ static void finish_discards(const char *name)
 {
 	static const char *hurry[][2] = {{"max_discard_request", "256"}, {"min_discard_issue_time", "1"},
 		{"mid_discard_issue_time", "10"}, {"max_discard_issue_time", "100"}, {"gc_urgent_sleep_time", "60000"}};
-	enum { SETTINGS = sizeof(hurry) / sizeof(*hurry), SECONDS = 300 };
+	enum { SETTINGS = sizeof(hurry) / sizeof(*hurry), SECONDS = 60 };
 	char path[PATH_MAX], before[SETTINGS][64], text[64];
 	int left = 0, first = -1;
 
