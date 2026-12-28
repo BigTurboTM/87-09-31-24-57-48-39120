@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for a system update once a day
+# Only in Desktop Mode: Steam looks by itself in Game Mode. pond-start starts it.
+PartOf=graphical-session.target
+
+[Timer]
+# Never wakes the Thor. If it slept or was off, this runs once it is used again.
+OnCalendar=daily
+Persistent=true
+AccuracySec=10min
