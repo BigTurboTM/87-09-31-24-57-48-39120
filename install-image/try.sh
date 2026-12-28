@@ -78,7 +78,6 @@ cat "${deploy[0]}/etc/fstab"
 cat "${deploy[0]%/}.origin"
 cat >"${deploy[0]}/etc/thor-try" <<'END'
 #!/bin/bash
-echo THOR-TRY-BEGIN
 for path in /sysroot /var /var/home /boot /boot/efi; do
     echo "mount $path $(findmnt -no FSTYPE,FSROOT "$path" | tail -n 1 | tr -s ' ')"
 done
@@ -92,7 +91,7 @@ for unit in $(systemctl --failed --no-legend --plain | cut -d ' ' -f 1); do
     echo "failed $unit"
     journalctl -b -u "$unit" -n 15 --no-pager -o cat
 done
-echo THOR-TRY-END
+echo the-end
 sync
 systemctl poweroff --force
 END
@@ -102,7 +101,7 @@ cat >"${deploy[0]}/etc/systemd/system/thor-try.service" <<'END'
 After=local-fs.target sysinit.target basic.target
 [Service]
 ExecStart=/etc/thor-try
-StandardOutput=file:/dev/ttyAMA0
+StandardOutput=truncate:/var/thor-try.txt
 StandardError=inherit
 END
 mkdir -p "${deploy[0]}/etc/systemd/system/multi-user.target.wants"
@@ -131,8 +130,14 @@ while kill -0 "$machine" 2>/dev/null; do
 done
 wait "$machine" || echo "The virtual machine ended with $?"
 
-report=$(tr -d '\r' <"$logs/start.txt" | sed -n '/THOR-TRY-BEGIN/,/THOR-TRY-END/p')
-[[ $report == *THOR-TRY-END* ]] || { tail -n 60 "$logs/start.txt"; die "it did not start"; }
+loop=$(losetup --sector-size 4096 -fP --show "$work/disk")
+udevadm settle
+mount -o subvol=var "${loop}p4" "$work/root"
+cp "$work/root/thor-try.txt" "$logs/report.txt" || true
+journalctl -D "$work/root/log/journal" -o short-monotonic --no-pager >"$logs/journal.txt" || true
+umount "$work/root"
+report=$(cat "$logs/report.txt" 2>/dev/null || true)
+[[ $report == *the-end* ]] || { tail -n 60 "$logs/start.txt"; die "it did not start"; }
 echo "$report"
 for line in 'mount /sysroot btrfs /root' 'mount /var btrfs /var' 'mount /var/home btrfs /home' \
     'mount /boot ext4 /' 'mount /boot/efi vfat /' "follows $image:stable"; do
