@@ -29,11 +29,11 @@ while [ $((round += 1)) -le "$rounds" ]; do
     after=$(cat /data/7 /data/8 | sha256sum)
     umount /data
     check=good
-    fsck.f2fs "$part" >/tmp/fsck.txt 2>&1 || check=bad
+    fsck.f2fs "$part" >/dev/fsck.txt 2>&1 || check=bad
     echo "$round: $answer status=$status files=$([ "$before" = "$after" ] && echo same || echo CHANGED) fsck=$check"
     case $answer$check$status in
         *ok=1*good[01]|*ok=1*good) ;;
-        *) bad=1; echo "$plan"; dmesg | grep -v audit | tail -40; grep -iE "assert|corrupt|fail" /tmp/fsck.txt | head ;;
+        *) bad=1; echo "$plan"; dmesg | grep -v audit | tail -40; grep -iE "assert|corrupt|fail" /dev/fsck.txt | head ;;
     esac
     [ "$before" = "$after" ] || bad=1
 done
