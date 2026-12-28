@@ -156,6 +156,13 @@ esac
     thor-pond.desktop|armada-plasma-mobile.desktop) ;;
     *) "${steamosctl}" set-default-desktop-session "${default_session}" ;;
 esac
+# In Game Mode, the bottom screen has our keyboard and the action center, so it starts
+# out on. Armada has it off. After this first time, Armada Control's switch decides.
+if [[ ! -e "${pond_offered}" ]] &&
+    (eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}")" && [[ -n "${ARMADA_SECONDARY_CONNECTOR:-}" ]]); then
+    "${ARMADA_SYSTEMCTL:-/usr/bin/systemctl}" --user enable armada-bottom-screen.service ||
+        echo "the bottom screen stays off in Game Mode" >&2
+fi
 mkdir -p "${pond_offered%/*}"
 : >"${pond_offered}"
 
