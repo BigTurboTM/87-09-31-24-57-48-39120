@@ -25,7 +25,7 @@ public class Main extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        screen = getIntent().getStringExtra("screen");
+        screen = android.provider.Settings.Global.getString(getContentResolver(), "thorscreen");
         if (screen == null) screen = "plain";
         box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);

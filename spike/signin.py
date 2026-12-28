@@ -20,10 +20,12 @@ def clipboard():
 def look(screen, typed=True):
     print(f"# screen {screen}", flush=True)
     android("logcat -b all -c")
-    android("am force-stop thor.check")
-    android(f"am start -n thor.check/.Main --es screen {screen}"); time.sleep(8)
+    android("am force-stop thor.check"); time.sleep(1)
+    android(f"settings put global thorscreen {screen}")
+    subprocess.Popen(["thor-android", "open", "thor.check"])
+    d.wait("its window opens", lambda: any(w["app_id"] == "waydroid.thor.check" for w in d.windows()), 15); time.sleep(4)
     if typed:
-        d.touch("top", 0.4, 0.2); time.sleep(1)
+        d.touch("top", 0.5, 0.5 if screen == "dialog" else 0.1); time.sleep(1)
         android("input text 482913"); time.sleep(1)
     picture(screen)
     out = android("sh -c 'logcat -d -b crash; logcat -d -s thorcheck AndroidRuntime:E ActivityManager:E clipboard DEBUG'")
@@ -50,6 +52,8 @@ def main():
     look("clipboard", False); sh("wl-paste")
     print("# an app copies", flush=True)
     look("copy", False); sh("wl-paste"); look("clipboard", False)
+    for screen in ("plain", "secret", "phone", "secure", "dialog", "tab"):
+        look(screen)
     android("cmd device_config get clipboard auto_clear_enabled")
     android("logcat -d -b all | grep -iE 'wtf|clipboard' | tail -20")
     pids()
