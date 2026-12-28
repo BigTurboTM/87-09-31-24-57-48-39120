@@ -157,8 +157,9 @@ class ToolTest(Case):
         self.log = self.put("log", "")
         self.put("niri.json", "[]")
         for name, does in {"niri": f'[[ "$*" != "msg -j windows" ]] || cat {self.root}/niri.json',
-                           "systemctl": f'[[ $2 != start ]] || touch {self.root}/run/ready',
-                           "waydroid": ":", "notify-send": ":", "sudo": "exit 9"}.items():
+                           "systemctl": f'[[ $2 != *start ]] || touch {self.root}/run/ready; '
+                                        f'[[ $2 != restart ]] || {{ touch -d "+1 minute" {self.root}/run/ready; rm -f {self.root}/hangs; }}',
+                           "waydroid": f'[[ -e {self.root}/hangs ]] || echo \'[{{"id": 9, "app_id": "waydroid.new"}}]\' >{self.root}/niri.json', "notify-send": ":", "sudo": "exit 9"}.items():
             self.put(f"bin/{name}", f'#!/bin/bash\necho "{name} $*" >>{self.log}\n{does}\n', 0o755)
         (self.root / "run").mkdir()
 
@@ -170,7 +171,8 @@ class ToolTest(Case):
             ["setpriv", "--reuid=65534", "--clear-groups", TOOL, *args] if os.geteuid() == 0 else [TOOL, *args],
             input=answer, capture_output=True, text=True, check=False, env={
                 "PATH": f"{self.root}/bin:{os.environ['PATH']}", "HOME": str(self.root / "home"),
-                "THOR_WAYDROID_DIR": str(self.root / "way"), "THOR_ANDROID_DIR": str(self.root / "run")})
+                "THOR_WAYDROID_DIR": str(self.root / "way"), "THOR_ANDROID_DIR": str(self.root / "run"),
+                "THOR_ANDROID_PATIENCE": "3", "XDG_RUNTIME_DIR": str(self.root)})
 
     def said(self):
         return self.log.read_text()
@@ -195,6 +197,29 @@ class ToolTest(Case):
         said = self.said()
         self.assertLess(said.index("start thor-android.service"), said.index("waydroid app launch org.a"))
         self.assertIn("notify-send", said)
+
+        self.assertNotIn("restart", said)
+
+    def test_starts_android_again_when_it_hangs(self):
+        self.installed()
+        self.put("run/ready", "")
+        self.put("hangs", "")
+        self.open_up()
+        done = self.tool("open", "org.a")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        said = self.said()
+        self.assertEqual(said.count("restart thor-android.service"), 1)
+        self.assertGreater(said.rindex("waydroid app launch org.a"), said.index("restart"))
+
+    def test_never_closes_other_apps_for_one_that_does_not_open(self):
+        self.installed()
+        self.put("run/ready", "")
+        self.put("hangs", "")
+        self.put("niri.json", json.dumps([window(4, "waydroid.org.b"), window(5, "kitty")]))
+        self.open_up()
+        self.assertNotEqual(self.tool("open", "org.a").returncode, 0)
+        self.assertNotIn("restart", self.said())
+        self.assertIn("didn't open", self.said())
 
     def test_only_opens_names_of_apps(self):
         self.installed()

@@ -25,7 +25,7 @@ def try_apps(label):
     good = 0
     for app in APPS:
         began = time.time()
-        sh(f"timeout 60 thor-android open {app}", 70)
+        sh(f"timeout 150 thor-android open {app}", 160)
         launched = time.time()
         while time.time() < launched + 15 and not window(app):
             time.sleep(0.1)
@@ -65,7 +65,7 @@ def main():
     if not READY.exists():
         state(); logs(); return
     try_apps("after setup")
-    restart("opened at once", wait=False)
+
     breaks = {
         "surfaceflinger dies": "waydroid shell -- sh -c 'kill -9 $(pidof surfaceflinger)'",
         "hwcomposer dies": "waydroid shell -- sh -c 'kill -9 $(pidof android.hardware.graphics.composer@2.1-service)'",
@@ -80,11 +80,10 @@ def main():
         print(f"\n#### {name}", flush=True)
         sh(f"sudo {how}"); time.sleep(3)
         sh("thor-android; waydroid status | head -3; ls /run/thor-android")
-        time.sleep(45)
+        time.sleep(20)
         sh("systemctl --user is-active thor-android")
         try_apps(name)
         sh("thor-android; waydroid status | head -3; systemctl --user is-active thor-android")
-        restart(f"restart after: {name}")
     print("\n#### the desktop ends and starts at once", flush=True)
     sh("niri msg action quit --skip-confirmation"); time.sleep(1)
     os.environ.pop("NIRI_SOCKET"); os.environ.pop("WAYLAND_DISPLAY")
