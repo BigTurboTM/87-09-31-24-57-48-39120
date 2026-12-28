@@ -1,11 +1,15 @@
 """Tests for running Android apps in the desktop."""
 
+import http.server
 import json
+import logging
 import os
 import runpy
 import socket
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -15,6 +19,7 @@ TOOL = REPO / "rootfs/usr/bin/thor-android"
 WINDOWS = REPO / "rootfs/usr/libexec/thor/android-windows"
 SLEEP = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-android"
 BLUETOOTH = REPO / "rootfs/usr/libexec/thor/android-bluetooth"
+SETUP = REPO / "rootfs/usr/libexec/thor/android-setup"
 PATCH = REPO / "build/patch-waydroid.py"
 
 
@@ -56,6 +61,12 @@ class WindowsTest(Case):
         attach = self.put("attach", f"""#!/bin/bash
 getprop() {{ [[ $1 == sys.boot_completed ]] && echo 1 || echo 2.25; }}
 setprop() {{ echo "$*" >>{self.log}; }}
+service() {{
+    case "$3" in
+        5) [[ -e {self.root}/copied ]] && echo "Result: Parcel(00000000 00000001 ffffffff)" || echo "Result: Parcel(00000000 00000000   '........')" ;;
+        1) touch {self.root}/copied; echo "$*" >>{self.log} ;;
+    esac
+}}
 cmd() {{
     case "$*" in
         "activity stack list") cat {self.tasks} ;;
@@ -71,7 +82,11 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
         self.server.bind(str(self.root / "user/1000/niri.wayland-1.5.sock"))
         self.server.listen()
         self.server.settimeout(10)
-        process = subprocess.Popen([str(WINDOWS)], env={**os.environ, "THOR_ATTACH": str(attach),
+        # There is no ID the first time.
+        self.put("bin/waydroid", f"#!/bin/bash\n[[ -e {self.root}/asked ]] && echo 1234567890123456789 || echo 'Error: no such table'\n"
+                                 f"touch {self.root}/asked\n", 0o755)
+        source = self.put("android-windows", WINDOWS.read_text().replace("ASK_FOR_ID = 20", "ASK_FOR_ID = 0.3"), 0o755)
+        process = subprocess.Popen([str(source)], env={**os.environ, "PATH": f"{self.root}/bin:{os.environ['PATH']}", "THOR_ATTACH": str(attach),
                                    "THOR_ANDROID_DIR": str(self.root / "run"), "THOR_USERS_DIR": str(self.root / "user")})
         self.addCleanup(process.wait)
         self.addCleanup(process.kill)
@@ -109,6 +124,25 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
         self.send("WindowFocusChanged", id=1)
         time.sleep(0.4)
         self.assertEqual(self.done()[1:], ["activity task resize 7 0 0 796 1080"])
+
+    def test_saves_the_id_for_google_once_there_is_one(self):
+        self.wait((self.root / "run/id").exists)
+        self.assertEqual((self.root / "run/id").read_text(), "1234567890123456789\n")
+
+    def test_the_clipboard_is_never_without_a_description(self):
+        def described():
+            return self.log.read_text().count("call clipboard 1 ")
+
+        self.wait((self.root / "run/ready").exists)
+        self.assertEqual(described(), 1)
+        self.send("WindowsChanged", windows=[window(1, "kitty"), window(2, "waydroid.com.example.app", focused=False)])
+        self.send("WindowFocusChanged", id=2)
+        self.wait(self.done)
+        self.assertEqual(described(), 1)
+        # An app cleared it.
+        (self.root / "copied").unlink()
+        self.send("WindowFocusChanged", id=1)
+        self.wait(lambda: described() == 2)
 
     def test_android_gets_the_larger_screen(self):
         self.assertIn("persist.waydroid.width 853\npersist.waydroid.height 480\n", self.log.read_text())
@@ -158,8 +192,11 @@ class ToolTest(Case):
         self.log = self.put("log", "")
         self.put("niri.json", "[]")
         for name, does in {"niri": f'[[ "$*" != "msg -j windows" ]] || cat {self.root}/niri.json',
-                           "systemctl": f'[[ $2 != start ]] || touch {self.root}/run/ready',
-                           "waydroid": ":", "notify-send": ":", "sudo": "exit 9"}.items():
+                           "systemctl": f'[[ $2 != *start ]] || touch {self.root}/run/ready; '
+                                        f'[[ $2 != restart ]] || {{ touch -d "+1 minute" {self.root}/run/ready; rm -f {self.root}/hangs; }}',
+                           "waydroid": f'[[ -e {self.root}/hangs ]] || echo \'[{{"id": 9, "app_id": "waydroid.new"}}]\' >{self.root}/niri.json',
+                           "notify-send": "echo default", "sudo": "exit 9",
+                           "systemd-run": ":", "wl-copy": ":", "xdg-open": ":"}.items():
             self.put(f"bin/{name}", f'#!/bin/bash\necho "{name} $*" >>{self.log}\n{does}\n', 0o755)
         (self.root / "run").mkdir()
 
@@ -171,7 +208,9 @@ class ToolTest(Case):
             ["setpriv", "--reuid=65534", "--clear-groups", TOOL, *args] if os.geteuid() == 0 else [TOOL, *args],
             input=answer, capture_output=True, text=True, check=False, env={
                 "PATH": f"{self.root}/bin:{os.environ['PATH']}", "HOME": str(self.root / "home"),
-                "THOR_WAYDROID_DIR": str(self.root / "way"), "THOR_ANDROID_DIR": str(self.root / "run")})
+                "THOR_WAYDROID_DIR": str(self.root / "way"), "THOR_ANDROID_DIR": str(self.root / "run"),
+                "THOR_ANDROID_PATIENCE": "3", "XDG_RUNTIME_DIR": str(self.root),
+                "THOR_LIB_DIR": str(self.root / "lib"), "THOR_RUN_DIR": str(self.root / "thor")})
 
     def said(self):
         return self.log.read_text()
@@ -197,12 +236,76 @@ class ToolTest(Case):
         self.assertLess(said.index("start thor-android.service"), said.index("waydroid app launch org.a"))
         self.assertIn("notify-send", said)
 
+        self.assertNotIn("restart", said)
+
+    def test_starts_android_again_when_it_hangs(self):
+        self.installed()
+        self.put("run/ready", "")
+        self.put("hangs", "")
+        self.open_up()
+        done = self.tool("open", "org.a")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        said = self.said()
+        self.assertEqual(said.count("restart thor-android.service"), 1)
+        self.assertGreater(said.rindex("waydroid app launch org.a"), said.index("restart"))
+
+    def test_never_closes_other_apps_for_one_that_does_not_open(self):
+        self.installed()
+        self.put("run/ready", "")
+        self.put("hangs", "")
+        self.put("niri.json", json.dumps([window(4, "waydroid.org.b"), window(5, "kitty")]))
+        self.open_up()
+        self.assertNotEqual(self.tool("open", "org.a").returncode, 0)
+        self.assertNotIn("restart", self.said())
+        self.assertIn("didn't open", self.said())
+
     def test_only_opens_names_of_apps(self):
         self.installed()
         self.open_up()
         for bad in ("", "settings", "org.a; reboot", "--help"):
             self.assertNotEqual(self.tool("open", bad).returncode, 0, bad)
         self.assertEqual(self.said(), "")
+
+    def test_says_what_the_setup_waits_for(self):
+        self.put("thor/android-setup", "internet\n")
+        self.open_up()
+        self.assertIn("waiting for the internet", self.tool().stdout)
+        self.put("lib/android-removed", "")
+        self.assertIn("was removed", self.tool().stdout)
+
+    def test_news_of_a_new_android_come_once_until_it_is_registered(self):
+        entry = self.root / "home/.local/share/applications/thor-android-register.desktop"
+        self.installed()
+        self.put("run/id", "1234567890\n")
+        self.open_up()
+        # One that was there before this existed.
+        self.assertEqual(self.tool("news").returncode, 0)
+        self.assertNotIn("notify-send", self.said())
+        self.put("lib/android-new", "")
+        for _ in range(2):
+            done = self.tool("news")
+            self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.said().count("notify-send"), 1)
+        self.assertIn("systemd-run --user --quiet --collect kitty --hold thor-android register", self.said())
+        self.assertIn("Exec=kitty --hold thor-android register", entry.read_text())
+        # Not yet.
+        self.assertNotEqual(self.tool("register", answer="\n").returncode, 0)
+        self.assertTrue(entry.exists())
+        done = self.tool("register", answer="y\n")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("1234567890", done.stdout)
+        self.assertFalse(entry.exists())
+        self.tool("news")
+        self.assertEqual(self.said().count("notify-send"), 1)
+
+    def test_says_once_that_there_is_no_space(self):
+        self.open_up()
+        self.tool("news")
+        self.assertNotIn("notify-send", self.said())
+        self.put("thor/android-setup", "space\n")
+        for _ in range(2):
+            self.assertEqual(self.tool("news").returncode, 0)
+        self.assertEqual(self.said().count("notify-send"), 1)
 
     def test_off_and_on(self):
         self.open_up()
@@ -222,6 +325,117 @@ class ToolTest(Case):
         self.assertNotEqual(self.tool("setup", answer="\n").returncode, 0)
         self.assertNotEqual(self.tool("remove", answer="n\n").returncode, 0)
         self.assertNotIn("sudo", self.said())
+
+
+class SetupTest(Case):
+    """With a fake Waydroid that needs a second try."""
+
+    def setUp(self):
+        super().setUp()
+        self.log = self.put("log", "")
+        self.free = self.put("free", "9000\n")
+        self.metered = self.put("metered", "u 4\n")
+        for name, does in {
+                "df": f"echo Avail; cat {self.free}", "du": "echo -e '100\\tway'", "id": "echo armada", "nm-online": ":", "runuser": ":",
+                "busctl": f"cat {self.metered}",
+                "waydroid": f"""
+grep -q '^persist.waydroid.multi_windows = true' {self.root}/way/waydroid.cfg || exit 5
+[[ ! -e {self.root}/damaged ]] || echo "ERROR: Downloaded system image hash doesn't match, expected: 1" >>{self.root}/way/waydroid.log
+[[ ! -e {self.root}/online ]] || touch {self.root}/way/waydroid_base.prop"""}.items():
+            self.put(f"bin/{name}", f'#!/bin/bash\necho "{name} $*" >>{self.log}\n{does}\n', 0o755)
+        bus = socket.socket(socket.AF_UNIX)
+        self.addCleanup(bus.close)
+        (self.root / "user/1000").mkdir(parents=True)
+        bus.bind(str(self.root / "user/1000/bus"))
+
+    def setup_android(self, *args):
+        self.log.write_text("")
+        done = subprocess.run([SETUP, *args], capture_output=True, text=True, check=False, env={
+            "PATH": f"{self.root}/bin:{os.environ['PATH']}", "THOR_WAYDROID_DIR": str(self.root / "way"),
+            "THOR_LIB_DIR": str(self.root / "lib"), "THOR_RUN_DIR": str(self.root / "run"),
+            "THOR_USERS_DIR": str(self.root / "user")})
+        state = self.root / "run/android-setup"
+        return done.returncode, state.read_text().strip() if state.exists() else None, self.log.read_text()
+
+    def test_goes_on_after_a_download_that_broke_off(self):
+        code, state, said = self.setup_android()
+        self.assertEqual((code, state), (1, "internet"))
+        self.assertLess(said.index("nm-online"), said.index("waydroid init"))
+        self.assertNotIn("runuser", said)
+        self.put("online", "")
+        code, state, said = self.setup_android()
+        self.assertEqual((code, state), (0, None))
+        self.assertIn("start thor-android-news.service", said)
+        self.assertTrue((self.root / "lib/android-new").exists())
+        self.assertNotIn("waydroid", self.setup_android()[2])
+
+    def test_waits_for_space(self):
+        self.free.write_text("5000\n")
+        self.put("lib/reset-leftovers", "")
+        code, state, said = self.setup_android()
+        self.assertEqual((code, state), (1, "reset"))
+        self.assertNotIn("runuser", said)
+        (self.root / "lib/reset-leftovers").unlink()
+        code, state, said = self.setup_android()
+        self.assertEqual((code, state), (1, "space"))
+        self.assertIn("runuser", said)
+        self.assertNotIn("waydroid", said)
+
+    def test_leaves_a_hotspot_alone_unless_told(self):
+        self.metered.write_text("u 3\n")
+        self.put("online", "")
+        code, state, said = self.setup_android()
+        self.assertEqual((code, state), (1, "metered"))
+        self.assertNotIn("waydroid", said)
+        self.assertEqual(self.setup_android("now")[0], 0)
+
+    def test_does_not_repeat_a_damaged_download(self):
+        self.put("way/waydroid.log", "ERROR: Downloaded system image hash doesn't match, expected: 0\n")
+        self.assertEqual(self.setup_android()[:2], (1, "internet"))
+        self.put("damaged", "")
+        self.assertEqual(self.setup_android()[:2], (3, "broken"))
+
+
+class DownloadTest(Case):
+    """What build/patch-waydroid.py adds to Waydroid, with a real curl."""
+
+    def test_goes_on_where_it_stopped(self):
+        whole = bytes(range(256)) * 4000
+        asked = []
+
+        class Server(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.headers["Range"])
+                start = int((self.headers["Range"] or "bytes=0-")[6:-1])
+                self.send_response(206 if start else 200)
+                self.send_header("Content-Length", str(len(whole) - start))
+                if start:
+                    self.send_header("Content-Range", f"bytes {start}-{len(whole) - 1}/{len(whole)}")
+                self.end_headers()
+                # Breaks off once.
+                self.wfile.write(whole[start:] if start else whole[:300000])
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Server)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        class Clock:
+            @staticmethod
+            def sleep(_):
+                pass
+
+        old, path = self.put("cache/old", "of an older Android"), self.root / "cache/new"
+        space = {"os": os, "subprocess": subprocess, "sys": sys, "logging": logging, "time": Clock}
+        # The test's server has no certificate.
+        exec(runpy.run_path(str(PATCH))["RESUME"].replace("=https", "=http"), space)  # pylint: disable=exec-used
+        self.assertEqual(space["resume"](f"http://127.0.0.1:{server.server_port}/", str(path)), str(path))
+        self.assertEqual(path.read_bytes(), whole)
+        self.assertEqual(asked, [None, "bytes=300000-"])
+        self.assertFalse(old.exists())
 
 
 class SleepTest(Case):

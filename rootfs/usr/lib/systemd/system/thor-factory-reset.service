@@ -1,0 +1,11 @@
+[Unit]
+Description=Factory reset
+# The About page in the desktop's settings starts this. Nothing else may.
+AssertPathExists=/run/ostree-booted
+Conflicts=thor-factory-reset-cleanup.service
+After=thor-factory-reset-cleanup.service
+
+[Service]
+Type=oneshot
+PrivateMounts=yes
+ExecStart=/usr/libexec/thor/factory-reset

@@ -8,7 +8,7 @@ export HOME XDG_RUNTIME_DIR
 HOME=$(mktemp -d)
 XDG_RUNTIME_DIR=$HOME
 
-for file in /usr/bin/{niri,quickshell,xwayland-satellite,wheekboard,fastfetch} /usr/libexec/thor/game-keyboard \
+for file in /usr/bin/{niri,quickshell,xwayland-satellite,wheekboard,fastfetch} \
     /usr/lib64/qt6/qml/Thor/Input/*.so /usr/lib64/qt6/qml/Pond/System/*.so /usr/lib64/qt6/qml/Pond/Screenshot/Native/*.so; do
     # A missing library or a newer symbol version than the image has.
     problems=$(ldd -r "$file" 2>&1 | grep -E 'not found|undefined symbol' || true)
@@ -24,11 +24,13 @@ grep -qx "Name=Terminal" /usr/share/applications/kitty.desktop || die "kitty is 
 [[ -d /usr/share/icons/breeze_cursors ]] || die "the cursor theme is gone"
 [[ -f /usr/lib/systemd/user/plasma-kwin_wayland.service ]] || die "Plasma's KWin service is gone, so the top screen would not stay the main one"
 [[ -x /usr/libexec/kf6/polkit-kde-authentication-agent-1 ]] || die "the password prompt is gone"
+# steam-default-session asks for it by name.
+[[ -f /usr/lib/systemd/user/gamescope-session-plus@.service ]] || die "Game Mode runs as another unit now"
 # Our keyboard takes the place of Plasma in Game Mode.
 grep -qx 'ExecStart=/usr/bin/armada-run-bottom -- /usr/libexec/armada/armada-plasma-session bottom' \
     /usr/lib/systemd/user/armada-bottom-screen.service || die "Armada changed what it shows on the bottom screen in Game Mode"
 [[ -f /usr/lib64/qt6/plugins/platforms/libqxcb.so ]] || die "Qt can't open X11 windows, which Game Mode's keyboard is"
-for command in kitty dolphin zenity jq gsettings busctl wl-copy grim notify-send xdg-open steamos-session-select; do
+for command in kitty dolphin zenity jq gsettings busctl wl-copy grim notify-send xdg-open steamos-session-select gamescopectl; do
     command -v "$command" >/dev/null || die "$command is gone"
 done
 
@@ -52,6 +54,8 @@ thor-art update || die "thor-art can't color the picture"
 
 # What a new terminal shows. A mistake in the settings would bring back fastfetch's own.
 XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg fastfetch --show-errors | tee /dev/stderr | grep -q 'OS Age' || die "fastfetch doesn't use our settings"
+XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg fastfetch --logo none | grep -E 'Storage.* [0-9.]+ GiB / [0-9.]*[1-9][0-9.]* GiB \([0-9]+%\)' >/dev/null ||
+    die "a new terminal doesn't show how full the disk is"
 fastfetch --show-errors -c "$HOME/.cache/thor/details.jsonc" | grep -q 'OS Age' || die "fastfetch can't read what thor-art made"
 
 # Pond's helpers are Python: everything they import has to be here.

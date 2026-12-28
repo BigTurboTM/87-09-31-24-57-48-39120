@@ -31,8 +31,8 @@
     {"type": "cpu", "key": "\u001b[1;38;2;226;164;172mCPU", "format": "{name}"},
     {"type": "gpu", "key": "\u001b[1;38;2;226;164;172mGPU", "format": "{name}"},
     {"type": "display", "key": "\u001b[1;38;2;226;164;172mDisplays", "compactType": "original"},
-    // The system itself is a read-only image, so its own disk is always full.
-    {"type": "disk", "key": "\u001b[1;38;2;226;164;172mStorage", "folders": "/var", "format": "{size-used} / {size-total} ({size-percentage})"},
+    // The system itself is a tiny read-only image. The disk that fills up holds the home folder.
+    {"type": "command", "key": "\u001b[1;38;2;226;164;172mStorage", "text": "df -B1 --output=used,size,pcent ~ | awk 'END {printf \"%.2f GiB / %.2f GiB (%s)\", $1 / 2^30, $2 / 2^30, $3}'"},
     {"type": "memory", "key": "\u001b[1;38;2;226;164;172mMemory"},
     {"type": "swap", "key": "\u001b[1;38;2;226;164;172mSwap"},
     "break",

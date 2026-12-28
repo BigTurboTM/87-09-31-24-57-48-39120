@@ -4,14 +4,16 @@ import QtCore
 import Quickshell
 import Quickshell.Io
 import Thor.Input
+import "."
 import ".." as Shell
 import "../settings" as Settings
 import "share.js" as Share
 
 // The deck is the home of the bottom screen: a keyboard and trackpad for the top
-// screen, where all windows are. In place of the letters it can show the apps, or
-// the action center, which the AYN button opens. While the bottom screen is off,
-// the apps open over the windows on the top one instead: see Palette.
+// screen, where all windows are. In place of the letters it can show the apps, for
+// the keyboard's own Apps key, or the action center, which the AYN button opens.
+// Everything else that opens the apps does so over the windows, on the screen with
+// the mouse: see Palette.
 Singleton {
   id: root
   readonly property string primary: Quickshell.env("ARMADA_PRIMARY_CONNECTOR") || ""
@@ -32,7 +34,10 @@ Singleton {
   property string view: ""
   readonly property bool appsOpen: view === "apps" || view === "find"
   readonly property bool shown: hasOwnScreen || view === "center" && !twoScreens
-  readonly property bool paletteShown: appsOpen && !hasOwnScreen
+  // The screen that the palette is on, if it is open.
+  property string paletteName: ""
+  readonly property bool paletteShown: paletteName !== ""
+  Binding { target: Ground; property: "drawsGlass"; value: root.hasOwnScreen }
   // Notifications show there.
   readonly property string noticeName: topOn || !hasOwnScreen ? targetName : secondary
 
@@ -40,15 +45,54 @@ Singleton {
   property var shot: null
 
   function hasScreen(name) { return Quickshell.screens.some(screen => screen.name === name); }
-  function open() { show("apps"); }
+  function isKeyboard(name) { return twoScreens && name === secondary; }
+  // Not on the keyboard's screen, nor on one that is dark.
+  function takesPalette(name) {
+    return hasScreen(name) && !isKeyboard(name) && (topOn || name !== primary);
+  }
+  function openOn(name) {
+    if (!takesPalette(name)) return;
+    show("");
+    // Only the screen with the focus gets the keys, and apps open there.
+    if (Shell.NiriMsg.focusedOutputName !== name) niri(["focus-monitor", name]);
+    paletteName = name;
+  }
+  // Where the mouse is, or after a touch, where the focus is.
+  function open() { if (!cursor.running) cursor.running = true; }
   function close() { show(""); }
-  function toggle() { show(appsOpen ? "" : "apps"); }
+  function toggle() {
+    if (paletteShown) close();
+    else open();
+  }
+  Process {
+    id: cursor
+    command: ["niri", "msg", "--json", "output-under-cursor"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        let name = null;
+        try { name = JSON.parse(text); }
+        catch (e) { console.warn("Palette:", e); }
+        root.openOn([name, Shell.NiriMsg.focusedOutputName, root.targetName]
+            .concat(Quickshell.screens.map(screen => screen.name)).find(root.takesPalette) ?? "");
+      }
+    }
+  }
+  // The keys go to another screen now.
+  Connections {
+    target: Shell.NiriMsg
+    function onFocusedOutputNameChanged() {
+      if (root.paletteShown && Shell.NiriMsg.focusedOutputName !== root.paletteName) root.close();
+    }
+  }
+  // The keyboard's Apps key.
+  function toggleApps() { show(appsOpen ? "" : "apps"); }
   // The AYN button. "woke" says that it just turned the bottom screen on.
   function ayn(woke) { show(woke || view !== "center" ? "center" : ""); }
   function show(next) {
     query = "";
     hit = 0;
     guided = false;
+    paletteName = "";
     view = next;
     // An app that has this screen would cover it.
     if (next && guest && !raised) {
@@ -71,14 +115,14 @@ Singleton {
       .filter(app => !app.noDisplay && !app.command.some(word => word.includes("steamos-session-select")))
       .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
   readonly property var found: Share.search(apps, query, app => app.name)
-  // For the palette on the top screen.
+  // For the palette.
   readonly property var commands: [
     {name: "Turn on the bottom screen", icon: Qt.resolvedUrl("icons/bottom-screen.svg"), words: "keyboard",
       can: twoScreens && !bottomOn, run: () => setScreen("bottom", true)},
     {name: "Overview", icon: Qt.resolvedUrl("icons/overview.svg"), words: "windows", can: true,
       run: () => niri(["toggle-overview"])},
     {name: "Settings", icon: Qt.resolvedUrl("icons/settings.svg"), words: "", can: true,
-      run: () => Settings.State.open(targetName)},
+      run: name => Settings.State.open(name)},
     {name: "Show or hide the sidebar", icon: Qt.resolvedUrl("icons/sidebar.svg"), words: "", can: true,
       run: () => sidebarToggled()}
   ]
@@ -86,8 +130,9 @@ Singleton {
   readonly property var foundCommands: Share.search(commands.filter(command => command.can), query,
       command => command.name + " " + command.words)
   function runCommand(command) {
+    const name = paletteName;
     close();
-    command.run();
+    command.run(name);
   }
   function isOpen(app) { return windows.some(w => w.app && DesktopEntries.heuristicLookup(w.app)?.id === app.id); }
 
@@ -189,7 +234,6 @@ Singleton {
     if (what === "apps") {
       Settings.State.close();
       toggle();
-      guided = appsOpen;
     } else if (what === "previous" || what === "next") {
       const ids = windowsInOrder();
       const now = ids.indexOf(targetWindow);
@@ -210,10 +254,9 @@ Singleton {
         niri(["toggle-overview"]);
       } else if (!panel) {
         open();
-        guided = true;
       }
     } else if (what === "back") {
-      if (view === "find" && !paletteShown) {
+      if (view === "find") {
         show("apps");
         guided = true;
       } else if (panel) {

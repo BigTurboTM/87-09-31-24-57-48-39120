@@ -1,0 +1,151 @@
+diff --git a/shell/NiriMsg.qml b/shell/NiriMsg.qml
+index bb3b122..6c03429 100644
+--- a/shell/NiriMsg.qml
++++ b/shell/NiriMsg.qml
+@@ -14,7 +14,6 @@ Singleton {
+   signal keyboardLayoutSwitched
+   property bool overviewOpen: false
+   property var dragOrigin: null
+-  property bool _workspaceLauncherOpen: false
+   property var _windows: ({})
+   property var _appInfoCache: ({})
+   property ListModel workspaceRows: ListModel {}
+@@ -41,7 +40,7 @@ Singleton {
+     const workspace = workspaces.find(workspace => workspace.id === workspaceId);
+     if (!workspace) return;
+     _move(workspace.isFocused ? [] : [{ FocusWorkspace: { reference: { Id: workspaceId } } }], success => {
+-      if (success) Deck.State.open();
++      if (success) Deck.State.openOn(workspace.output);
+     });
+   }
+ 
+@@ -252,11 +251,6 @@ Singleton {
+         isActive: target && w.output === target.output ? w.id === a.id : w.isActive,
+         isFocused: a.focused ? w.id === a.id : w.isFocused
+       }));
+-      if (a.focused && target && !target.isFocused && !dragOrigin && !overviewOpen
+-          && !Object.values(_windows).some(w => w.workspaceId === a.id)) {
+-        _workspaceLauncherOpen = true;
+-        Deck.State.open();
+-      }
+     } else if (ev.WorkspaceActiveWindowChanged) {
+       const a = ev.WorkspaceActiveWindowChanged;
+       workspaces = workspaces.map(w => w.id === a.workspace_id
+@@ -295,12 +289,6 @@ Singleton {
+     } else {
+       return;
+     }
+-    const focusedWorkspace = workspaces.find(w => w.isFocused);
+-    if (_workspaceLauncherOpen && (overviewOpen || (focusedWorkspace
+-        && Object.values(_windows).some(w => w.workspaceId === focusedWorkspace.id)))) {
+-      _workspaceLauncherOpen = false;
+-      Deck.State.close();
+-    }
+     _recompute();
+   }
+ 
+diff --git a/shell/minimap/Map.qml b/shell/minimap/Map.qml
+index ca9c762..37d0aa3 100644
+--- a/shell/minimap/Map.qml
++++ b/shell/minimap/Map.qml
+@@ -21,9 +21,10 @@ Shell.Card {
+   signal windowRequested(var windowId)
+   signal addRequested(var workspaceId)
+ 
+-  // Glass lists the open apps in rows, and thin rows for what is empty.
++  // Glass lists the open apps in rows, and thin rows for what is empty. A click
++  // that isn't for one of them opens the palette.
+   readonly property bool rows: Shell.Theme.glass
+-  readonly property int headerHeight: rows ? 34 : 28
++  readonly property int headerHeight: 28
+   readonly property int rowsY: rows ? 9 : Shell.Theme.workspaceContentPadding
+   readonly property real rowOverhang: (Shell.Theme.workspaceRowGap - Shell.Theme.workspaceRowSpace) / 2
+   readonly property int thinRowHeight: 16
+@@ -183,11 +184,10 @@ Shell.Card {
+           required property string modelData
+ 
+           readonly property bool own: index === 0
+-          readonly property bool apps: own && root.rows
+-          readonly property bool header: !own || apps || root.pinnedDisplays.length > 0
++          readonly property bool header: !own || !root.rows && root.pinnedDisplays.length > 0
+           readonly property bool shown: own || root.pinnedDisplays.includes(modelData)
+               || (dragSession.active && dragSession.windowDrag)
+-          readonly property bool open: !header || apps || (root.openDisplays[modelData] ?? own)
++          readonly property bool open: !header || (root.openDisplays[modelData] ?? own)
+               || !!root.dragOpenDisplays[modelData]
+           property real shownProgress: shown ? 1 : 0
+           property real openProgress: open ? 1 : 0
+@@ -255,9 +255,9 @@ Shell.Card {
+               id: displayName
+               x: 12
+               y: 15 + displayMetrics.capitalHeight - baselineOffset
+-              text: section.apps ? "Open apps" : Shell.Displays.label(section.modelData)
+-              color: section.apps ? Shell.Theme.colors.secondText : Shell.Theme.sidebarForeground
+-              opacity: section.apps || displayHeader.highlighted ? 1 : 0.7
++              text: Shell.Displays.label(section.modelData)
++              color: Shell.Theme.sidebarForeground
++              opacity: displayHeader.highlighted ? 1 : 0.7
+               font.family: Shell.Theme.fontFamily
+               font.weight: root.rows ? Font.Normal : Font.Medium
+               font.pixelSize: 13
+@@ -268,14 +268,14 @@ Shell.Card {
+               y: 12
+               width: 16
+               height: 16
+-              source: section.apps ? Shell.Theme.icon("search.svg") : "../assets/appearance/chevron.svg"
++              source: "../assets/appearance/chevron.svg"
+               sourceSize: Qt.size(width * 3, height * 3)
+-              rotation: section.open && !section.apps ? 180 : 0
++              rotation: section.open ? 180 : 0
+             }
+ 
+             HoverHandler { id: displayHover; cursorShape: Qt.PointingHandCursor }
+             TapHandler {
+-              onTapped: section.apps ? Deck.State.toggle() : root.setDisplayOpen(section.modelData, !section.open)
++              onTapped: root.setDisplayOpen(section.modelData, !section.open)
+             }
+             DropArea {
+               id: displayDrop
+@@ -293,6 +293,13 @@ Shell.Card {
+             clip: section.openProgress < 1 || section.shownProgress < 1
+             enabled: section.open && section.shown
+ 
++            MouseArea {
++              anchors.fill: parent
++              enabled: section.own && root.rows
++              cursorShape: Qt.PointingHandCursor
++              onClicked: Deck.State.openOn(root.outputName)
++            }
++
+             Column {
+               id: expandedColumn
+               // Own the complete screen-edge rail as part of every row. This keeps
+@@ -401,8 +408,10 @@ Shell.Card {
+                     acceptedButtons: Qt.LeftButton
+                     cursorShape: Qt.PointingHandCursor
+                     onClicked: {
+-                      if (root.rows && expandedWorkspace.model.isActive && !expandedWorkspace.windowItems.length)
+-                        Deck.State.open();
++                      if (root.rows && section.own && expandedWorkspace.model.isActive)
++                        Deck.State.openOn(root.outputName);
++                      else if (root.rows && section.own && !expandedWorkspace.windowItems.length)
++                        root.addRequested(Number(expandedWorkspace.model.workspaceId));
+                       else root.focusRequested(Number(expandedWorkspace.model.workspaceId));
+                     }
+                   }
+diff --git a/shell/shell.qml b/shell/shell.qml
+index 78441f4..874f6b6 100644
+--- a/shell/shell.qml
++++ b/shell/shell.qml
+@@ -78,9 +78,10 @@ ShellRoot {
+     }
+   }
+   Variants {
+-    model: Quickshell.screens.filter(screen => screen.name === Deck.State.targetName)
++    model: Quickshell.screens.filter(screen => !Deck.State.isKeyboard(screen.name))
+     delegate: Deck.Palette {
+       required property var modelData
++      name: modelData.name
+       screen: modelData
+     }
+   }

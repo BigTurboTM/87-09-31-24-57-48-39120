@@ -15,7 +15,7 @@ git init -q "$work"
 cd "$work"
 git fetch -q --depth 1 https://github.com/bflycomputer/pond-interface "$POND_COMMIT"
 git checkout -q FETCH_HEAD
-git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot}.patch
+git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates}.patch
 
 find . -name __pycache__ -prune -exec rm -r {} +
 rm wallpaper/included/*.jpg
@@ -27,8 +27,13 @@ rm settings/information/Footer.qml settings/system/Time.qml battery/ProfileSelec
 rm assets/settings/{appearance,bluetooth,information,system}.svg
 rm -r settings/manual assets/manual
 cd ..
+# Updates come from thor-update, not from Pond's package manager.
+rm shell/updates/Badge.qml
+cp "$repo/desktop/updates/State.qml" shell/updates/
+cp "$repo/desktop/updates/Page.qml" shell/settings/system/Updates.qml
 cp -r shell screenshot wallpaper config "$pond/"
 cp -r "$repo/desktop/deck" "$pond/shell/deck"
+cp "$repo/desktop/game-mode.qml" "$pond/shell/"
 # Our theme, for the shell, the terminal, KDE's apps and GTK's.
 theme=$repo/desktop/theme
 cp "$theme/Glass.qml" "$pond/shell/themes/"
