@@ -68,7 +68,7 @@ class SticksTest(Case):
     def setUp(self):
         super().setUp()
         self.params = self.root / "sys/module/rsinput/parameters"
-        for name, value in {"curve_left": 60, "curve_right": 60, "curve_bypass": 1,
+        for name, value in {"curve_left": 10, "curve_right": 10, "curve_bypass": 1,
                             "update_params": 0}.items():
             self.put(f"sys/module/rsinput/parameters/{name}", str(value))
         self.set_range(1408)
@@ -90,12 +90,12 @@ class SticksTest(Case):
 
     def test_sets_one_stick(self):
         self.run_tool(STICKS, "35", "right")
-        self.assertEqual((self.param("curve_left"), self.param("curve_right")), (60, 35))
+        self.assertEqual((self.param("curve_left"), self.param("curve_right")), (10, 35))
 
     def test_rejects_bad_strengths(self):
         for bad in ("101", "-1", "fast", "5.5"):
             self.assertNotEqual(self.run_tool(STICKS, "--", bad).returncode, 0, bad)
-        self.assertEqual(self.param("curve_left"), 60)
+        self.assertEqual(self.param("curve_left"), 10)
 
     def test_boot_applies_saved_curve_and_real_range(self):
         self.run_tool(STICKS, "20", "left")
@@ -104,7 +104,7 @@ class SticksTest(Case):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.param("curve_left"), 20)
         self.assertEqual(self.param("curve_bypass"), 0)
-        self.assertEqual((self.param("axis_leftx_min"), self.param("axis_righty_max")), (-1100, 1100))
+        self.assertEqual((self.param("axis_leftx_min"), self.param("axis_righty_max")), (-1045, 1045))
         self.assertEqual(self.param("update_params"), 1)
 
     def test_boot_keeps_a_calibration(self):
@@ -117,13 +117,23 @@ class SticksTest(Case):
         self.run_tool(STICKS, "boot")
         self.assertEqual(self.param("axis_leftx_max"), 1408)
 
+    def test_starts_afresh_after_the_old_curve(self):
+        self.put("etc/thor/sticks.conf", "left=60\nright=60\n")
+        self.run_tool(STICKS, "boot")
+        self.assertEqual((self.param("curve_left"), self.param("curve_right")), (10, 10))
+
+    def test_default_matches_the_driver(self):
+        header = (REPO / "driver/rsinput-curve.h").read_text(encoding="utf-8")
+        self.assertRegex(header, r"RSINPUT_CURVE_DEFAULT\t10\n")
+        self.assertIn("left: xbox (10)", self.run_tool(STICKS).stdout)
+
     def test_damaged_config_falls_back(self):
-        self.put("etc/thor/sticks.conf", "left=banana\nnonsense\nright=10\n")
+        self.put("etc/thor/stick-curve.conf", "left=banana\nnonsense\nright=30\n")
         self.assertEqual(self.run_tool(STICKS, "boot").returncode, 0)
-        self.assertEqual((self.param("curve_left"), self.param("curve_right")), (60, 10))
-        (self.root / "etc/thor/sticks.conf").write_bytes(b"\xff\xfe\x00")
+        self.assertEqual((self.param("curve_left"), self.param("curve_right")), (10, 30))
+        (self.root / "etc/thor/stick-curve.conf").write_bytes(b"\xff\xfe\x00")
         self.assertEqual(self.run_tool(STICKS, "boot").returncode, 0)
-        self.assertEqual(self.param("curve_right"), 60)
+        self.assertEqual(self.param("curve_right"), 10)
 
 
 class InterceptTest(Case):

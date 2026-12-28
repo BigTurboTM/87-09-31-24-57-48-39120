@@ -35,7 +35,7 @@ jobs:
       - name: Test
         run: |
           set -euo pipefail
-          cc -Wall -Wextra -Werror -Wno-format-extra-args -fsanitize=undefined -o "$RUNNER_TEMP/test_curve" tests/test_curve.c
+          cc -Wall -Wextra -Werror -Wno-format-extra-args -fsanitize=undefined -o "$RUNNER_TEMP/test_curve" tests/test_curve.c -lm
           "$RUNNER_TEMP/test_curve"
           cc -Wall -Wextra -Werror -fsanitize=undefined -o "$RUNNER_TEMP/test_touch" tests/test_touch.c
           "$RUNNER_TEMP/test_touch"
