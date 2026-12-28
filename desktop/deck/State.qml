@@ -355,12 +355,6 @@ Singleton {
     }
   }
 
-  // With one screen, a keyboard that opens by itself for text takes over.
-  Process {
-    running: !root.hasOwnScreen
-    command: ["systemd-cat", "-t", "wheekboard", "/usr/bin/wheekboard"]
-  }
-
   IpcHandler {
     target: "deck"
     function toggle(): void { root.toggle(); }

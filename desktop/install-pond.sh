@@ -15,7 +15,7 @@ git init -q "$work"
 cd "$work"
 git fetch -q --depth 1 https://github.com/bflycomputer/pond-interface "$POND_COMMIT"
 git checkout -q FETCH_HEAD
-git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot}.patch
+git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-bottom}.patch
 
 find . -name __pycache__ -prune -exec rm -r {} +
 rm wallpaper/included/*.jpg

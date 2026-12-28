@@ -16,6 +16,8 @@ PanelWindow {
   WlrLayershell.namespace: "pond-palette"
   WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
   WlrLayershell.exclusionMode: ExclusionMode.Ignore
+  // Otherwise it would take the taps on the on-screen keyboard.
+  margins.bottom: Deck.Keyboard.height
   BackgroundEffect.blurRegion: Shell.Theme.translucent ? panel.blurRegion : null
 
   // Apps first. An empty field shows them all.

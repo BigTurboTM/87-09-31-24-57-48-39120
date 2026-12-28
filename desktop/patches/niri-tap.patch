@@ -1,0 +1,198 @@
+diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
+index f2a0f9f..39e674a 100644
+--- a/niri-ipc/src/lib.rs
++++ b/niri-ipc/src/lib.rs
+@@ -1702,6 +1702,13 @@ pub enum Event {
+         /// be converted to a `String` (e.g. contained invalid UTF-8 bytes).
+         path: Option<String>,
+     },
++    /// A finger tapped the window or layer-shell surface that has the keyboard focus.
++    ///
++    /// Swipes, long presses and touches with several fingers don't count.
++    FocusTapped {
++        /// Name of the output that was tapped.
++        output: String,
++    },
+     /// The screencasts have changed.
+     CastsChanged {
+         /// The new screencast information.
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index aef45b2..3c0ed8b 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -52,7 +52,7 @@ use self::spatial_movement_grab::SpatialMovementGrab;
+ use crate::dbus::freedesktop_a11y::KbMonBlock;
+ use crate::layout::scrolling::ScrollDirection;
+ use crate::layout::{ActivateWindow, LayoutElement as _};
+-use crate::niri::{CastTarget, CenterCoords, PointerVisibility, State};
++use crate::niri::{CastTarget, CenterCoords, PointerVisibility, State, TouchTap};
+ use crate::ui::mru::{WindowMru, WindowMruUi};
+ use crate::ui::screenshot_ui::ScreenshotUi;
+ use crate::utils::spawning::{spawn, spawn_sh};
+@@ -75,6 +75,10 @@ use backend_ext::{NiriInputBackend as InputBackend, NiriInputDevice as _};
+ 
+ pub const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(400);
+ 
++/// A finger that stays longer or moves further isn't tapping.
++const TAP_TIME_MSEC: u32 = 500;
++const TAP_DISTANCE: f64 = 16.;
++
+ #[derive(Debug, Clone, Copy, PartialEq)]
+ pub struct TabletData {
+     pub aspect_ratio: f64,
+@@ -4148,6 +4152,11 @@ impl State {
+         let serial = SERIAL_COUNTER.next_serial();
+ 
+         let under = self.niri.contents_under(pos);
++        let tapped = under
++            .surface
++            .as_ref()
++            .map(|(surface, _)| surface.clone())
++            .zip(under.output.clone());
+ 
+         let mod_key = self.backend.mod_key(&self.niri.config.borrow());
+ 
+@@ -4265,6 +4274,19 @@ impl State {
+             self.niri.focus_layer_surface_if_on_demand(under.layer);
+         };
+ 
++        // A second finger makes it something else.
++        let is_first = self.niri.touch_fingers.is_empty();
++        self.niri.touch_fingers.insert(slot);
++        self.niri.touch_tap = tapped
++            .filter(|_| is_first)
++            .map(|(surface, output)| TouchTap {
++                slot,
++                pos,
++                time: evt.time_msec(),
++                surface,
++                output,
++            });
++
+         handle.down(
+             self,
+             under.surface,
+@@ -4298,7 +4320,21 @@ impl State {
+                 serial,
+                 time: evt.time_msec(),
+             },
+-        )
++        );
++
++        self.niri.touch_fingers.remove(&slot);
++        let tap = self.niri.touch_tap.take();
++        let Some(tap) = tap.filter(|tap| {
++            tap.slot == slot && evt.time_msec().wrapping_sub(tap.time) <= TAP_TIME_MSEC
++        }) else {
++            return;
++        };
++        // The tap itself may have moved the focus.
++        self.update_keyboard_focus();
++        let root = |surface| self.niri.find_root_shell_surface(surface);
++        if self.niri.keyboard_focus.surface().map(root) == Some(root(&tap.surface)) {
++            self.ipc_focus_tapped(tap.output.name());
++        }
+     }
+     fn on_touch_motion<I: InputBackend>(&mut self, evt: I::TouchMotionEvent) {
+         let Some(handle) = self.niri.seat.get_touch() else {
+@@ -4309,6 +4345,11 @@ impl State {
+         };
+         let slot = evt.slot();
+ 
++        self.niri.touch_tap = self.niri.touch_tap.take().filter(|tap| {
++            let moved = pos - tap.pos;
++            tap.slot != slot || moved.x.hypot(moved.y) <= TAP_DISTANCE
++        });
++
+         if let Some(output) = self.niri.screenshot_ui.selection_output().cloned() {
+             let geom = self.niri.global_space.output_geometry(&output).unwrap();
+             let mut point = (pos - geom.loc.to_f64())
+@@ -4357,6 +4398,8 @@ impl State {
+         let Some(handle) = self.niri.seat.get_touch() else {
+             return;
+         };
++        self.niri.touch_fingers.clear();
++        self.niri.touch_tap = None;
+         handle.cancel(self);
+     }
+ 
+diff --git a/src/ipc/client.rs b/src/ipc/client.rs
+index e00c30c..c376ee1 100644
+--- a/src/ipc/client.rs
++++ b/src/ipc/client.rs
+@@ -497,6 +497,9 @@ pub fn handle_msg(mut msg: Msg, json: bool) -> anyhow::Result<()> {
+                         let description = parts.join(" and ");
+                         println!("Screenshot captured: {description}");
+                     }
++                    Event::FocusTapped { output } => {
++                        println!("Focus tapped on {output}");
++                    }
+                     Event::CastsChanged { casts } => {
+                         println!("Casts changed: {casts:?}");
+                     }
+diff --git a/src/ipc/server.rs b/src/ipc/server.rs
+index cbc482e..455e125 100644
+--- a/src/ipc/server.rs
++++ b/src/ipc/server.rs
+@@ -951,4 +951,12 @@ impl State {
+         state.apply(event.clone());
+         server.send_event(event);
+     }
++
++    pub fn ipc_focus_tapped(&mut self, output: String) {
++        let Some(server) = &self.niri.ipc_server else {
++            return;
++        };
++
++        server.send_event(Event::FocusTapped { output });
++    }
+ }
+diff --git a/src/niri.rs b/src/niri.rs
+index 4c1a18c..b2d7833 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -19,7 +19,7 @@ use niri_config::{
+     WorkspaceReference, Xkb,
+ };
+ use smithay::backend::allocator::Fourcc;
+-use smithay::backend::input::Keycode;
++use smithay::backend::input::{Keycode, TouchSlot};
+ use smithay::backend::renderer::damage::OutputDamageTracker;
+ use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
+ use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
+@@ -361,6 +361,10 @@ pub struct Niri {
+     /// which passes it down through grabs, which decide what to do with it as they see fit.
+     pub pointer_contents: PointContents,
+     pub pointer_visibility: PointerVisibility,
++
++    /// The one finger that is down, while it can still become a tap.
++    pub touch_tap: Option<TouchTap>,
++    pub touch_fingers: HashSet<TouchSlot>,
+     pub pointer_inactivity_timer: Option<RegistrationToken>,
+     /// Whether the pointer inactivity timer got reset this event loop iteration.
+     ///
+@@ -437,6 +441,15 @@ pub enum PointerVisibility {
+     Disabled,
+ }
+ 
++/// A finger that may be tapping.
++pub struct TouchTap {
++    pub slot: TouchSlot,
++    pub pos: Point<f64, Logical>,
++    pub time: u32,
++    pub surface: WlSurface,
++    pub output: Output,
++}
++
+ impl PointerVisibility {
+     pub fn is_visible(&self) -> bool {
+         matches!(self, Self::Visible)
+@@ -2613,6 +2626,8 @@ impl Niri {
+             dnd_icon: None,
+             pointer_contents: PointContents::default(),
+             pointer_visibility: PointerVisibility::Visible,
++            touch_tap: None,
++            touch_fingers: HashSet::new(),
+             pointer_inactivity_timer: None,
+             pointer_inactivity_timer_got_reset: false,
+             notified_activity_this_iteration: false,

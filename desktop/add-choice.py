@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Teach Armada's own switches about the Pond desktop, and make it the default.
+The desktop may also set the bottom screen's brightness.
 
 Armada knows two desktops by name. Each edit has to find exactly the text it
 expects, so a release that changes one of these files stops the build.
@@ -34,6 +35,17 @@ EDITS = {
         '''        if session == mode_session:
             return mode
     return "pond"
+''',
+    ), (
+        # It keeps the bottom screen at the level it stored, so the desktop's slider has
+        # to go through it. Only root could.
+        '''    if action == "reapply_perf":
+        return PERF.reapply()
+''',
+        '''    if action == "reapply_perf":
+        return PERF.reapply()
+    if action == "set_bottom_screen_brightness":
+        return action_set_bottom_screen_brightness(request)
 ''',
     )],
     # Its page in Game Mode, which lists them.
