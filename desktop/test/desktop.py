@@ -107,9 +107,9 @@ def pad(kind, code, value, seconds=0.1):
     time.sleep(seconds + 0.4)
 
 
-def ayn():
+def ayn(key="ayn"):
     with open("/pipes/touch", "w", encoding="ascii") as pipe:
-        pipe.write("ayn\n")
+        pipe.write(f"{key}\n")
     time.sleep(2)
 
 
@@ -254,6 +254,32 @@ def screenshots():
     wait("the bottom screen is back", lambda: layers(BOTTOM).get("pond-deck") == "Top", 10)
 
 
+def updates():
+    """An update is announced, and Settings leads to it."""
+    root, tools = HOME / "update-root", HOME / "update-tools"
+    image = pathlib.Path("/usr/share/thor/image").read_text().strip()
+    system = {"booted": {"version": "v1", "image": f"{image}:stable"}, "staged": None}
+    for path, text in ((root / "usr/lib/armada/armada_tools.py", f"def privileged_request(action):\n    return {system}\n"),
+                       (root / "usr/lib/armada/version", "v1\n"), (root / "usr/share/thor/image", image),
+                       (tools / "skopeo", "#!/bin/sh\necho v2\n")):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    (tools / "skopeo").chmod(0o755)
+    timer = ["systemctl", "--user", "is-active", "--quiet", "thor-update-check.timer"]
+    wait("the desktop looks for updates once a day", lambda: subprocess.run(timer, check=False).returncode == 0, 1)
+    env = os.environ | {"THOR_ROOT": str(root), "PATH": f"{tools}:{os.environ['PATH']}"}
+    subprocess.run(["thor-update", "background"], env=env, check=False)
+    wait("an update is announced", lambda: "pond-island" in layers(TOP), 5)
+    time.sleep(1.5)
+    touch("top", 0.5, 0.02)
+    wait("a tap on it opens Settings", lambda: f"pond-settings-{TOP}" in layers(TOP), 5)
+    picture("7-update")
+    shell("settings", "open", "system")
+    picture("7-update-badge")
+    shell("settings", "close")
+    wait("and they close", lambda: f"pond-settings-{TOP}" not in layers(TOP), 10)
+
+
 def open_files():
     """Apps without an icon still open their files."""
     (HOME / "note.txt").write_text("hello\n")
@@ -288,7 +314,10 @@ def game_keyboard():
     wait("the system sees a keyboard and a mouse", lambda: {"device keyboard KEYBOARD", "device trackpad MOUSE"}
          <= set(seen.read_text().splitlines()), 10)
     # gamescope always shows it like that.
-    keyboard = next(w["id"] for w in windows() if w["app_id"] == "thor-game-keyboard")
+    def shown():
+        return next((w["id"] for w in windows() if w["title"] == "Keyboard"), None)
+
+    keyboard = shown()
     subprocess.run(["niri", "msg", "action", "fullscreen-window", "--id", str(keyboard)], check=False)
     wait("it fills the screen", lambda: next(w for w in windows() if w["id"] == keyboard)["layout"]["window_size"] == [853, 480], 5)
     wait("Android games on the top screen keep the controller",
@@ -318,6 +347,23 @@ def game_keyboard():
     sent("a tap clicks", lambda got: got == [f"trackpad {left} 1", f"trackpad {left} 0"], ((0.5, 0.1), {}))
     sent("two fingers scroll", lambda got: any(line.startswith(f"trackpad {wheel} ") for line in got),
          ((0.4, 0.04, 0.4, 0.2, 0.2), {"fingers": 2}))
+
+    # Through InputPlumber, like the real button. The desktop's own action center opens too.
+    ayn("aynkey")
+    picture("10-game-center")
+    sent("the AYN button puts the action center in place of the letters", lambda got: not got, (KEYS["e"], {}))
+    time.sleep(1)
+    bottom_tile = (0.5, 0.9)
+    touch("top", *bottom_tile)
+    wait("which turns the bottom screen off", lambda: not shown(), 5)
+    ayn("aynkey")
+    keyboard = wait("the AYN button turns it on again", shown, 5)
+    subprocess.run(["niri", "msg", "action", "fullscreen-window", "--id", str(keyboard)], check=False)
+    time.sleep(1)
+    sent("with the action center", lambda got: not got, (KEYS["e"], {}))
+    ayn("aynkey")
+    sent("and the next time, the letters are back", lambda got: got == key(letter_e), (KEYS["e"], {}))
+    shell("deck", "close")
     subprocess.run([*control, "stop", service], check=False)
     wait("they are gone when Game Mode ends", lambda: {"gone keyboard", "gone trackpad"} <= set(seen.read_text().splitlines()), 10)
     wait("nothing was lost", lambda: " dropped " not in seen.read_text(), 1)
@@ -344,10 +390,10 @@ def main():
     time.sleep(4)
     picture("1-start")
 
-    def xbox():
-        return "Vendor=045e Product=0b12" in pathlib.Path("/proc/bus/input/devices").read_text()
+    def playstation():
+        return "Vendor=054c Product=0ce6" in pathlib.Path("/proc/bus/input/devices").read_text()
 
-    wait("games get an Xbox controller", xbox, 10)
+    wait("games get a PlayStation controller", playstation, 10)
 
     apps, overview, close = (0.806, 0.068), (0.806, 0.18), (0.927, 0.068)
     subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path",
@@ -533,6 +579,22 @@ def main():
     wait("the d-pad and Enter went to a page in them, and Back only left that", settings, 1)
     back()
     wait("Back closes them", lambda: not settings(), 5)
+    shell("settings", "open", "information")
+    wait("the settings open", settings, 5)
+    time.sleep(1)
+    down()
+    enter()
+    picture("4-factory-reset")
+    back()
+    time.sleep(1)
+    wait("Back only closes the question about the factory reset", settings, 1)
+    back()
+    wait("and then the settings", lambda: not settings(), 5)
+    # This container isn't an installed OS, so it is allowed to start but does nothing.
+    reset = subprocess.run(["systemctl", "start", "--no-ask-password", "thor-factory-reset.service"],
+                           capture_output=True, text=True, check=False)
+    print(f"      {reset.stderr.strip()}", flush=True)
+    wait("the desktop may start the factory reset", lambda: "Assertion failed" in reset.stderr, 1)
 
     before = {w["id"] for w in windows()}
     top_button()
@@ -560,8 +622,10 @@ def main():
     time.sleep(1)
 
     # A game is a program that has the controller open.
+    # Its gyroscope and its touchpad are devices of their own.
     node = next(event.name for event in pathlib.Path("/sys/class/input").glob("event*")
-                if (event / "device/id/product").read_text().strip() == "0b12")
+                if (event / "device/id/product").read_text().strip() == "0ce6"
+                and not (event / "device/name").read_text().strip().endswith((" Motion Sensors", " Touchpad")))
     with open(f"/dev/input/{node}", "rb") as opened:
         game = subprocess.Popen(["sleep", "1000"], stdin=opened)
     time.sleep(1)
@@ -763,6 +827,22 @@ def main():
     touch("bottom", *close)
     wait("the Close key closes the app on the top screen", lambda: dolphin not in [w["id"] for w in windows()] and len(windows()) == 4, 10)
 
+    # The Thor's kernel says how its screens are mounted. Here only pond-start turned them, which
+    # niri forgets when Settings saves something, so write it down.
+    display = CONFIG / "cfg/display.kdl"
+    text = display.read_text()
+    for name in (TOP, BOTTOM):
+        turned = niri("outputs")[name]["logical"]["transform"]
+        text = text.replace(f'output "{name}" {{\n', f'output "{name}" {{\n    transform "{turned}"\n')
+    display.write_text(text)
+    time.sleep(2)
+    # The scale that the top screen starts with can be picked again after another one.
+    for scale in ("2", "2.25"):
+        answer = subprocess.run(["python3", "/usr/share/pond-interface/shell/settings/display/control.py", "scale", TOP, scale],
+                                capture_output=True, text=True, check=False).stdout
+        wait(f"the scale can be set to {scale}: {answer[:200] if 'error' in answer else 'no error'}",
+             lambda: niri("outputs")[TOP]["logical"]["scale"] == float(scale), 5)
+    updates()
     shell("settings", "open", "")
     picture("7-settings")
     for page in ("display", "bluetooth", "system", "information", "lock", "keybinds"):
@@ -779,7 +859,7 @@ def main():
     # steamos-manager leaves a desktop by stopping this target.
     subprocess.run(["systemctl", "--user", "stop", "graphical-session.target"], check=False)
     wait("leaving for Game Mode ends the session", lambda: session.poll() is not None)
-    wait("and gives the controller back", lambda: not xbox(), 10)
+    wait("and gives the controller back", lambda: not playstation(), 10)
 
 
 if __name__ == "__main__":

@@ -2,15 +2,16 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "." as Deck
 import ".." as Shell
-import "../audio" as Audio
 
 Deck.Plate {
   id: root
   height: 48
+  // With outputVolume, outputMuted and setOutputVolume().
+  required property var audio
   // "Volume" or "Brightness", if the controller is there.
   property string current: ""
   function change(by) {
-    if (current === "Volume") Audio.State.setOutputVolume(Math.max(0, Math.min(1, Audio.State.outputVolume + by)));
+    if (current === "Volume") root.audio.setOutputVolume(Math.max(0, Math.min(1, root.audio.outputVolume + by)));
     // Not all the way down, where nothing can be seen.
     else Deck.Brightness.set(Math.max(0.05, Math.min(1, Deck.Brightness.value + by)));
   }
@@ -56,11 +57,11 @@ Deck.Plate {
           transformOrigin: Item.TopLeft
           width: (level.width - x - overhang) / scale
           height: 32
-          externalValue: level.volume ? Audio.State.outputVolume : Deck.Brightness.value
-          muted: level.volume && Audio.State.outputMuted
+          externalValue: level.volume ? root.audio.outputVolume : Deck.Brightness.value
+          muted: level.volume && root.audio.outputMuted
           Accessible.name: level.modelData.name
           onMoved: {
-            if (level.volume) Audio.State.setOutputVolume(value);
+            if (level.volume) root.audio.setOutputVolume(value);
             else Deck.Brightness.set(value);
           }
         }

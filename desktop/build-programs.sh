@@ -110,6 +110,8 @@ build_wheekboard() {
     echo "$WHEEKBOARD_SHA256  wheekboard.tar.gz" | sha256sum -c -
     tar -xf wheekboard.tar.gz
     meson setup --prefix=/usr --libdir=lib64 --buildtype=release wheekboard "wheekboard-$WHEEKBOARD_COMMIT" >/dev/null
+    # Meson leaves this out, and then newer versions of its libraries are picked, or none if one was withdrawn.
+    cp "wheekboard-$WHEEKBOARD_COMMIT/Cargo.lock" wheekboard/
     ninja -C wheekboard >/dev/null
     DESTDIR=$out meson install -C wheekboard --no-rebuild >/dev/null
 }
@@ -175,7 +177,6 @@ build_input() {
     mkdir -p "$qml"
     cp -r "$work/input/Thor/Input" "$qml/Input"
     find "$work/input" -maxdepth 1 -name 'libthor_input.so*' -exec cp -a -t "$qml/Input" {} +
-    install -D -s -m 0755 "$work/input/thor-game-keyboard" "$out/usr/libexec/thor/game-keyboard"
 }
 
 # --- Pond's fonts ---
