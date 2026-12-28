@@ -90,6 +90,15 @@ def main():
     sh("cd /tmp; /way/phone/softtoken create /tmp/token")
     if setup.poll() is None: setup.kill()
     print(raw(f"cmd role add-role-holder android.app.role.BROWSER {PKG} 2>&1; pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>&1"))
+    # Skip the welcome pages: tell the browser that they were seen.
+    prefs = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\\n<map><boolean name=\\"first_run_flow\\" value=\\"true\\" /><boolean name=\\"first_run_tos_accepted\\" value=\\"true\\" /><boolean name=\\"Chrome.FirstRun.FlowComplete\\" value=\\"true\\" /></map>"
+    script = f"""d=/data/data/{PKG}; u=$(stat -c %u $d); mkdir -p $d/shared_prefs
+printf "{prefs}" > $d/shared_prefs/{PKG}_preferences.xml
+chown -R $u:$u $d/shared_prefs; chmod 771 $d/shared_prefs; chmod 660 $d/shared_prefs/*
+echo "_ --disable-fre --no-first-run --no-default-browser-check" > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line
+settings put global adb_enabled 1; settings put global debug_app {PKG}
+cat $d/shared_prefs/{PKG}_preferences.xml"""
+    print(subprocess.run(["sudo", "waydroid", "shell", "--", "sh", "-c", script], capture_output=True, text=True, timeout=60, check=False))
     subprocess.Popen(["thor-android", "open", PKG]); d.wait("it opens", window, 25) if False else None
     for n in range(4):
         time.sleep(20)
