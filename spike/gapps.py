@@ -49,6 +49,11 @@ def network():
     sh("systemctl is-active firewalld; sysctl net.ipv4.ip_forward; ip route; sudo nft list ruleset 2>&1 | head -60; sudo iptables -S FORWARD; sudo iptables -t nat -S; cat /etc/resolv.conf")
     print(raw("ip addr show eth0; ip route show table all | head -5; for u in http://1.1.1.1 https://webauthn.io https://www.google.com/generate_204; do curl -sS -m 8 -o /dev/null -w \"$u %{http_code}\\n\" $u 2>&1; done; nslookup webauthn.io 2>&1 | tail -3; dumpsys connectivity | grep -E 'NetworkAgentInfo|DnsAddresses' | head -5 | cut -c1-900", 60))
 
+def script(code):
+    """Run JavaScript in the page. Its picture doesn't arrive here without a graphics chip."""
+    r = subprocess.run("sudo nsenter -n -t $(pgrep -f com.brave.browser | head -1) /usr/bin/python3 -I /spike/devtools.py webauthn.io \"$CODE\"", shell=True, env={**os.environ, "CODE": code}, capture_output=True, text=True, timeout=60, check=False)
+    print("PAGE", (r.stdout + r.stderr[-300:]).strip(), flush=True); return r.stdout
+
 def window():
     return next((w for w in d.windows() if w["app_id"].startswith("waydroid."+PKG)), None)
 
@@ -96,47 +101,38 @@ def main():
     script = f"""d=/data/data/{PKG}; u=$(stat -c %u $d); mkdir -p $d/shared_prefs
 echo '{prefs}' > $d/shared_prefs/{PKG}_preferences.xml
 chown -R $u:$u $d/shared_prefs; chmod 771 $d/shared_prefs; chmod 660 $d/shared_prefs/*
-echo "_ --disable-fre --no-first-run --no-default-browser-check" > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line
+echo "_ --disable-fre --no-first-run --no-default-browser-check --remote-debugging-socket-name=chrome_devtools_remote" > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line
 settings put global adb_enabled 1; settings put global debug_app {PKG}
 cat $d/shared_prefs/{PKG}_preferences.xml"""
     print(subprocess.run(["sudo", "waydroid", "shell", "--", "sh", "-c", script], capture_output=True, text=True, timeout=60, check=False))
     subprocess.Popen(["thor-android", "open", PKG]); d.wait("it opens", window, 25) if False else None
     for n in range(4):
-        time.sleep(20)
+        time.sleep(15)
         if window(): break
         print(raw(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1 2>&1 | tail -2"))
     time.sleep(15)
     picture("first")
-    for n in range(10):
-        page = " ".join(t for t, *_ in ui()); picture(f"welcome-{n}")
-        if re.search("webauthn|search or (enter|type)", page, re.I): break
-        if tap("^cancel$", 1): pass
-        elif not tap("^(continue|not now|skip|maybe later|no thanks|don.t allow|start browsing|use without an account|accept.*|no, thanks|save and continue|save and start.*|get started|done)$", 4): d.touch("top", 736 / 1920, 915 / 1080)
-        time.sleep(3)
-    for n in range(3):
-        print(raw(f"am start -a android.intent.action.VIEW -d https://webauthn.io {PKG} 2>&1")); time.sleep(12); picture(f"site-{n}")
-        if tap("example.?username", 10): break
-        tap("^(cancel|not now|maybe later|skip|continue|no thanks|dismiss|got it|ok|allow)$", 3)
-    else:
-        android("logcat -d -v time | grep -iE 'gecko|chromium|libEGL|gralloc|netd|cr_| F/|avc' | tail -90")
-        android("dumpsys SurfaceFlinger --list | tail -30"); android("ps -A -o PID,USER,%CPU,NAME | grep -E 'firefox|brave|gms'"); return
-    time.sleep(2); raw("input text thor$(date +%s)"); time.sleep(2); picture("typed")
-    if not tap("^register", 8):
-        raw("input keyevent ENTER"); time.sleep(3); raw("input swipe 600 600 600 300"); picture("swiped")
-        if not tap("^register", 8): return
+    print(raw(f"am start -a android.intent.action.VIEW -d https://webauthn.io {PKG} 2>&1")); time.sleep(12); picture("site")
+    raw("screencap -p /data/local/tmp/s.png"); sh("sudo cp /var/home/armada/.local/share/waydroid/data/local/tmp/s.png /tmp/s.png; sudo chmod 644 /tmp/s.png")
+    try: print("ANDROID ITSELF SHOWS", [t for t, *_ in read_picture("/tmp/s.png")][:30], flush=True)
+    except Exception as e: print(repr(e))
+    if "webauthn" not in script("document.title + ' ' + location.href + ' ' + document.visibilityState + ' ' + document.hasFocus() + ' ' + !!window.PublicKeyCredential"): return
+    script("PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(a => window.uv = a)"); time.sleep(3); script("'platform: ' + window.uv")
+    script("""window.result = 'waiting'; navigator.credentials.create({publicKey: {rp: {id: 'webauthn.io', name: 'test'}, user: {id: crypto.getRandomValues(new Uint8Array(16)), name: 'thor', displayName: 'thor'}, challenge: crypto.getRandomValues(new Uint8Array(32)), pubKeyCredParams: [{type: 'public-key', alg: -7}], timeout: 290000, authenticatorSelection: {authenticatorAttachment: 'cross-platform', residentKey: 'preferred', userVerification: 'preferred'}}}).then(c => window.result = 'PASSKEY ' + c.id + ' ' + c.authenticatorAttachment + ' ' + c.response.getTransports(), e => window.result = 'ERROR ' + e); 1""")
     done = set()
     for n in range(9):
-        time.sleep(5); texts = ui(); picture(f"choose-{n}")
+        time.sleep(5); script("window.result"); texts = ui(); picture(f"choose-{n}")
         android("dumpsys activity activities | grep -E 'topResumedActivity|mFocusedApp'")
         if any(re.search("scan.*(code|qr)|QR code.*(phone|scan|camera)", t, re.I) for t, *_ in texts) and any("qr" in t.lower() for t in done): break
         for wish in ("different device|another device|other device|phone or tablet|different phone|use a phone|QR", "more options|other options|save another way|try another way|use another", "^(continue|next|get started|ok|allow|turn on|use passkey|create)$"):
             hit = next((f for f in texts if re.search(wish, f[0], re.I) and f[0].lower() not in done), None)
             if hit:
                 t, x, y, r, b, _ = hit; done.add(t.lower()); print("TAP", t, flush=True); d.touch("top", (x + r) / 2 / 1920, (y + b) / 2 / 1080); break
-        else: break
+        else:
+            if n > 3: break
     android("logcat -d -v time | grep -iE 'fido|cable|hybrid|passkey|credential' | tail -60")
     p = phone("register")
-    for n in range(4): time.sleep(5); picture(f"after-{n}")
+    for n in range(4): time.sleep(5); picture(f"after-{n}"); script("window.result")
     ui()
     sh("journalctl -u thor-android-bluetooth -u fake-bluez -o cat --no-pager | tail -40")
     android("logcat -d -v time | grep -iE 'fido|cable|hybrid|passkey|bt_btm|le_scan|GattService|ScanManager' | tail -100")
