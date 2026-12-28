@@ -40,7 +40,8 @@ start_android() {
     mount -t f2fs -o discard /dev/mapper/check-userdata /data
 }
 stop_android() {
-    umount /data
+    # The writer's last command may still be at it.
+    timeout 20 sh -c 'until umount /data 2>/dev/null; do sleep 0.2; done'
     dmsetup remove check-userdata
 }
 mkdir -p /dev/block/by-name /data
