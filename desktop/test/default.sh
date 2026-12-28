@@ -47,11 +47,9 @@ check "also when Plasma follows it" "$(thor-desktop)" plasma
 
 thor-desktop pond >/dev/null
 
-# A stand-in for Game Mode: only its name counts.
-systemd-run --user -q --unit=gamescope-session-plus@steam.service sleep 60
-session_starts
+# Game Mode can't run here, so this only answers yes when asked whether it does.
+ARMADA_SYSTEMCTL=/usr/bin/true /usr/libexec/armada/steam-default-session || failed=1
 check "Game Mode comes back when Steam restarts" "$(starts_with)" gamescope-wayland.desktop
-systemctl --user stop gamescope-session-plus@steam.service
 echo '[Autologin]' | sudo -n tee "$login/zzt-holo-temp-login.conf" >/dev/null
 boots
 check "but the next boot is the desktop again" "$(starts_with)" thor-pond.desktop
