@@ -25,7 +25,7 @@ async def simulate():
         await host.send_command(hci.HCI_LE_Set_Advertising_Enable_Command(advertising_enable=1)); print("phone advertises", flush=True)
         await asyncio.sleep(60)
 threading.Thread(target=lambda: asyncio.run(simulate()), daemon=True).start(); time.sleep(6)
-print(subprocess.run("btmgmt info | head; bluetoothctl show | head -8; bluetoothd --version", shell=True, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL).stdout)
+print(subprocess.run("timeout 5 bluetoothctl show | head -8", shell=True, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout)
 import dbus, dbus.mainloop.glib
 from gi.repository import GLib
 dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)

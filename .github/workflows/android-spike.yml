@@ -61,9 +61,9 @@ jobs:
       - name: Fetch our image and Armada's Waydroid
         run: |
           set -euo pipefail
-          sudo podman pull -q ghcr.io/bigturbotm/armada:stable
+          sudo podman pull -q ghcr.io/bigturbotm/armada:stable & ours=$!
           armada=ghcr.io/armada-os/armada@$(sed -n 's/^digest=//p' armada.lock)
-          sudo podman pull -q "$armada"
+          sudo podman pull -q "$armada"; wait "$ours"
           mkdir -p "$RUNNER_TEMP/way"
           sudo podman run --rm --entrypoint bash "$armada" -c '
             rpm -q waydroid lxc python3-gbinder >&2

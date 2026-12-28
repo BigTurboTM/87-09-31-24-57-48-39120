@@ -8,18 +8,23 @@ def raw(cmd, seconds=40):
     try: return subprocess.run(["sudo", "waydroid", "shell", "--", "sh", "-c", cmd], capture_output=True, text=True, timeout=seconds, check=False).stdout
     except subprocess.TimeoutExpired: return "TIMED OUT"
 
+def read_picture(path):
+    from PIL import Image
+    im = Image.open(path).convert("L").crop((345, 0, 1920, 1080)); lines = {}
+    for name, rule in (("light", lambda v: 0 if v > 150 else 255), ("dark", lambda v: 0 if v < 90 else 255)):
+        im.point(rule).save(f"/tmp/{name}.png")
+        for psm in ("11", "6"):
+            out = subprocess.run(["tesseract", f"/tmp/{name}.png", "-", "--psm", psm, "tsv"], capture_output=True, text=True, check=False)
+            for row in out.stdout.splitlines()[1:]:
+                v = row.split("\t")
+                if len(v) > 11 and re.search(r"\w", v[11]) and float(v[10]) > 30: lines.setdefault((name, psm, *v[1:5]), []).append((v[11], int(v[6]) + 345, *map(int, v[7:10])))
+    return [(" ".join(w[0] for w in ws), min(w[1] for w in ws), min(w[2] for w in ws), max(w[1] + w[3] for w in ws), max(w[2] + w[4] for w in ws)) for ws in lines.values()]
+
 def ui(show=True):
     """What is written on the top screen, and where."""
     subprocess.run(["grim", "-o", d.TOP, "/tmp/ui.png"], check=False)
-    lines = {}
-    for extra in ([], ["-c", "tessedit_do_invert=1"]):
-        out = subprocess.run(["tesseract", "/tmp/ui.png", "-", "--psm", "11", *extra, "tsv"], capture_output=True, text=True, check=False)
-        for row in out.stdout.splitlines()[1:]:
-            v = row.split("\t")
-            if len(v) > 11 and v[11].strip() and float(v[10]) > 30: lines.setdefault((len(extra), *v[1:5]), []).append((v[11], *map(int, v[6:10])))
-        if not lines: print(out.stderr[-300:])
-    found = [(" ".join(w[0] for w in ws), min(w[1] for w in ws), min(w[2] for w in ws), max(w[1] + w[3] for w in ws), max(w[2] + w[4] for w in ws)) for ws in lines.values()]
-    if show: print("UI", [(t, (x + r) // 2, (y + b) // 2) for t, x, y, r, b in found], flush=True)
+    found = read_picture("/tmp/ui.png")
+    if show: print("UI", sorted({(t, (x + r) // 2, (y + b) // 2) for t, x, y, r, b in found}, key=lambda f: f[2]), flush=True)
     return found
 
 def tap(pattern, seconds=12):
@@ -52,7 +57,7 @@ def phone(name):
     return None
 
 def main():
-    sh('sudo dnf5 -yq install tesseract', 200)
+    sh('sudo dnf5 -yq install tesseract python3-pillow', 200)
     begin()
     sh("sudo ln -sf /usr/bin/true /usr/bin/xdg-open")
     log = open("/results/setup.log", "w")
@@ -73,9 +78,11 @@ def main():
     if setup.poll() is None: setup.kill()
     subprocess.Popen(["thor-android", "open", "org.mozilla.firefox"]); d.wait("it opens", window, 20); print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); d.wait("it opens", window, 40); time.sleep(15)
     picture("first")
-    for n in range(8):
-        if not tap("^(continue|not now|skip|start browsing|save and continue|save and start.*)$", 8): break
-        time.sleep(2)
+    for n in range(9):
+        page = " ".join(t for t, *_ in ui(n > 0)); picture(f"welcome-{n}")
+        if re.search("webauthn", page, re.I): break
+        if not tap("^(continue|not now|skip|maybe later|start browsing|save and continue|save and start.*)$", 6): d.touch("top", 1123 / 1920, 1005 / 1080)
+        time.sleep(3)
     print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); time.sleep(15); picture("site"); ui()
     tap("example_username|example.username"); time.sleep(2); raw("input text thor$(date +%s)"); time.sleep(2); picture("typed")
     if not tap("^register$"): return
