@@ -89,6 +89,7 @@ private slots:
         clock.start();
         QTRY_VERIFY(m_moved.x() > 40);
         QVERIFY2(clock.elapsed() > 140, "it is too fast");
+        m_moved = {};
         send(EV_ABS, ABS_X, 32767);
         send(EV_ABS, ABS_Y, -32768);
         QTRY_VERIFY(m_moved.x() > 50);
