@@ -9,6 +9,17 @@ concurrency:
   group: android-spike
   cancel-in-progress: true
 jobs:
+  bluez:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          sudo apt-get update -q; sudo apt-get install -yq bluez python3-dbus python3-gi "linux-modules-extra-$(uname -r)" || sudo apt-get install -yq bluez python3-dbus python3-gi
+          sudo modprobe hci_vhci; sudo systemctl start bluetooth
+          sudo pip install -q --break-system-packages bumble
+          sudo timeout 90 /usr/bin/python3 spike/real-bluez.py
+          sudo journalctl -u bluetooth -o cat | tail -20
   phone:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30

@@ -9,26 +9,26 @@ def raw(cmd, seconds=40):
     except subprocess.TimeoutExpired: return "TIMED OUT"
 
 def ui(show=True):
-    out = raw("rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml 2>&1; cat /data/local/tmp/ui.xml")
-    found = []
-    try:
-        for n in ET.fromstring(out[out.index("<?xml"):]).iter("node"):
-            t = n.get("text") or n.get("content-desc") or n.get("hint") or ""
-            x = [int(v) for v in re.findall(r"-?\d+", n.get("bounds"))]
-            if t or n.get("clickable") == "true": found.append((t, n.get("class").split(".")[-1], x, n.get("package")))
-    except Exception as e: print("no ui:", e, out[-300:])
-    if show:
-        print("UI", flush=True)
-        for f in found: print("   ", f, flush=True)
+    """What is written on the top screen, and where."""
+    subprocess.run(["grim", "-o", d.TOP, "/tmp/ui.png"], check=False)
+    lines = {}
+    for extra in ([], ["-c", "tessedit_do_invert=1"]):
+        out = subprocess.run(["tesseract", "/tmp/ui.png", "-", "--psm", "11", *extra, "tsv"], capture_output=True, text=True, check=False)
+        for row in out.stdout.splitlines()[1:]:
+            v = row.split("\t")
+            if len(v) > 11 and v[11].strip() and float(v[10]) > 30: lines.setdefault((len(extra), *v[1:5]), []).append((v[11], *map(int, v[6:10])))
+        if not lines: print(out.stderr[-300:])
+    found = [(" ".join(w[0] for w in ws), min(w[1] for w in ws), min(w[2] for w in ws), max(w[1] + w[3] for w in ws), max(w[2] + w[4] for w in ws)) for ws in lines.values()]
+    if show: print("UI", [(t, (x + r) // 2, (y + b) // 2) for t, x, y, r, b in found], flush=True)
     return found
 
-def tap(pattern, seconds=20, kind=None):
+def tap(pattern, seconds=12):
     end = time.time() + seconds
     while time.time() < end:
-        for t, c, b, p in ui(False):
-            if re.search(pattern, t, re.I) and (kind is None or kind in c):
-                print("TAP", t, b, flush=True); raw(f"input tap {(b[0]+b[2])//2} {(b[1]+b[3])//2}"); return True
-        time.sleep(1)
+        for t, x, y, r, b in ui(False):
+            if re.search(pattern, t, re.I) and x > 340:
+                print("TAP", t, flush=True); d.touch("top", (x + r) / 2 / 1920, (y + b) / 2 / 1080); return True
+        time.sleep(0.5)
     print("NOT FOUND", pattern, flush=True); ui(); return False
 
 def window():
@@ -52,6 +52,7 @@ def phone(name):
     return None
 
 def main():
+    sh('sudo dnf5 -yq install tesseract', 200)
     begin()
     sh("sudo ln -sf /usr/bin/true /usr/bin/xdg-open")
     log = open("/results/setup.log", "w")
@@ -70,14 +71,18 @@ def main():
     d.wait("Firefox is there", lambda: "org.mozilla.firefox" in raw("pm list packages"), 90)
     sh("cd /tmp; /way/phone/softtoken create /tmp/token")
     if setup.poll() is None: setup.kill()
-    print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); time.sleep(25); picture("first"); tasks()
-    if not window(): sh("setsid -f thor-android open org.mozilla.firefox >/tmp/open 2>&1; sleep 15; cat /tmp/open"); print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); time.sleep(15); picture("site"); ui()
-    tap("example_username|username", kind="EditText"); time.sleep(1); raw("input text thor"); time.sleep(1); picture("typed")
+    subprocess.Popen(["thor-android", "open", "org.mozilla.firefox"]); d.wait("it opens", window, 60); time.sleep(12)
+    picture("first")
+    for n in range(6):
+        if not tap("^(continue|not now|skip|start browsing|save and continue|save and start.*)$", 8): break
+        time.sleep(2)
+    print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); time.sleep(15); picture("site"); ui()
+    tap("example_username|example.username"); time.sleep(2); raw("input text thor"); time.sleep(2); picture("typed")
     if not tap("^register$"): return
-    time.sleep(6); picture("register"); ui()
-    for step in ("different device|another device|other device|phone or tablet|QR", "different device|another device|phone or tablet|QR"):
-        if any("QR" in t for t, *_ in ui(False)): break
-        tap(step, 15); time.sleep(4); picture("choose"); ui()
+    time.sleep(8); picture("register"); ui()
+    for n in range(3):
+        if any(re.search("scan|QR", t) for t, *_ in ui(False)): break
+        tap("different device|another device|other device|phone or tablet|QR|different phone|^continue$", 10); time.sleep(5); picture(f"choose-{n}"); ui()
     android("logcat -d -v time | grep -iE 'fido|cable|hybrid|passkey|credential' | tail -60")
     p = phone("register")
     for n in range(4): time.sleep(5); picture(f"after-{n}")
