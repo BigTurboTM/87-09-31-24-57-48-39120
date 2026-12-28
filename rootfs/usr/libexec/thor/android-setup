@@ -1,0 +1,114 @@
+#!/usr/bin/bash
+# Downloads Android with Google's apps and sets it up. Google's apps may not be part of
+# our image, so each Thor gets them from Waydroid. Usage: android-setup [now]
+#
+# thor-android-setup.service runs this from the first start on, and again until it
+# worked. With "now", for `thor-android setup`, it asks nobody to wait.
+set -euo pipefail
+
+data=${THOR_WAYDROID_DIR:-/var/lib/waydroid}
+lib=${THOR_LIB_DIR:-/var/lib/thor}
+run=${THOR_RUN_DIR:-/run/thor}
+# Waydroid's own server. Fedora's Waydroid wants to be told.
+source=https://ota.waydro.id
+need_gb=8
+
+# What it waits for, for `thor-android`.
+say() {
+    mkdir -p "$run"
+    echo "$1" >"$run/android-setup"
+}
+
+# Whoever uses the desktop now hears of it at once, others when they log in.
+tell_desktop() {
+    local dir name
+    for dir in "${THOR_USERS_DIR:-/run/user}"/*/; do
+        name=$(id -nu "$(basename "$dir")" 2>/dev/null) || continue
+        [[ -S $dir/bus ]] || continue
+        runuser -u "$name" -- env XDG_RUNTIME_DIR="${dir%/}" \
+            systemctl --user --no-block start thor-android-news.service || true
+    done
+}
+
+stop() {
+    say "$1"
+    echo "${0##*/}: $2" >&2
+    exit "${3:-1}"
+}
+
+# The Thor may be on a phone's hotspot. 1 is yes, 3 is a guess.
+metered() {
+    local answer
+    answer=$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+        org.freedesktop.NetworkManager Metered 2>/dev/null) || return 1
+    [[ $answer == "u 1" || $answer == "u 3" ]]
+}
+
+# What an earlier try got is part of what it needs.
+enough_space() {
+    local free had
+    free=$(df --output=avail -B1M "$data" | tail -n 1)
+    had=$(du -sm "$data" | cut -f1)
+    ((free + had >= need_gb * 1024))
+}
+
+write_settings() {
+    /usr/bin/python3 -I - "$data/waydroid.cfg" <<'PY'
+import configparser, sys
+path = sys.argv[1]
+config = configparser.ConfigParser()
+config.read(path)
+if not config.has_section("properties"):
+    config.add_section("properties")
+config["properties"].update({
+    # A window for each app.
+    "persist.waydroid.multi_windows": "true",
+    # Android draws the title bars itself then, where android-windows can take them away.
+    "persist.wm.debug.caption_on_shell": "true",
+    # Otherwise it freezes a minute after the last window closed, and nothing arrives.
+    "persist.waydroid.suspend": "false",
+})
+with open(path, "w", encoding="utf-8") as f:
+    config.write(f)
+PY
+}
+
+mkdir -p "$data" "$lib"
+# By hand and by itself at the same time would spoil the download.
+exec 9>"$lib/android-setup.lock"
+flock -n 9 || stop download "Android is being set up already"
+[[ ! -e $data/waydroid_base.prop ]] || exit 0
+
+if ! enough_space; then
+    # A factory reset deletes the old files in the background.
+    [[ ! -e $lib/reset-leftovers ]] || stop reset "waiting for the factory reset to free its space"
+    say space
+    [[ ${1:-} == now ]] || tell_desktop
+    stop space "Android needs $need_gb GB of free space"
+fi
+
+if [[ ${1:-} != now ]]; then
+    say internet
+    # Sleeps until there is a connection.
+    until nm-online -q -t 3600; do sleep 10; done
+    ! metered || stop metered "waiting for a connection without a data limit"
+fi
+
+say download
+# Only a new Android has to be registered with Google.
+touch "$lib/android-new"
+# Waydroid puts these into waydroid_base.prop, which it writes last.
+write_settings
+log=$data/waydroid.log
+lines=$(wc -l 2>/dev/null <"$log" || echo 0)
+# It goes on where it stopped, see build/patch-waydroid.py. It can fail and still return 0.
+waydroid init --system_channel "$source/system" --vendor_channel "$source/vendor" --system_type GAPPS || true
+if [[ ! -e $data/waydroid_base.prop ]]; then
+    # Trying again at once would download everything again and again.
+    if tail -n "+$((lines + 1))" "$log" 2>/dev/null | grep -q "image hash doesn't match"; then
+        stop broken "the download was damaged. The next try is after a restart" 3
+    fi
+    stop internet "the download broke off. The next try goes on from there"
+fi
+rm -f -- "$run/android-setup"
+[[ ${1:-} == now ]] || tell_desktop

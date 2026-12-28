@@ -1,0 +1,23 @@
+[Unit]
+Description=Download Android and set it up
+After=NetworkManager.service
+ConditionPathExists=!/var/lib/waydroid/waydroid_base.prop
+# `thor-android remove` leaves this.
+ConditionPathExists=!/var/lib/thor/android-removed
+StartLimitIntervalSec=0
+
+[Service]
+# It can take an hour or wait for days, and nothing should wait for it.
+Type=exec
+ExecStart=/usr/libexec/thor/android-setup
+Nice=19
+IOSchedulingClass=idle
+# Without a connection or enough space, it looks again later.
+Restart=on-failure
+RestartPreventExitStatus=3
+RestartSec=30
+RestartSteps=5
+RestartMaxDelaySec=10min
+
+[Install]
+WantedBy=multi-user.target
