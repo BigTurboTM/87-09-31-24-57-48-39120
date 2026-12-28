@@ -24,6 +24,8 @@ grep -qx "Name=Terminal" /usr/share/applications/kitty.desktop || die "kitty is 
 [[ -d /usr/share/icons/breeze_cursors ]] || die "the cursor theme is gone"
 [[ -f /usr/lib/systemd/user/plasma-kwin_wayland.service ]] || die "Plasma's KWin service is gone, so the top screen would not stay the main one"
 [[ -x /usr/libexec/kf6/polkit-kde-authentication-agent-1 ]] || die "the password prompt is gone"
+# steam-default-session asks for it by name.
+[[ -f /usr/lib/systemd/user/gamescope-session-plus@.service ]] || die "Game Mode runs as another unit now"
 # Our keyboard takes the place of Plasma in Game Mode.
 grep -qx 'ExecStart=/usr/bin/armada-run-bottom -- /usr/libexec/armada/armada-plasma-session bottom' \
     /usr/lib/systemd/user/armada-bottom-screen.service || die "Armada changed what it shows on the bottom screen in Game Mode"

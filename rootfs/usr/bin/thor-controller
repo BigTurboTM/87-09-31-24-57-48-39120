@@ -1,0 +1,34 @@
+#!/bin/bash
+# Choose which controller games in Desktop Mode see while Steam isn't running.
+set -euo pipefail
+
+config=${XDG_CONFIG_HOME:-$HOME/.config}/thor/controller
+pad=${THOR_DESKTOP_PAD:-/usr/libexec/thor/desktop-pad}
+
+case "${1:-}" in
+    "")
+        now=$(cat "$config" 2>/dev/null || true)
+        [[ $now == xbox ]] || now=playstation
+        echo "$now"
+        ;;
+    playstation | xbox)
+        mkdir -p "${config%/*}"
+        echo "$1" >"$config"
+        # Steam has the controller while the second one runs. It reads the choice at its end.
+        if systemctl --user -q is-active thor-desktop-pad.service &&
+            ! systemctl --user -q is-active thor-desktop-steam.service; then
+            "$pad" games
+        fi
+        echo "$1"
+        ;;
+    *)
+        cat <<'END'
+Usage: thor-controller [playstation|xbox]
+
+Which controller games in Desktop Mode see while Steam isn't running.
+playstation: a PlayStation 5 controller, with the gyroscope. The default.
+xbox: an Xbox controller, without it. For Windows games that don't see the other.
+END
+        [[ $1 == -h || $1 == --help ]] || exit 2
+        ;;
+esac

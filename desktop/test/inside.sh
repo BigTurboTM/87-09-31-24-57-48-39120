@@ -10,6 +10,9 @@ id -u armada >/dev/null 2>&1 || useradd -u 1000 -d /var/home/armada armada
 mkdir -p /var/home/armada
 chown armada: /var/home/armada
 usermod -aG video,render,input,wheel armada 2>/dev/null || true
+# default.sh acts as the system now and then.
+echo 'armada ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/zz-test
+chmod 0440 /etc/sudoers.d/zz-test
 
 # The card with two connectors, and any other one, which niri has to ignore.
 for card in /dev/dri/card*; do
