@@ -23,7 +23,8 @@ sgdisk -n1:2048:+8M -c1:misc -n2:0:+8M -c2:abl_a -n3:0:+8M -c3:abl_b -n4:0:0 -c4
     -c7:ARMADA_ROOT "$work/disk.img" >/dev/null
 python3 "$here/serve.py" 8099 "$work" &
 server=$!
-emulator -avd check -sdcard "$work/disk.img" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >"$pictures/emulator.log" 2>&1 &
+emulator -avd check -sdcard "$work/disk.img" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -show-kernel \
+    >"$pictures/emulator.log" 2>&1 &
 trap 'adb emu kill >/dev/null 2>&1 || true; kill $server; rm -rf "$work"' EXIT
 timeout 300 adb wait-for-device
 timeout 300 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
@@ -63,7 +64,8 @@ if [[ $what == shrink ]]; then
     adb shell "cp \$(find /data/app -name libinstall.so) /dev/install; chmod 755 /dev/install
         unshare -m sh -c 'mount -o rprivate none / || mount -o private,rec none / || mount --make-rprivate /
             if grep -q shared: /proc/self/mountinfo; then echo FAIL: not private; exit 1; fi
-            sh /dev/shrink-again.sh /dev/install 10 8 37000' 2>&1" | tee "$pictures/shrink.txt"
+            sh /dev/shrink-again.sh /dev/install 10 8 37000' 2>&1" | tee "$pictures/shrink.txt" ||
+        { sleep 5; tail -60 "$pictures/emulator.log"; adb shell uptime; exit 1; }
     grep -q "^10: .*ok=1" "$pictures/shrink.txt"
     exit
 fi
