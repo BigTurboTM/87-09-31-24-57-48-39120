@@ -344,10 +344,10 @@ def main():
     time.sleep(4)
     picture("1-start")
 
-    def xbox():
-        return "Vendor=045e Product=0b12" in pathlib.Path("/proc/bus/input/devices").read_text()
+    def playstation():
+        return "Vendor=054c Product=0ce6" in pathlib.Path("/proc/bus/input/devices").read_text()
 
-    wait("games get an Xbox controller", xbox, 10)
+    wait("games get a PlayStation controller", playstation, 10)
 
     apps, overview, close = (0.806, 0.068), (0.806, 0.18), (0.927, 0.068)
     subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path",
@@ -779,7 +779,7 @@ def main():
     # steamos-manager leaves a desktop by stopping this target.
     subprocess.run(["systemctl", "--user", "stop", "graphical-session.target"], check=False)
     wait("leaving for Game Mode ends the session", lambda: session.poll() is not None)
-    wait("and gives the controller back", lambda: not xbox(), 10)
+    wait("and gives the controller back", lambda: not playstation(), 10)
 
 
 if __name__ == "__main__":

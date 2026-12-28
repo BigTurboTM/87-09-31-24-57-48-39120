@@ -2,11 +2,13 @@
 """Give games in the Pond desktop a controller while Steam isn't running.
 
 Armada's virtual Steam Deck controller only works through Steam. Other programs
-don't see it at all, but they all know an Xbox controller.
+don't see it at all, but they know a PlayStation 5 controller, and get the
+gyroscope from it. An Xbox controller has none, but some Windows games only know
+that one. thor-controller chooses between the two.
 
-  desktop-pad xbox     Steam isn't running: be an Xbox controller
+  desktop-pad games    Steam isn't running: be the controller for games
   desktop-pad chosen   be what was chosen in Armada Control again
-  desktop-pad steam    that, until Steam ends, then the Xbox controller
+  desktop-pad steam    that, until Steam ends, then the one for games
 
 thor-desktop-pad.service and thor-desktop-steam.service run these. The choice in
 Armada Control is never changed, so a restart always goes back to it.
@@ -25,9 +27,11 @@ CONTROLLER_TYPE = os.environ.get("THOR_CONTROLLER_TYPE", "/usr/libexec/armada/co
 PROC = pathlib.Path(os.environ.get("THOR_PROC", "/proc"))
 # Steam needs a moment to start, and leaves for a moment when it updates itself.
 GRACE = float(os.environ.get("THOR_STEAM_GRACE", "15"))
-XBOX = "xbox-series"
+# What thor-controller writes, and InputPlumber's names for it.
+CONFIG = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "thor/controller"
+FOR_GAMES = {"playstation": "ds5", "xbox": "xbox-series"}
 # InputPlumber's own controllers. A real one that is plugged in isn't here.
-VIRTUAL = pathlib.Path(os.environ.get("THOR_VIRTUAL_INPUT", "/sys/devices/virtual/input"))
+VIRTUAL = pathlib.Path(os.environ.get("THOR_VIRTUAL_DEVICES", "/sys/devices/virtual"))
 SYSTEMCTL = os.environ.get("THOR_SYSTEMCTL", "/usr/bin/systemctl")
 
 
@@ -40,39 +44,53 @@ def armada():
     return module
 
 
-def is_xbox():
-    for device in VIRTUAL.glob("input*/id"):
+def for_games():
+    try:
+        return FOR_GAMES.get(CONFIG.read_text(encoding="utf-8").strip(), "ds5")
+    except (OSError, UnicodeDecodeError):
+        return "ds5"
+
+
+def present():
+    """Which of the controllers for games are there."""
+    found = set()
+    # A real one over Bluetooth is here too, but as 0005. The input devices
+    # come last, when the kernel's driver is ready.
+    if any(VIRTUAL.glob("misc/uhid/0003:054C:0CE6.*/input/input*")):
+        found.add("ds5")
+    for device in VIRTUAL.glob("input/input*/id"):
         try:
             if [(device / name).read_text().strip() for name in ("vendor", "product")] == ["045e", "0b12"]:
-                return True
+                found.add("xbox-series")
         except OSError:
             continue
-    return False
+    return found
 
 
-def happened(xbox):
+def happened(kind):
     """Whether the change took place. It usually takes a tenth of a second."""
+    wanted = {kind} & set(FOR_GAMES.values())
     end = time.monotonic() + 3
     while time.monotonic() < end:
-        if is_xbox() == xbox:
+        if present() == wanted:
             return True
         time.sleep(0.05)
     return False
 
 
-def become(kind):
+def become(what):
     control = armada()
     chosen = control.load_type(control.available_types())
     # The other types work everywhere, so then there is nothing to do.
     if chosen != "deck-uhid":
         return True
-    xbox = kind == "xbox"
+    kind = for_games() if what == "games" else chosen
     # Armada adds a touchpad to the Xbox one, which nothing on the Thor moves.
     control.target_devices = lambda value: [value, "keyboard", "mouse"]
     for _ in range(3):
-        if not control.apply_with_retry(XBOX if xbox else chosen):
+        if not control.apply_with_retry(kind):
             return False
-        if happened(xbox):
+        if happened(kind):
             return True
         # InputPlumber 0.83 can attach a new controller before it notes that it
         # waits for it. Then it waits forever and puts off every change, also
@@ -112,11 +130,11 @@ def main(what):
     if what == "steam":
         become("chosen")
         wait_for_steam_to_end()
-        what = "xbox"
+        what = "games"
     return become(what)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("xbox", "chosen", "steam"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("games", "chosen", "steam"):
         sys.exit(__doc__)
     sys.exit(0 if main(sys.argv[1]) else "the controller could not be changed")
