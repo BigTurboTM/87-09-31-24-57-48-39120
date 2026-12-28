@@ -1,11 +1,13 @@
 #!/usr/bin/python3 -I
-"""Update the system without Steam, from a terminal."""
+"""Update the system without Steam, from a terminal or from Settings."""
 
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(os.environ.get("THOR_ROOT", "/"))
@@ -13,7 +15,41 @@ sys.path.insert(0, str(ROOT / "usr/lib/armada"))
 import armada_tools  # noqa: E402  (Armada's own backend: no password, same updater as Steam)
 
 IMAGE = (ROOT / "usr/share/thor/image").read_text(encoding="utf-8").strip()
+# What Settings shows. It only reads this.
+SAVED = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "thor/update.json"
+BOOT = Path("/proc/sys/kernel/random/boot_id")
 VERSION_LABEL = '{{index .Labels "org.opencontainers.image.version"}}'
+
+
+def load():
+    """What the last look found, without what a restart or a crash made wrong."""
+    try:
+        state = json.loads(SAVED.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    if not isinstance(state, dict):
+        state = {}
+    boot = BOOT.read_text(encoding="utf-8").strip()
+    if state.get("boot") != boot:
+        version = (ROOT / "usr/lib/armada/version").read_text(encoding="utf-8").strip()
+        state.update(boot=boot, version=version, waiting=None, installing=None, percent=None, error="")
+    if state.get("installing") and not Path(f"/proc/{state['installing']}").exists():
+        state.update(installing=None, percent=None)
+    state["available"] = state.get("latest") not in (None, state["version"], state["waiting"])
+    return state
+
+
+def save(**changes):
+    state = load() | changes
+    state["available"] = state.get("latest") not in (None, state["version"], state["waiting"])
+    new = SAVED.with_name(f"{SAVED.name}.{os.getpid()}")
+    try:
+        SAVED.parent.mkdir(parents=True, exist_ok=True)
+        new.write_text(json.dumps(state), encoding="utf-8")
+        new.replace(SAVED)
+    except OSError as error:
+        print(f"thor-update: Settings may show something old: {error}", file=sys.stderr)
+    return state
 
 
 def ours(deployment):
@@ -38,10 +74,13 @@ def check():
     if not ours(booted):
         raise RuntimeError(f"This is running {booted['image']}, not {IMAGE}. "
                            "Use armada-rebase bigturbotm:stable to switch.")
-    newest = latest()
+    if staged and not ours(staged):
+        raise RuntimeError(f"A restart would switch to {staged['image']}, not {IMAGE}. "
+                           "Use armada-rebase bigturbotm:stable to stay.")
     waiting = staged["version"] if staged else None
-    return {"version": booted["version"], "waiting": waiting, "latest": newest,
-            "available": newest not in (booted["version"], waiting)}
+    # Known without the internet.
+    save(version=booted["version"], waiting=waiting)
+    return save(latest=latest(), checked=int(time.time()), error="")
 
 
 def confirm_result():
@@ -53,6 +92,54 @@ def confirm_result():
         raise RuntimeError(f"Do not restart: {staged['image']} was installed instead of {IMAGE}. "
                            "Run armada-rebase bigturbotm:stable first.")
     return staged["version"]
+
+
+def install():
+    """Install it, and save how far it is."""
+    if load()["installing"]:
+        raise RuntimeError("An update is being installed already.")
+    save(installing=os.getpid(), percent=None, error="")
+    changes = {}
+    try:
+        command = armada_tools.privileged_command("update-os")
+        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as process:
+            for line in process.stdout:
+                print(line, end="", flush=True)
+                if match := re.fullmatch(r"(\d{1,3})%", line.strip()):
+                    save(percent=int(match[1]))
+        if process.returncode:
+            changes["error"] = "The update did not finish. Nothing changed."
+            raise subprocess.CalledProcessError(process.returncode, command)
+        changes["waiting"] = confirm_result()
+        return changes["waiting"]
+    except RuntimeError as error:
+        changes["error"] = str(error)
+        raise
+    finally:
+        save(installing=None, percent=None, **changes)
+
+
+def notify(title, text):
+    # A tap on it opens the page in Settings, see the shell's notifications.
+    subprocess.run(["notify-send", "--app-name=System update", "--icon=system-software-update",
+                    "--hint=string:desktop-entry:thor-update", title, text], timeout=10, check=False)
+
+
+def background():
+    """The daily look. Each version is announced once."""
+    if load()["installing"]:
+        return 0
+    state = check()
+    if state["available"] and state.get("notified") != state["latest"]:
+        notify("Update available", "Tap to open it in Settings")
+        save(notified=state["latest"])
+    return 0
+
+
+def from_settings():
+    install()
+    notify("Update installed", "Restart to use it")
+    return 0
 
 
 def terminal(args):
@@ -68,19 +155,27 @@ def terminal(args):
         print("Run thor-update to install it.")
         return 0
     armada_tools.confirm("Install it now?", args.yes)
-    armada_tools.privileged_operation("update-os")
-    print(f"Installed {confirm_result()}. Restart to use it.")
+    print(f"Installed {install()}. Restart to use it.")
     return 0
+
+
+def saved():
+    save()
+    return 0
+
+
+# For the desktop, not for people.
+HIDDEN = {"background": background, "install": from_settings, "saved": saved}
 
 
 def main():
     parser = argparse.ArgumentParser(prog="thor-update", description="Update the system. Games and settings stay.")
-    parser.add_argument("action", nargs="?", choices=("status",),
+    parser.add_argument("action", nargs="?", choices=("status", *HIDDEN), metavar="status",
                         help="status: only look. Nothing: look and install")
     parser.add_argument("--yes", "-y", action="store_true", help="install without asking")
     args = parser.parse_args()
     try:
-        return terminal(args)
+        return HIDDEN[args.action]() if args.action in HIDDEN else terminal(args)
     except subprocess.CalledProcessError as error:
         print("thor-update: the update did not finish. Nothing changed.", file=sys.stderr)
         return error.returncode
