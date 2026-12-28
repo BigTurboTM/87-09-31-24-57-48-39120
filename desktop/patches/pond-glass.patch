@@ -1613,10 +1613,10 @@ index 5a80764..3e5a47a 100644
 -  }
  }
 diff --git a/shell/settings/State.qml b/shell/settings/State.qml
-index cb7d48f..06e3a3f 100644
+index cb7d48f..14a287e 100644
 --- a/shell/settings/State.qml
 +++ b/shell/settings/State.qml
-@@ -10,7 +10,7 @@ Singleton {
+@@ -10,18 +10,28 @@ Singleton {
    id: root
  
    property bool opened: false
@@ -1625,7 +1625,11 @@ index cb7d48f..06e3a3f 100644
    property var pageHistory: []
    property string outputName: ""
    signal opening
-@@ -20,8 +20,16 @@ Singleton {
++  // A question over the window, which Back leaves first.
++  property var question: null
+   property string pendingSessionAction: ""
+ 
+   readonly property var sessionActions: [
      "gamemode", "suspend", "reboot", "shutdown"
    ]
    readonly property var pages: [
@@ -1643,7 +1647,7 @@ index cb7d48f..06e3a3f 100644
    signal toast(string text)
  
    Timer {
-@@ -43,7 +51,7 @@ Singleton {
+@@ -43,7 +53,7 @@ Singleton {
      pendingSessionAction = "";
      outputName = requestedOutputName || focusedOutputName();
      pageHistory = [];
@@ -1652,7 +1656,7 @@ index cb7d48f..06e3a3f 100644
      opening();
      opened = true;
    }
-@@ -52,6 +60,11 @@ Singleton {
+@@ -52,6 +62,11 @@ Singleton {
      opened = false;
    }
  
@@ -1664,6 +1668,14 @@ index cb7d48f..06e3a3f 100644
    function openPage(name) {
      if (pages.indexOf(name) < 0) return;
      pageHistory = pageHistory.concat(page);
+@@ -59,6 +74,7 @@ Singleton {
+   }
+ 
+   function back() {
++    if (question) { question.leave(); return; }
+     if (!pageHistory.length) { close(); return; }
+     page = pageHistory[pageHistory.length - 1];
+     pageHistory = pageHistory.slice(0, -1);
 diff --git a/shell/settings/Style.qml b/shell/settings/Style.qml
 index a20f0e1..9309edb 100644
 --- a/shell/settings/Style.qml

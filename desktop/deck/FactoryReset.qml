@@ -14,16 +14,18 @@ Rectangle {
   signal closed
 
   color: Qt.alpha(Settings.Style.overlay, 0.6)
-  Component.onCompleted: cancel.forceActiveFocus()
+  Component.onCompleted: { Settings.State.question = root; cancel.forceActiveFocus(); }
+  Component.onDestruction: Settings.State.question = null
   // Keeps the arrow keys and Tab away from what is behind this.
   Keys.onPressed: event => {
     event.accepted = true;
     if (started) return;
-    if (event.key === Qt.Key_Escape) closed();
+    if (event.key === Qt.Key_Escape) leave();
     else if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Tab, Qt.Key_Backtab].includes(event.key))
       (cancel.activeFocus ? confirm : cancel).forceActiveFocus();
   }
 
+  function leave() { if (!started) closed(); }
   function begin() {
     if (wait > 0 || started) return;
     started = true;
@@ -95,7 +97,7 @@ Rectangle {
           id: cancel
           objectName: "factoryResetCancel"
           label: "Cancel"
-          onChosen: root.closed()
+          onChosen: root.leave()
         }
         Choice {
           id: confirm
