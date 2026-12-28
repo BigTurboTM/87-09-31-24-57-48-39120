@@ -35,6 +35,7 @@ prepare_keyboard() {
 turn_screens
 prepare_keyboard
 systemctl --user --no-block start thor-desktop-pad.service
+systemctl --user --no-block start thor-update-check.timer
 # Does nothing before `thor-android setup`.
 [[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/thor/android-off" ]] || systemctl --user --no-block start thor-android.service
 /usr/libexec/kf6/polkit-kde-authentication-agent-1 &

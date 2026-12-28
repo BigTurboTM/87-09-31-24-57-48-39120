@@ -1,0 +1,15 @@
+[Unit]
+Description=Delete what was there before the factory reset
+ConditionPathExists=/var/lib/thor/reset-leftovers
+RequiresMountsFor=/var/home
+
+[Service]
+# It can take minutes, and nothing should wait for it.
+Type=exec
+PrivateMounts=yes
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/libexec/thor/factory-reset cleanup
+
+[Install]
+WantedBy=multi-user.target

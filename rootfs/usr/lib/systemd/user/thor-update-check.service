@@ -1,0 +1,15 @@
+[Unit]
+Description=Look for a system update
+PartOf=graphical-session.target
+StartLimitIntervalSec=2h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+Nice=10
+# After sleep it takes a while to be online.
+ExecStartPre=/usr/bin/nm-online -q -t 60
+ExecStart=/usr/bin/thor-update background
+# Without internet, a few more tries. Then it waits for the next day.
+Restart=on-failure
+RestartSec=15min

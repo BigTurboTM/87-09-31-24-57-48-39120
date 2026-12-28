@@ -1,0 +1,7 @@
+[Unit]
+Description=Install a system update
+# Settings starts it. It goes on after Settings closes and in Game Mode.
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/thor-update install
