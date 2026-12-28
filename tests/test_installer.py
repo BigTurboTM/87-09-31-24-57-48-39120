@@ -139,7 +139,7 @@ class Report(unittest.TestCase):
         self.refuses("Linux on this handheld", after_userdata=None)
         self.refuses("Android's storage", data_type="ext4")
         self.refuses("Android's storage", data_map="partial")
-        self.refuses("Android's storage", f2fs_blocks=511)
+        self.refuses("Android's storage", f2fs_blocks=0)
         self.refuses("Shrinking Android", shrink="Inappropriate ioctl for device")
         self.refuses("Space for Linux", data_used=200 * GB)
 

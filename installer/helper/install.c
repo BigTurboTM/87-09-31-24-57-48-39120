@@ -366,7 +366,7 @@ static struct f2fs read_f2fs(void)
 	close(fd);
 	fs.blocks = le64(sb + 1024 + 36);
 	fs.section = 512 * (uint64_t)le32(sb + 1024 + 24);
-	if (le32(sb + 1024) != F2FS_MAGIC || !fs.blocks || !fs.section || fs.blocks % fs.section)
+	if (le32(sb + 1024) != F2FS_MAGIC || !fs.blocks || !fs.section)
 		fail("android", "its storage has an unknown description");
 	return fs;
 }
@@ -422,23 +422,28 @@ static void finish_discards(const char *name)
 static void shrink(const struct layout *l)
 {
 	struct f2fs fs = read_f2fs();
-	uint64_t target = (l->at[ESP] - l->userdata_at) / 4096 / fs.section * fs.section, before = fs.blocks;
+	uint64_t room = (l->at[ESP] - l->userdata_at) / 4096, before = fs.blocks;
+	// The kernel wants a size in whole sections, but then takes away only the whole sections between that and the size
+	// now. What the size has over a whole section stays.
+	uint64_t rest = before % fs.section, target = (room - rest) / fs.section * fs.section;
 	char name[NAME_MAX + 1], below[NAME_MAX + 1], userdata[NAME_MAX + 1], path[PATH_MAX];
 	struct statvfs space;
 	int fd, error = 0;
 
 	if (l->replaces)
 		fail("layout", "there is a Linux to replace");
+	if (room <= rest + fs.section)
+		fail("full", "nothing would be left");
 	snprintf(path, sizeof(path), "%s/userdata", by_name);
 	if (kernel_name(fs.node, name) || kernel_name(path, userdata) || sectors_of(name) != sectors_of(userdata) ||
 	    (strcmp(name, userdata) && (only_slave(name, below) || strcmp(below, userdata))))
 		fail("android", "its storage is laid out in an unknown way");
 	fd = open_or_fail(data_dir, O_RDONLY | O_DIRECTORY);
-	if (before > target) {
+	if (before > room) {
 		// The kernel refuses too if it doesn't fit. This keeps some room for Android to go on working.
 		if (fstatvfs(fd, &space))
 			fail("io", "%s", strerror(errno));
-		if (((uint64_t)space.f_blocks - space.f_bfree) * space.f_frsize + (before - target) * 4096 + 1024 * MIB >
+		if (((uint64_t)space.f_blocks - space.f_bfree) * space.f_frsize + (before - rest - target) * 4096 + 1024 * MIB >
 		    (uint64_t)space.f_blocks * space.f_frsize)
 			fail("full", "Android needs its space");
 		syncfs(fd);
@@ -450,7 +455,7 @@ static void shrink(const struct layout *l)
 			sleep(1);
 		}
 		fs = read_f2fs();
-		if (fs.blocks != target)
+		if (fs.blocks != target + rest || fs.blocks > room)
 			fail(error == ENOSPC ? "full" : "shrink", "%s", strerror(error));
 	}
 	syncfs(fd);

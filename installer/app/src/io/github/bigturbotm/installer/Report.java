@@ -108,7 +108,7 @@ final class Report {
         long section = number("f2fs_section"), blocks = number("f2fs_blocks");
         if (!is("data_type", "f2fs")) add(bad, "Android's storage", "Is " + get("data_type") + ", not F2FS");
         else if (!map.equals("encrypted") && !map.equals("direct")) add(bad, "Android's storage", "Unknown layout: " + map);
-        else if (!is("f2fs_copies", "same") || section <= 0 || blocks <= 0 || blocks % section != 0)
+        else if (!is("f2fs_copies", "same") || section <= 0 || blocks <= 0)
             add(bad, "Android's storage", "Its description is damaged or unknown");
         else add(State.GOOD, "Android's storage", "F2FS, " + gb(number("data_size")) + ", " + gb(number("data_used")) + " used");
     }
