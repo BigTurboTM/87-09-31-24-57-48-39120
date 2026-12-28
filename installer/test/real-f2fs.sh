@@ -70,7 +70,7 @@ after=$(sha256sum /data/file "${loop}p1" "${loop}p2" "${loop}p3"; head -c 1M "$l
 echo "The check is good, and it changed nothing."
 
 # The install. Files all over the storage, some of them in the part that Linux gets.
-MIB=$((1 << 20)) want=$((5 << 30)) esp=$((16 << 20)) boot=$((64 << 20))
+MIB=$((1 << 20)) want=$((5 << 30)) esp=$((64 << 20)) boot=$((64 << 20))
 step() {
     answer=$("$work/install" "$@")
     [[ $answer == *"ok=1|end=1" ]] || fail "$1: $answer"
@@ -93,7 +93,20 @@ echo "Plan: $answer"
 start=$(value start)
 layout=("$start" $esp $boot)
 refused android commit "${layout[@]}"
+(
+    sleep 20
+    cd "/sys/fs/f2fs/$(basename "$(readlink -f /dev/mapper/check-userdata)")"
+    for i in 1 2 3; do
+        grep . pending_discard issued_discard queued_discard gc_urgent discard_* ./*_discard_* stat/sb_status
+        ps -eo pid,stat,wchan:30,comm | grep -E "f2fs|install$|mv$"
+        for p in $(pgrep f2fs) $(pgrep -x install); do echo "$p"; cat "/proc/$p/stack"; done
+        dmesg | tail -5
+        sleep 5
+    done
+) &
+slow=$!
 time step shrink "${layout[@]}"
+kill $slow 2>/dev/null || true
 echo "Shrink: $answer, Android has $(df -h --output=size,used /data | tail -1)"
 [[ $(value changed) == 1 ]] || fail "it was not shrunk"
 [[ $(cd /data && sha256sum file 7?) == "$files" ]] || fail "Android's files changed"
