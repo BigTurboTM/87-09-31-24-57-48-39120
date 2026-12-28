@@ -77,17 +77,23 @@ jobs:
           } | tee -a "$GITHUB_OUTPUT"
 
       - name: Fetch Armada's source for that release
+        timeout-minutes: 10
         if: steps.base.outputs.build == 'true'
         env:
           REVISION: ${{ steps.base.outputs.revision }}
         run: |
           set -euo pipefail
           git init -q "$RUNNER_TEMP/armada"
-          git -C "$RUNNER_TEMP/armada" fetch -q --depth 1 https://github.com/armada-os/armada "$REVISION"
+          # GitHub sometimes stalls without an error. Give up on that and start over.
+          git config --global http.lowSpeedLimit 1000
+          git config --global http.lowSpeedTime 30
+          fetch() { timeout 120 git -C "$RUNNER_TEMP/armada" fetch -q --depth 1 https://github.com/armada-os/armada "$REVISION"; }
+          fetch || fetch || fetch
           git -C "$RUNNER_TEMP/armada" checkout -q FETCH_HEAD
 
       - name: Put our kernel's recipe together
         id: recipe
+        timeout-minutes: 10
         if: steps.base.outputs.build == 'true'
         run: |
           set -euo pipefail

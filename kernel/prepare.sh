@@ -23,7 +23,8 @@ if [[ $(printf '%s\n' "$released" "$VERSION" | sort -V | tail -n 1) == "$release
 else
     echo "This Armada release has Linux $released: using the recipe of a newer Armada, $ARMADA_REVISION"
     git init -q "$out"
-    git -C "$out" fetch -q --depth 1 "${ARMADA_SOURCE:-https://github.com/armada-os/armada}" "$ARMADA_REVISION"
+    fetch() { timeout 120 git -C "$out" fetch -q --depth 1 "${ARMADA_SOURCE:-https://github.com/armada-os/armada}" "$ARMADA_REVISION"; }
+    fetch || fetch || fetch
     git -C "$out" checkout -q FETCH_HEAD
     [[ $(version_in "$out") == "$VERSION" ]] || { echo "ERROR: that commit has another Linux version" >&2; exit 1; }
 fi
