@@ -143,7 +143,8 @@ systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-win
 udevadm verify --no-summary /usr/lib/udev/rules.d/61-thor-controller.rules
 # For user units it wants a runtime directory, and nobody is logged in here.
 runtime=$(mktemp -d)
-XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-{desktop-pad,desktop-steam,android}.service
+XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-{desktop-pad,desktop-steam,android,update-check,update-install}.service \
+    /usr/lib/systemd/user/thor-update-check.timer
 rm -rf "$runtime"
 [[ $(systemd-analyze cat-config systemd/logind.conf | grep '^HoldoffTimeoutSec=' | tail -n 1) == HoldoffTimeoutSec=5s ]] ||
     die "something else sets how long the lid is ignored"

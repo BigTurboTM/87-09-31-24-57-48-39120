@@ -360,8 +360,8 @@ class UpdateTest(Case):
 ROOT = pathlib.Path(os.environ["THOR_ROOT"])
 def privileged_request(action):
     return json.loads((ROOT / "state.json").read_text())
-def privileged_operation(action):
-    (ROOT / "state.json").write_text((ROOT / "after.json").read_text())
+def privileged_command(action):
+    return [str(ROOT / "bin/update-os")]
 def confirm(message, yes):
     if not yes:
         raise RuntimeError("Cancelled")
@@ -372,6 +372,14 @@ def confirm(message, yes):
         self.put("usr/lib/armada/armada_tools.py", self.BACKEND)
         self.put("usr/share/thor/image", self.IMAGE + "\n")
         self.put("bin/skopeo", '#!/bin/sh\n[ -n "$NEWEST" ] && echo "$NEWEST"\n', 0o755)
+        self.put("bin/notify-send", '#!/bin/sh\necho "$*" >>"$THOR_ROOT/notified"\n', 0o755)
+        # Keeps what Settings would show in the middle of it.
+        self.put("bin/update-os", '#!/bin/sh\necho 0%\necho 42%\nsleep 0.5\ncp "$XDG_STATE_HOME/thor/update.json" "$THOR_ROOT/during.json"\n'
+                                  '[ -e "$THOR_ROOT/after.json" ] || exit 7\ncp "$THOR_ROOT/after.json" "$THOR_ROOT/state.json"\n', 0o755)
+        self.put("usr/lib/armada/version", "v1\n")
+
+    def saved(self):
+        return json.loads((self.root / "home/thor/update.json").read_text())
 
     def state(self, name, booted, staged=None, image=IMAGE):
         def deployment(version, source):
@@ -380,7 +388,7 @@ def confirm(message, yes):
                                    "staged": deployment(staged, image)}))
 
     def update(self, *args, newest="v2"):
-        return self.run_tool(REPO / "rootfs/usr/bin/thor-update", *args, NEWEST=newest,
+        return self.run_tool(REPO / "rootfs/usr/bin/thor-update", *args, NEWEST=newest, XDG_STATE_HOME=str(self.root / "home"),
                              PATH=f"{self.root / 'bin'}:{os.environ['PATH']}")
 
     def test_installs_the_newest(self):
@@ -413,6 +421,54 @@ def confirm(message, yes):
         self.assertIn("online", self.update(newest="").stderr)
         self.state("state.json", "v1", image="ghcr.io/me/armada-other")
         self.assertIn("armada-rebase", self.update().stderr)
+
+    def test_announces_each_version_once(self):
+        self.state("state.json", "v1")
+        for newest in ("v1", "v2", "v2", "v3"):
+            self.assertEqual(self.update("background", newest=newest).returncode, 0)
+        self.assertEqual((self.root / "notified").read_text().count("Update available"), 2)
+        self.assertTrue(self.saved()["available"])
+        # systemd tries again later.
+        self.assertEqual(self.update("background", newest="").returncode, 1)
+        self.assertTrue(self.saved()["available"])
+
+    def test_settings_follow_an_install(self):
+        self.state("state.json", "v1")
+        self.state("after.json", "v1", "v2")
+        self.update("status")
+        result = self.update("install")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        during = json.loads((self.root / "during.json").read_text())
+        self.assertEqual((bool(during["installing"]), during["percent"]), (True, 42))
+        after = self.saved()
+        self.assertEqual((after["waiting"], after["available"], after["installing"]), ("v2", False, None))
+        self.assertIn("Restart to use it", (self.root / "notified").read_text())
+        # And the restart into it.
+        self.put("home/thor/update.json", json.dumps(after | {"boot": "earlier"}))
+        self.put("usr/lib/armada/version", "v2\n")
+        self.update("saved")
+        after = self.saved()
+        self.assertEqual((after["version"], after["waiting"], after["available"]), ("v2", None, False))
+
+    def test_settings_show_what_went_wrong(self):
+        self.state("state.json", "v1")
+        self.update("status")
+        self.assertNotEqual(self.update("install").returncode, 0)
+        self.assertIn("did not finish", self.saved()["error"])
+        self.assertTrue(self.saved()["available"])
+        # Killed in the middle.
+        self.put("home/thor/update.json", json.dumps(self.saved() | {"installing": 2 ** 30}))
+        self.update("saved")
+        self.assertIsNone(self.saved()["installing"])
+
+    def test_never_offers_a_restart_into_another_image(self):
+        self.state("state.json", "v1", "v2")
+        state = json.loads((self.root / "state.json").read_text())
+        state["staged"]["image"] = "ghcr.io/armada-os/armada:stable"
+        self.put("state.json", json.dumps(state))
+        self.assertIn("A restart would switch", self.update("status").stderr)
+        self.update("saved")
+        self.assertIsNone(self.saved()["waiting"])
 
 
 class LayerTest(Case):
