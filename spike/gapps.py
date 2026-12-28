@@ -18,23 +18,30 @@ def read_picture(path):
             for row in out.stdout.splitlines()[1:]:
                 v = row.split("\t")
                 if len(v) > 11 and re.search(r"\w", v[11]) and float(v[10]) > 30: lines.setdefault((name, psm, *v[1:5]), []).append((v[11], int(v[6]) + 345, *map(int, v[7:10])))
-    return [(" ".join(w[0] for w in ws), min(w[1] for w in ws), min(w[2] for w in ws), max(w[1] + w[3] for w in ws), max(w[2] + w[4] for w in ws)) for ws in lines.values()]
+    return [(" ".join(w[0] for w in ws), min(w[1] for w in ws), min(w[2] for w in ws), max(w[1] + w[3] for w in ws), max(w[2] + w[4] for w in ws), ws) for ws in lines.values()]
 
 def ui(show=True):
     """What is written on the top screen, and where."""
     subprocess.run(["grim", "-o", d.TOP, "/tmp/ui.png"], check=False)
     found = read_picture("/tmp/ui.png")
-    if show: print("UI", sorted({(t, (x + r) // 2, (y + b) // 2) for t, x, y, r, b in found}, key=lambda f: f[2]), flush=True)
+    if show: print("UI", sorted({(t, (x + r) // 2, (y + b) // 2) for t, x, y, r, b, _ in found}, key=lambda f: f[2]), flush=True)
     return found
+
+def pieces(found):
+    """Also the parts of each line: two buttons side by side are read as one."""
+    for line in found:
+        for size in range(1, 6):
+            for n in range(len(line[5]) - size + 1): yield line[5][n:n + size]
 
 def tap(pattern, seconds=12):
     end = time.time() + seconds
     while time.time() < end:
-        for t, x, y, r, b in ui(False):
-            if re.search(pattern, t, re.I) and x > 340:
+        for ws in pieces(ui(False)):
+            t, x, y, r, b = " ".join(w[0] for w in ws), ws[0][1], ws[0][2], ws[-1][1] + ws[-1][3], ws[-1][2] + ws[-1][4]
+            if re.search(pattern, t, re.I):
                 print("TAP", t, flush=True); d.touch("top", (x + r) / 2 / 1920, (y + b) / 2 / 1080); return True
         time.sleep(0.5)
-    print("NOT FOUND", pattern, flush=True); ui(); return False
+    print("NOT FOUND", pattern[:40], flush=True); return False
 
 PKG = pathlib.Path("/way/browser").read_text().strip()
 
@@ -78,19 +85,18 @@ def main():
     print(raw("logcat -d -b all | grep -E 'bluetooth|bt_' | grep -E ' [EF] ' | tail -60"))
     sh("journalctl -u thor-android-bluetooth -o cat --no-pager | tail -30")
     if "state: ON" not in raw("dumpsys bluetooth_manager"): return
-    network()
     sh("cp /way/browser.apk /var/home/armada/; waydroid app install /var/home/armada/browser.apk", 180)
     d.wait("Firefox is there", lambda: PKG in raw("pm list packages"), 90)
     sh("cd /tmp; /way/phone/softtoken create /tmp/token")
     if setup.poll() is None: setup.kill()
     print(raw(f"cmd role add-role-holder android.app.role.BROWSER {PKG} 2>&1; pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>&1"))
-    subprocess.Popen(["thor-android", "open", PKG]); d.wait("it opens", window, 20); print(raw(f"am start -a android.intent.action.VIEW -d https://webauthn.io {PKG} 2>&1")); d.wait("it opens", window, 40); time.sleep(15)
+    subprocess.Popen(["thor-android", "open", PKG]); d.wait("it opens", window, 60); time.sleep(15)
     picture("first")
     for n in range(10):
         page = " ".join(t for t, *_ in ui()); picture(f"welcome-{n}")
-        if re.search("webauthn|search or enter", page, re.I): break
+        if re.search("webauthn|search or (enter|type)", page, re.I): break
         if tap("^cancel$", 1): pass
-        elif not tap("^(continue|not now|skip|maybe later|no thanks|don.t allow|start browsing|use without an account|accept.*|no, thanks|save and continue|save and start.*|get started|done)$", 4): d.touch("top", 1123 / 1920, 1005 / 1080)
+        elif not tap("^(continue|not now|skip|maybe later|no thanks|don.t allow|start browsing|use without an account|accept.*|no, thanks|save and continue|save and start.*|get started|done)$", 4): d.touch("top", 736 / 1920, 915 / 1080)
         time.sleep(3)
     for n in range(3):
         print(raw(f"am start -a android.intent.action.VIEW -d https://webauthn.io {PKG} 2>&1")); time.sleep(12); picture(f"site-{n}")
@@ -112,7 +118,7 @@ def main():
         for wish in ("different device|another device|other device|phone or tablet|different phone|use a phone|QR", "more options|other options|save another way|try another way|use another", "^(continue|next|get started|ok|allow|turn on|use passkey|create)$"):
             hit = next((f for f in texts if re.search(wish, f[0], re.I) and f[0].lower() not in done), None)
             if hit:
-                t, x, y, r, b = hit; done.add(t.lower()); print("TAP", t, flush=True); d.touch("top", (x + r) / 2 / 1920, (y + b) / 2 / 1080); break
+                t, x, y, r, b, _ = hit; done.add(t.lower()); print("TAP", t, flush=True); d.touch("top", (x + r) / 2 / 1920, (y + b) / 2 / 1080); break
         else: break
     android("logcat -d -v time | grep -iE 'fido|cable|hybrid|passkey|credential' | tail -60")
     p = phone("register")

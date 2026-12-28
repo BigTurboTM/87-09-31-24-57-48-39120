@@ -31,7 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         kind: [GAPPS]
-        browser: [org.mozilla.firefox, com.brave.browser]
+        browser: [com.brave.browser]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     steps:
