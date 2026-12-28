@@ -17,7 +17,7 @@ Usage: android-bluetooth [prepare]
 import configparser
 import os
 import pathlib
-import shutil
+import re
 import subprocess
 import sys
 import time
@@ -27,7 +27,9 @@ FILES = pathlib.Path(os.environ.get("THOR_ANDROID_FILES", "/usr/share/thor/andro
 ATTACH = os.environ.get("THOR_ATTACH", "lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/sh").split()
 # Our copy of Android's Bluetooth app only fits the Android that it was built with.
 BUILD = "TQ3A.230901.001"
-APP = f"system/apex/com.android.btservices/app/Bluetooth@{BUILD}/Bluetooth.apk"
+APEX = "system/apex/com.android.btservices"
+APP = f"{APEX}/app/Bluetooth@{BUILD}/Bluetooth.apk"
+LIBRARY = f"{APEX}/lib64/libbluetooth_jni.so"
 
 # The two kinds of message from a phone that scanned a passkey's QR code.
 PASSKEY = {"0000fff9-0000-1000-8000-00805f9b34fb": 0xFFF9, "0000fde2-0000-1000-8000-00805f9b34fb": 0xFDE2}
@@ -124,30 +126,56 @@ class Chip:
         return bytes((0x3E, len(body))) + body
 
 
-def image():
-    """Which Android is installed."""
+def image(name):
+    """What a file in the installed Android holds."""
     config = configparser.ConfigParser(strict=False)
     config.read(DATA / "waydroid.cfg")
     path = config.get("waydroid", "images_path", fallback=f"{DATA}/images")
-    said = subprocess.run(["debugfs", "-R", "cat /system/build.prop", f"{path}/system.img"],
-                          capture_output=True, text=True, check=False).stdout
-    return next((line.partition("=")[2] for line in said.splitlines() if line.startswith("ro.system.build.id=")), "")
+    return subprocess.run(["debugfs", "-R", f"cat /{name}", f"{path}/system.img"], capture_output=True, check=False).stdout
+
+
+# In Android's library: timerfd_create(CLOCK_BOOTTIME_ALARM, 0). The first instruction
+# sets the clock, the last one makes the call.
+ALARM = re.compile(rb"\x20\x01\x80\x52\xe1\x03\x1f\x2a(?:....)?(...[\x94-\x97])", re.DOTALL)
+
+
+def without_alarms(library):
+    """Android's Bluetooth uses timers that wake the Thor. It may not have these, and
+    would crash. The usual ones do, and don't wake it."""
+    library = bytearray(library)
+    calls = {}
+    for found in ALARM.finditer(library):
+        # The last 26 bits are the distance to what it calls, in instructions.
+        distance = int.from_bytes(found[1], "little") & 0x3FFFFFF
+        calls.setdefault((found.start(1) // 4 + distance) % (1 << 26), []).append(found.start())
+    # Nothing else is called like this three times.
+    timers = [places for places in calls.values() if len(places) == 3]
+    if len(timers) != 1 or any(place % 4 for place in timers[0]):
+        return None
+    for place in timers[0]:
+        library[place:place + 4] = b"\xe0\x00\x80\x52"  # CLOCK_BOOTTIME
+    return bytes(library)
 
 
 def prepare():
     """Add what Android lacks, or take it away again if it doesn't fit."""
     overlay = DATA / "overlay"
     extra = [path.relative_to(FILES / "overlay") for path in (FILES / "overlay").rglob("*") if path.is_file()]
-    files = {FILES / "Bluetooth.apk": overlay / APP, **{FILES / "overlay" / name: overlay / name for name in extra}}
-    if (found := image()) != BUILD:
-        for old in files.values():
-            old.unlink(missing_ok=True)
-        sys.exit(f"this Android is {found or 'unknown'}, not {BUILD}: it gets no Bluetooth")
-    for new, old in files.items():
-        if not old.exists() or old.read_bytes() != new.read_bytes():
-            old.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(new, old)
-            old.chmod(0o644)
+    names = [APP, LIBRARY, *map(str, extra)]
+    said = image("system/build.prop").decode(errors="replace").splitlines()
+    fits = f"ro.system.build.id={BUILD}" in said
+    library = without_alarms(image(LIBRARY)) if fits else None
+    if library is None:
+        for name in names:
+            (overlay / name).unlink(missing_ok=True)
+        sys.exit("this is another Android than the one we know: it gets no Bluetooth")
+    files = [(FILES / "Bluetooth.apk").read_bytes(), library, *((FILES / "overlay" / name).read_bytes() for name in extra)]
+    for name, wanted in zip(names, files):
+        path = overlay / name
+        if not path.exists() or path.read_bytes() != wanted:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(wanted)
+            path.chmod(0o644)
 
 
 def android(command):
