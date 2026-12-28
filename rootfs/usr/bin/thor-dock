@@ -1,0 +1,45 @@
+#!/usr/bin/bash
+# Choose what the monitors on a USB-C dock show.
+set -euo pipefail
+
+usage() {
+    cat >&2 <<END
+usage: thor-dock [separate|mirror]
+
+  thor-dock            which one is set
+  thor-dock separate   two monitors show their own picture, and any others stay dark
+  thor-dock mirror     all monitors show the same picture
+
+A dock without DisplayPort MST always mirrors.
+END
+    exit 1
+}
+
+die() { echo "${0##*/}: $*" >&2; exit 1; }
+
+root=${THOR_ROOT:-}
+# The kernel reads it whenever a dock is plugged in.
+switch=$root/sys/module/msm/parameters/dp_mst
+# Sets it at every start.
+saved=$root/etc/tmpfiles.d/thor-dock.conf
+
+[[ $# -le 1 ]] || usage
+[[ -e $switch ]] || die "this kernel can only mirror"
+
+case ${1:-} in
+    "") [[ $(<"$switch") == Y ]] && echo separate || echo mirror; exit ;;
+    separate) value=Y ;;
+    mirror) value=N ;;
+    *) usage ;;
+esac
+
+[[ -w $switch ]] || die "run it as: sudo thor-dock $1"
+if [[ $value == N ]]; then
+    mkdir -p "${saved%/*}"
+    echo "w /sys/module/msm/parameters/dp_mst - - - - N" >"$saved"
+else
+    rm -f "$saved"
+fi
+echo "$value" >"$switch"
+echo "Set to $1. Unplug the dock and plug it in again to apply it."
+[[ $value == Y ]] || echo "Do that too when the Thor was started with the dock plugged in."

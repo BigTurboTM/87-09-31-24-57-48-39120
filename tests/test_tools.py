@@ -20,6 +20,7 @@ TOUCH = REPO / "rootfs/usr/libexec/thor/use-touch-driver"
 SCHEDUTIL = REPO / "rootfs/usr/libexec/thor/use-schedutil"
 LAYER = REPO / "build/make-layer.py"
 CONVERTERS = REPO / "build/free-converters.py"
+DOCK = REPO / "rootfs/usr/bin/thor-dock"
 BACKGROUND = REPO / "rootfs/usr/bin/thor-background"
 PROGRAMS = REPO / "rootfs/usr/share/thor/background.conf"
 HIDE = REPO / "build/hide-apps.py"
@@ -44,6 +45,33 @@ class Case(unittest.TestCase):
     def run_tool(self, *command, **env):
         return subprocess.run([str(c) for c in command], capture_output=True, text=True,
                               env={**os.environ, "THOR_ROOT": str(self.root), **env})
+
+
+class DockTest(Case):
+    def test_mirrors_and_goes_back(self):
+        switch = self.put("sys/module/msm/parameters/dp_mst", "Y\n")
+        saved = self.root / "etc/tmpfiles.d/thor-dock.conf"
+        self.assertEqual(self.run_tool(DOCK).stdout, "separate\n")
+        self.assertEqual(self.run_tool(DOCK, "mirror").returncode, 0)
+        self.assertEqual(switch.read_text(), "N\n")
+        self.assertEqual(saved.read_text(), "w /sys/module/msm/parameters/dp_mst - - - - N\n")
+        self.assertEqual(self.run_tool(DOCK).stdout, "mirror\n")
+        self.assertEqual(self.run_tool(DOCK, "separate").returncode, 0)
+        self.assertEqual(switch.read_text(), "Y\n")
+        self.assertFalse(saved.exists())
+
+    def test_says_when_the_kernel_has_no_switch(self):
+        result = self.run_tool(DOCK, "separate")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("can only mirror", result.stderr)
+
+
+class KernelTest(unittest.TestCase):
+    def test_lists_every_patch(self):
+        patches = REPO / "kernel/patches"
+        listed = [line for line in (patches / "series").read_text().splitlines()
+                  if line and not line.startswith("#")]
+        self.assertEqual(sorted(listed), sorted(str(p.relative_to(patches)) for p in patches.rglob("*.patch")))
 
 
 class HideAppsTest(Case):
@@ -367,6 +395,20 @@ class LayerTest(Case):
             self.assertEqual(tar.getnames(), ["usr/bin/tool", "usr/lib/new", "usr/lib/new/file"])
             tool = tar.getmember("usr/bin/tool")
         self.assertEqual((tool.mode, tool.uid, tool.mtime), (0o755, 0, 0))
+
+    def test_keeps_the_kernel_in_a_layer_of_its_own(self):
+        self.put("c/usr/bin/tool", "x", 0o755)
+        self.put("c/usr/lib/modules/new/vmlinuz", "y")
+        gone = ["/usr/bin/app", "/usr/lib/modules/old"]
+        listed = self.put("deleted", "\n".join(gone) + "\n")
+        result = self.pack(listed, self.root / "k.tar.gz", deleted=gone, changed=["/usr/lib/modules"],
+                           added=["/usr/bin/tool", "/usr/lib/modules/new", "/usr/lib/modules/new/vmlinuz"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(self.root / "l.tar.gz") as tar:
+            self.assertEqual(tar.getnames(), ["usr/bin/tool", "usr/bin/.wh.app"])
+        with tarfile.open(self.root / "k.tar.gz") as tar:
+            self.assertEqual(tar.getnames(), ["usr/lib/modules/new", "usr/lib/modules/new/vmlinuz",
+                                              "usr/lib/modules/.wh.old"])
 
     def test_deletes_what_is_on_the_list(self):
         self.put("c/usr/bin/kept", "x")

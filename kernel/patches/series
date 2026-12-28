@@ -1,0 +1,66 @@
+# Two pictures through one USB-C dock (DisplayPort MST), which Linux 7.4 can't do on
+# the Thor's chip. In this order, on top of Armada's own patches.
+
+# Fixes and groundwork that Linux already took for 7.5:
+# https://gitlab.freedesktop.org/drm/msm/-/commits/msm-next, c354a5ff to 15d4c3aa.
+# 0010 and 0014 are adapted to Armada's 0626 patch.
+msm-next/0001-drm-msm-dp-don-t-take-extra-references-on-multiple-p.patch
+msm-next/0002-drm-msm-dp-don-t-gate-link-training-fallback-on-the-.patch
+msm-next/0003-drm-msm-dp-don-t-log-an-expected-link-training-fallb.patch
+msm-next/0004-drm-msm-dp-validate-modes-against-the-trained-link-n.patch
+msm-next/0005-drm-msm-dp-carry-the-eDP-rate-set-selection-into-the.patch
+msm-next/0006-drm-msm-dp-stop-the-rate-set-fallback-at-the-lowest-.patch
+msm-next/0007-drm-msm-dp-Return-MODE_ERROR-in-dp_display-and-drop-.patch
+msm-next/0008-drm-msm-dp-skip-the-link-teardown-after-a-failed-ena.patch
+msm-next/0009-drm-msm-dp-skip-sink-requests-while-the-mainlink-clo.patch
+msm-next/0010-drm-msm-dp-add-support-to-send-ACT-packets-for-MST.patch
+msm-next/0011-drm-msm-dp-add-support-to-enable-MST-in-mainlink-con.patch
+msm-next/0012-drm-msm-dp-no-need-to-update-tu-calculation-for-mst.patch
+msm-next/0013-drm-msm-dp-always-program-MST_FIFO_CONSTANT_FILL-for.patch
+msm-next/0014-drm-msm-dp-add-support-for-sending-VCPF-packets-in-D.patch
+msm-next/0015-drm-msm-dp-add-support-for-MST-channel-slot-allocati.patch
+msm-next/0016-drm-msm-dp-replace-power_on-with-active_stream_mask.patch
+msm-next/0017-drm-msm-dp-factor-out-_helper-variants-of-bridge-ops.patch
+msm-next/0018-drm-msm-dp-add-link_ready-to-manage-link-level-opera.patch
+
+# "drm: handle IRQ_HPD events correctly", v8. Its patch 6 is in the part above.
+# https://patchwork.freedesktop.org/series/164957/
+irq-hpd/0001-drm-connector-report-out-of-band-IRQ_HPD-events.patch
+irq-hpd/0002-drm-connector-pass-down-IRQ_HPD-to-the-drivers.patch
+irq-hpd/0003-drm-bridge-pass-down-IRQ_HPD-to-the-drivers.patch
+irq-hpd/0004-drm-bridge-pass-extra-events-to-the-HPD-callback.patch
+irq-hpd/0005-drm-bridge-aux-hpd-let-drivers-pass-IRQ_HPD-events.patch
+irq-hpd/0006-drm-msm-dp-handle-the-IRQ_HPD-events-reported-by-USB.patch
+irq-hpd/0007-soc-qcom-pmic-glink-altmode-pass-down-HPD_IRQ-events.patch
+irq-hpd/0008-usb-typec-ucsi-huawei-gaokun-pass-down-HPD_IRQ-event.patch
+
+# "drm/msm/dp: Add MST support for MSM chipsets", v10, patches 11 to 31. The rest are
+# in the first part. 0007 is adapted to what Linux took since.
+# https://patchwork.freedesktop.org/series/142207/
+mst/0001-drm-msm-dp-add-msm_dp_display_get_panel-to-initializ.patch
+mst/0002-drm-msm-dp-introduce-dp_mst_drm-module.patch
+mst/0003-drm-msm-dp-add-MST-connector-creation-and-topology-c.patch
+mst/0004-drm-msm-dpu-pass-msm_display_info-to-dpu_encoder_get.patch
+mst/0005-drm-msm-dpu-use-stream_id-to-select-MST-interfaces.patch
+mst/0006-drm-msm-dpu-add-per-stream-MST-encoders.patch
+mst/0007-drm-msm-dp-move-link-capabilities-to-dp_link.patch
+mst/0008-drm-msm-dp-add-atomic-stream-handling-for-MST.patch
+mst/0009-drm-bridge_connector-suppress-hotplug-for-IRQ_HPD-wi.patch
+mst/0010-drm-bridge_connector-avoid-detect-based-HPD-notifica.patch
+mst/0011-drm-msm-dp-add-HPD-callback-for-dp-MST.patch
+mst/0012-drm-msm-dp-wire-MST-helpers-into-atomic-check-and-co.patch
+mst/0013-drm-msm-dp-mark-the-SST-bridge-disconnected-when-mst.patch
+mst/0014-drm-msm-dp-enable-MST-on-capable-sinks.patch
+mst/0015-drm-msm-dp-mark-the-SST-bridge-disconnected-when-an-.patch
+mst/0016-drm-msm-dp-wake-threaded-handler-for-HPD-IRQs.patch
+mst/0017-drm-msm-dp-ignore-IRQ-HPD-latched-together-with-an-u.patch
+mst/0018-drm-msm-dp-select-MST-stream-bpp-during-atomic-check.patch
+mst/0019-soc-qcom-pmic-glink-altmode-skip-retimer-reset-on-DP.patch
+mst/0020-drm-msm-dp-suspend-and-resume-the-MST-topology-acros.patch
+mst/0021-drm-msm-dp-don-t-forward-PLL_UNLOCK_DET-to-the-AUX-i.patch
+
+# Ours.
+ours/0001-drm-msm-dp-mask-the-VCPF-interrupts-while-the-link-c.patch
+ours/0002-drm-msm-dpu-don-t-add-CRTCs-for-the-MST-encoders.patch
+ours/0003-drm-msm-dp-add-a-parameter-to-turn-MST-off.patch
+ours/0004-drm-msm-dp-fit-the-second-MST-stream-in-what-the-fir.patch
