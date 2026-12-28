@@ -1,11 +1,14 @@
 diff --git a/shell/NiriMsg.qml b/shell/NiriMsg.qml
-index bb3b122..1049db6 100644
+index bb3b122..cf163bb 100644
 --- a/shell/NiriMsg.qml
 +++ b/shell/NiriMsg.qml
-@@ -232,6 +232,9 @@ Singleton {
+@@ -232,6 +232,12 @@ Singleton {
      } else if (ev.ScreenshotCaptured) {
        Screenshot.State.receive(ev.ScreenshotCaptured.path, Displays.sidebarFor(focusedOutputName));
        return;
++    } else if (ev.TextFieldChanged) {
++      Deck.Keyboard.textField = ev.TextFieldChanged.in_use;
++      return;
 +    } else if (ev.FocusTapped) {
 +      Deck.Keyboard.tapped(ev.FocusTapped.output);
 +      return;
@@ -13,10 +16,10 @@ index bb3b122..1049db6 100644
        overviewOpen = ev.OverviewOpenedOrClosed.is_open;
      } else if (ev.WorkspacesChanged) {
 diff --git a/shell/settings/Window.qml b/shell/settings/Window.qml
-index 1df91c3..8b9b4b6 100644
+index 4f5c2f3..9c9b8a8 100644
 --- a/shell/settings/Window.qml
 +++ b/shell/settings/Window.qml
-@@ -55,6 +55,8 @@ PanelWindow {
+@@ -56,6 +56,8 @@ PanelWindow {
    WlrLayershell.keyboardFocus: root.targetOpen
        ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
    WlrLayershell.exclusionMode: ExclusionMode.Ignore

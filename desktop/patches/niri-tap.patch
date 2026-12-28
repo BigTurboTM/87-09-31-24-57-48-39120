@@ -1,8 +1,8 @@
 diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
-index f2a0f9f..39e674a 100644
+index f2a0f9f..7a0b7ce 100644
 --- a/niri-ipc/src/lib.rs
 +++ b/niri-ipc/src/lib.rs
-@@ -1702,6 +1702,13 @@ pub enum Event {
+@@ -1702,6 +1702,21 @@ pub enum Event {
          /// be converted to a `String` (e.g. contained invalid UTF-8 bytes).
          path: Option<String>,
      },
@@ -13,11 +13,88 @@ index f2a0f9f..39e674a 100644
 +        /// Name of the output that was tapped.
 +        output: String,
 +    },
++    /// The focused window started or stopped using a text field.
++    ///
++    /// You will always receive this event when connecting to the event stream. Without an input
++    /// method, like an on-screen keyboard, no window uses one.
++    TextFieldChanged {
++        /// Whether a text field is in use.
++        in_use: bool,
++    },
      /// The screencasts have changed.
      CastsChanged {
          /// The new screencast information.
+diff --git a/niri-ipc/src/state.rs b/niri-ipc/src/state.rs
+index b603dfc..bfc3634 100644
+--- a/niri-ipc/src/state.rs
++++ b/niri-ipc/src/state.rs
+@@ -44,6 +44,9 @@ pub struct EventStreamState {
+     /// State of the overview.
+     pub overview: OverviewState,
+ 
++    /// Whether a text field is in use.
++    pub text_field: TextFieldState,
++
+     /// State of the config.
+     pub config: ConfigState,
+ 
+@@ -79,6 +82,13 @@ pub struct OverviewState {
+     pub is_open: bool,
+ }
+ 
++/// The text field state communicated over the event stream.
++#[derive(Debug, Default)]
++pub struct TextFieldState {
++    /// Whether the focused window uses a text field.
++    pub in_use: bool,
++}
++
+ /// The config state communicated over the event stream.
+ #[derive(Debug, Default)]
+ pub struct ConfigState {
+@@ -100,6 +110,7 @@ impl EventStreamStatePart for EventStreamState {
+         events.extend(self.windows.replicate());
+         events.extend(self.keyboard_layouts.replicate());
+         events.extend(self.overview.replicate());
++        events.extend(self.text_field.replicate());
+         events.extend(self.config.replicate());
+         events.extend(self.casts.replicate());
+         events
+@@ -110,6 +121,7 @@ impl EventStreamStatePart for EventStreamState {
+         let event = self.windows.apply(event)?;
+         let event = self.keyboard_layouts.apply(event)?;
+         let event = self.overview.apply(event)?;
++        let event = self.text_field.apply(event)?;
+         let event = self.config.apply(event)?;
+         let event = self.casts.apply(event)?;
+         Some(event)
+@@ -280,6 +292,24 @@ impl EventStreamStatePart for OverviewState {
+     }
+ }
+ 
++impl EventStreamStatePart for TextFieldState {
++    fn replicate(&self) -> Vec<Event> {
++        vec![Event::TextFieldChanged {
++            in_use: self.in_use,
++        }]
++    }
++
++    fn apply(&mut self, event: Event) -> Option<Event> {
++        match event {
++            Event::TextFieldChanged { in_use } => {
++                self.in_use = in_use;
++            }
++            event => return Some(event),
++        }
++        None
++    }
++}
++
+ impl EventStreamStatePart for ConfigState {
+     fn replicate(&self) -> Vec<Event> {
+         vec![Event::ConfigLoaded {
 diff --git a/src/input/mod.rs b/src/input/mod.rs
-index aef45b2..3c0ed8b 100644
+index aef45b2..d9ff074 100644
 --- a/src/input/mod.rs
 +++ b/src/input/mod.rs
 @@ -52,7 +52,7 @@ use self::spatial_movement_grab::SpatialMovementGrab;
@@ -40,7 +117,28 @@ index aef45b2..3c0ed8b 100644
  #[derive(Debug, Clone, Copy, PartialEq)]
  pub struct TabletData {
      pub aspect_ratio: f64,
-@@ -4148,6 +4152,11 @@ impl State {
+@@ -138,6 +142,8 @@ impl State {
+         // Make sure some logic like workspace clean-up has a chance to run before doing actions.
+         self.niri.advance_animations();
+ 
++        let was_dark = !self.niri.monitors_active;
++
+         if self.is_touch_on_powered_off_output(&event) {
+             // Something brushing against a dark screen doesn't keep the others on.
+         } else if self.niri.monitors_active {
+@@ -197,6 +203,11 @@ impl State {
+             Special(_) => (),
+         }
+ 
++        // Touching a dark screen only wakes it.
++        if was_dark {
++            self.niri.touch_tap = None;
++        }
++
+         // Don't hide overlays if consumed by a11y, so that you can use the screen reader
+         // navigation keys.
+         if consumed_by_a11y {
+@@ -4148,6 +4159,11 @@ impl State {
          let serial = SERIAL_COUNTER.next_serial();
  
          let under = self.niri.contents_under(pos);
@@ -52,7 +150,7 @@ index aef45b2..3c0ed8b 100644
  
          let mod_key = self.backend.mod_key(&self.niri.config.borrow());
  
-@@ -4265,6 +4274,19 @@ impl State {
+@@ -4265,6 +4281,19 @@ impl State {
              self.niri.focus_layer_surface_if_on_demand(under.layer);
          };
  
@@ -72,7 +170,7 @@ index aef45b2..3c0ed8b 100644
          handle.down(
              self,
              under.surface,
-@@ -4298,7 +4320,21 @@ impl State {
+@@ -4298,7 +4327,21 @@ impl State {
                  serial,
                  time: evt.time_msec(),
              },
@@ -95,7 +193,7 @@ index aef45b2..3c0ed8b 100644
      }
      fn on_touch_motion<I: InputBackend>(&mut self, evt: I::TouchMotionEvent) {
          let Some(handle) = self.niri.seat.get_touch() else {
-@@ -4309,6 +4345,11 @@ impl State {
+@@ -4309,6 +4352,11 @@ impl State {
          };
          let slot = evt.slot();
  
@@ -107,7 +205,7 @@ index aef45b2..3c0ed8b 100644
          if let Some(output) = self.niri.screenshot_ui.selection_output().cloned() {
              let geom = self.niri.global_space.output_geometry(&output).unwrap();
              let mut point = (pos - geom.loc.to_f64())
-@@ -4357,6 +4398,8 @@ impl State {
+@@ -4357,6 +4405,8 @@ impl State {
          let Some(handle) = self.niri.seat.get_touch() else {
              return;
          };
@@ -117,13 +215,16 @@ index aef45b2..3c0ed8b 100644
      }
  
 diff --git a/src/ipc/client.rs b/src/ipc/client.rs
-index e00c30c..c376ee1 100644
+index e00c30c..d14ed0f 100644
 --- a/src/ipc/client.rs
 +++ b/src/ipc/client.rs
-@@ -497,6 +497,9 @@ pub fn handle_msg(mut msg: Msg, json: bool) -> anyhow::Result<()> {
+@@ -497,6 +497,12 @@ pub fn handle_msg(mut msg: Msg, json: bool) -> anyhow::Result<()> {
                          let description = parts.join(" and ");
                          println!("Screenshot captured: {description}");
                      }
++                    Event::TextFieldChanged { in_use } => {
++                        println!("Text field in use: {in_use}");
++                    }
 +                    Event::FocusTapped { output } => {
 +                        println!("Focus tapped on {output}");
 +                    }
@@ -131,13 +232,49 @@ index e00c30c..c376ee1 100644
                          println!("Casts changed: {casts:?}");
                      }
 diff --git a/src/ipc/server.rs b/src/ipc/server.rs
-index cbc482e..455e125 100644
+index cbc482e..d9aab6d 100644
 --- a/src/ipc/server.rs
 +++ b/src/ipc/server.rs
-@@ -951,4 +951,12 @@ impl State {
+@@ -29,6 +29,7 @@ use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
+ use smithay::reexports::rustix::fs::unlink;
+ use smithay::utils::SERIAL_COUNTER;
+ use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
++use smithay::wayland::text_input::TextInputSeat as _;
+ 
+ use crate::backend::IpcOutputMap;
+ use crate::input::pick_window_grab::PickWindowGrab;
+@@ -590,6 +591,7 @@ impl State {
+         self.ipc_refresh_workspaces();
+         self.ipc_refresh_windows();
+         self.ipc_refresh_overview();
++        self.ipc_refresh_text_field();
+     }
+ 
+     fn ipc_refresh_workspaces(&mut self) {
+@@ -951,4 +953,32 @@ impl State {
          state.apply(event.clone());
          server.send_event(event);
      }
++
++    fn ipc_refresh_text_field(&mut self) {
++        let Some(server) = &self.niri.ipc_server else {
++            return;
++        };
++
++        let mut state = server.event_stream_state.borrow_mut();
++        let state = &mut state.text_field;
++        let mut in_use = false;
++        let text_input = self.niri.seat.text_input();
++        text_input.with_active_text_input(|_, _| in_use = true);
++
++        if state.in_use == in_use {
++            return;
++        }
++
++        let event = Event::TextFieldChanged { in_use };
++        state.apply(event.clone());
++        server.send_event(event);
++    }
 +
 +    pub fn ipc_focus_tapped(&mut self, output: String) {
 +        let Some(server) = &self.niri.ipc_server else {

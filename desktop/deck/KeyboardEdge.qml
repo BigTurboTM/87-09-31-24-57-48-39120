@@ -17,21 +17,21 @@ PanelWindow {
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
   WlrLayershell.exclusionMode: ExclusionMode.Normal
   exclusiveZone: 0
-  mask: Region { item: Deck.Keyboard.shown ? button : null }
+  mask: Region { item: button.visible ? button : null }
 
   Binding {
     target: Deck.Keyboard
     property: "height"
-    // Only while Wheekboard may show, as this has another height until it is on the screen.
+    // Only while Wheekboard shows, as this has another height until it is on the screen.
     value: {
-      const taken = Deck.Keyboard.wanted && root.screen ? root.screen.height - root.height : 0;
+      const taken = Deck.Keyboard.shown && root.screen ? root.screen.height - root.height : 0;
       return taken > 40 ? taken : 0;
     }
   }
 
   Rectangle {
     id: button
-    visible: Deck.Keyboard.shown
+    visible: Deck.Keyboard.height > 0
     anchors { right: parent.right; bottom: parent.bottom; rightMargin: 8; bottomMargin: 8 }
     width: 40
     height: 40

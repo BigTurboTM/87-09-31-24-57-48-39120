@@ -703,6 +703,8 @@ def main():
     wait("and the keyboard makes room for them", lambda: "pond-deck" not in layers(BOTTOM))
     subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty", "sleep", "1000"], check=False)
     wait("an app can start there", lambda: len(on_bottom()) == 5, 30)
+    time.sleep(3)
+    touch("bottom", 0.6, 0.3)
     wait("it gets a keyboard that opens for text", lambda: "osk" in layers(BOTTOM))
     picture("4-one-screen")
     subprocess.run(["niri", "msg", "output", TOP, "on"], check=False)
