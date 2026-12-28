@@ -26,7 +26,8 @@ def try_apps(label):
     for app in APPS:
         began = time.time()
         sh(f"timeout 60 thor-android open {app}", 70)
-        while time.time() < began + 15 and not window(app):
+        launched = time.time()
+        while time.time() < launched + 15 and not window(app):
             time.sleep(0.1)
         opened = time.time() - began
         if not window(app):
@@ -64,16 +65,32 @@ def main():
     if not READY.exists():
         state(); logs(); return
     try_apps("after setup")
-    restart("plain restart")
     restart("opened at once", wait=False)
-    scale(1.5)
-    restart("first after scale change")
-    restart("second after scale change")
-    scale(2.25)
-    restart("first after scale back", wait=False)
-    restart("second after scale back")
-    sh("sudo lxc-stop -P /var/lib/waydroid/lxc -n waydroid -k; sudo systemctl kill -s KILL waydroid-container; systemctl --user stop thor-android", 60)
-    restart("after a hard stop")
+    breaks = {
+        "surfaceflinger dies": "waydroid shell -- sh -c 'kill -9 $(pidof surfaceflinger)'",
+        "hwcomposer dies": "waydroid shell -- sh -c 'kill -9 $(pidof android.hardware.graphics.composer@2.1-service)'",
+        "system_server dies": "waydroid shell -- sh -c 'kill -9 $(pidof system_server)'",
+        "Android restarts itself": "waydroid shell -- svc power reboot",
+        "init restarts": "waydroid shell -- setprop sys.powerctl reboot",
+        "Android turns off": "waydroid shell -- svc power shutdown",
+        "its container dies": "lxc-stop -P /var/lib/waydroid/lxc -n waydroid -k",
+        "Waydroid's service dies": "systemctl kill -s KILL waydroid-container",
+    }
+    for name, how in breaks.items():
+        print(f"\n#### {name}", flush=True)
+        sh(f"sudo {how}"); time.sleep(3)
+        sh("thor-android; waydroid status | head -3; ls /run/thor-android")
+        time.sleep(45)
+        sh("systemctl --user is-active thor-android")
+        try_apps(name)
+        sh("thor-android; waydroid status | head -3; systemctl --user is-active thor-android")
+        restart(f"restart after: {name}")
+    print("\n#### the desktop ends and starts at once", flush=True)
+    sh("niri msg action quit --skip-confirmation"); time.sleep(1)
+    os.environ.pop("NIRI_SOCKET"); os.environ.pop("WAYLAND_DISPLAY")
+    begin()
+    d.wait("Android is ready", READY.exists, 150)
+    try_apps("new desktop")
     print("\nRESULTS\n" + "\n".join(results))
 
 
