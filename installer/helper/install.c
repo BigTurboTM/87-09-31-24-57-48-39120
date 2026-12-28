@@ -355,6 +355,10 @@ static struct f2fs read_f2fs(void)
 #ifdef TEST
 	(void)type;
 	(void)data_mount;
+	(void)data_dir;
+	(void)kernel_name;
+	(void)sectors_of;
+	(void)only_slave;
 	snprintf(fs.node, sizeof(fs.node), "%s/data", by_name);
 #else
 	data_mount(fs.node, type);
@@ -384,6 +388,24 @@ static void check_android(const struct layout *l)
 		fail("android", "its storage is still in the way");
 }
 
+#ifdef TEST
+// The tests of the other steps have no real F2FS. This only changes the size in its description.
+static void shrink(const struct layout *l)
+{
+	struct f2fs fs = read_f2fs();
+	uint64_t room = (l->at[ESP] - l->userdata_at) / 4096;
+	int fd = open_or_fail(fs.node, O_RDWR);
+	uint8_t size[8];
+
+	if (l->replaces)
+		fail("layout", "there is a Linux to replace");
+	put_le(size, room / fs.section * fs.section, 8);
+	if (fs.blocks > room)
+		write_at(fd, size, 8, 1024 + 36);
+	close(fd);
+	put("changed", "%d", fs.blocks > room);
+}
+#else
 static int write_text(const char *path, const char *text)
 {
 	int fd = open(path, O_WRONLY | O_CLOEXEC), ok = fd >= 0 && write(fd, text, strlen(text)) > 0;
@@ -395,28 +417,47 @@ static int write_text(const char *path, const char *text)
 
 // F2FS tells the disk to forget blocks some time after it stopped using them. It must not do so any more for the part it
 // gave up once Linux is there, so this waits until there is nothing left to forget. After the shrinking, nothing new for
-// that part can come up.
+// that part can come up. Normally F2FS takes minutes for this, so it is told to hurry meanwhile.
 static void finish_discards(const char *name)
 {
-	char urgent[PATH_MAX], pending[PATH_MAX], text[64];
-	int left = 0;
+	static const char *hurry[][2] = {{"discard_granularity", "1"}, {"max_discard_request", "256"}, {"min_discard_issue_time", "1"},
+		{"mid_discard_issue_time", "10"}, {"max_discard_issue_time", "100"}};
+	enum { SETTINGS = sizeof(hurry) / sizeof(*hurry), SECONDS = 300 };
+	char path[PATH_MAX], before[SETTINGS][64], text[64];
+	int left = 0, first = -1;
 
-	snprintf(urgent, sizeof(urgent), "/sys/fs/f2fs/%s/gc_urgent", name);
-	snprintf(pending, sizeof(pending), "/sys/fs/f2fs/%s/pending_discard", name);
-	for (int tries = 0; tries < 6000; tries++) {
-		if (read_text(pending, text, sizeof(text)))
-			fail("discard", "%s: %s", pending, strerror(errno));
+	for (int i = 0; i < SETTINGS; i++) {
+		snprintf(path, sizeof(path), "/sys/fs/f2fs/%s/%s", name, hurry[i][0]);
+		if (read_text(path, before[i], sizeof(*before)) || !write_text(path, hurry[i][1]))
+			*before[i] = 0;
+	}
+	// 1 wakes it up, but would also clean up all of Android's storage. 2 only lets it go on while Android is busy.
+	snprintf(path, sizeof(path), "/sys/fs/f2fs/%s/gc_urgent", name);
+	write_text(path, "1");
+	write_text(path, "2");
+	snprintf(path, sizeof(path), "/sys/fs/f2fs/%s/pending_discard", name);
+	for (int tries = 0; tries < SECONDS * 200; tries++) {
+		if (read_text(path, text, sizeof(text))) {
+			left = -1;
+			break;
+		}
 		left = atoi(text);
+		if (first < 0)
+			first = left;
 		if (!left)
 			break;
-		// Android's own maintenance may switch this off again.
-		if (tries % 100 == 0)
-			write_text(urgent, "1");
-		usleep(100 * 1000);
+		usleep(5000);
 	}
-	write_text(urgent, "0");
+	snprintf(path, sizeof(path), "/sys/fs/f2fs/%s/gc_urgent", name);
+	write_text(path, "0");
+	for (int i = 0; i < SETTINGS; i++) {
+		snprintf(path, sizeof(path), "/sys/fs/f2fs/%s/%s", name, hurry[i][0]);
+		if (*before[i])
+			write_text(path, before[i]);
+	}
 	if (left)
-		fail("discard", "%d left", left);
+		fail("discard", "%d of %d left", left, first);
+	put("discards", "%d", first);
 }
 
 static void shrink(const struct layout *l)
@@ -463,6 +504,7 @@ static void shrink(const struct layout *l)
 	finish_discards(name);
 	put("changed", "%d", before != fs.blocks);
 }
+#endif
 
 // Linux's partitions
 

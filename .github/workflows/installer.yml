@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Test
-        run: python3 -m unittest tests.test_installer tests.test_install_steps
+        run: python3 -m unittest tests.test_installer tests.test_install_steps tests.test_install_app
 
       - name: Check and install on a real F2FS
         run: |

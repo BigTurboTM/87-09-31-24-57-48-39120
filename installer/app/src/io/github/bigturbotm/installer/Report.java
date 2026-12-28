@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /** What the helper found, and what it means for installing. No Android classes, so that it can be tested anywhere. */
@@ -28,6 +27,8 @@ final class Report {
 
     final List<Row> rows = new ArrayList<>();
     final Map<String, String> found;
+    /** What this is, or null. */
+    final Handheld handheld;
 
     /** The helper's answer, or null if it is missing or was cut off. */
     static Map<String, String> parse(String answer) {
@@ -40,11 +41,11 @@ final class Report {
         return "1".equals(found.get("end")) ? found : null;
     }
 
-    Report(String model, String chip, Map<String, String> found) {
+    Report(List<Handheld> known, String model, String chip, Map<String, String> found) {
         this.found = found;
-        boolean thor = model.toLowerCase(Locale.ROOT).contains("thor") && chip.contains("8550");
-        add(thor ? State.GOOD : State.BAD, "Handheld",
-            thor ? model + ", " + chip : model + ", " + chip + ". Only the AYN Thor is known so far.");
+        handheld = Handheld.find(known, model, chip);
+        add(handheld != null ? State.GOOD : State.BAD, "Handheld",
+            model + ", " + chip + (handheld != null ? "" : ". Known so far: " + Handheld.names(known) + "."));
 
         boolean root = is("uid", "0");
         add(root ? State.GOOD : State.BAD, "Admin access", root ? "Works without rooting" : "Not granted");
@@ -60,6 +61,25 @@ final class Report {
     boolean ready() {
         for (Row row : rows) if (row.state == State.BAD) return false;
         return true;
+    }
+
+    /** Whether there is a Linux that would be replaced. */
+    boolean replaces() {
+        return hasLinux(after());
+    }
+
+    /** The most that Linux can get. */
+    long most() {
+        return replaces() ? number("after_size") : number("data_size") - number("data_used") - ANDROID_SPARE;
+    }
+
+    /** What Android keeps if Linux gets this much. */
+    long androidKeeps(long linux) {
+        return number("data_size") - linux;
+    }
+
+    private static boolean hasLinux(List<String> after) {
+        return after.size() == Image.PARTITIONS.size() && after.containsAll(Image.PARTITIONS);
     }
 
     private void bootMenu() {
@@ -93,7 +113,7 @@ final class Report {
             add(known ? State.GOOD : State.BAD, "Linux on this handheld", known ? "None" : "Unknown");
             return false;
         }
-        if (after.size() == 3 && after.containsAll(Arrays.asList("ARMADA", "ARMADA_BOOT", "ARMADA_ROOT"))) {
+        if (hasLinux(after)) {
             add(State.NOTE, "Linux on this handheld", "Found, " + gb(number("after_size")) + ". It would be erased and replaced.");
             return true;
         }
@@ -121,7 +141,7 @@ final class Report {
     }
 
     private void room(boolean linux) {
-        long size = linux ? number("after_size") : number("data_size") - number("data_used") - ANDROID_SPARE;
+        long size = most();
         boolean enough = size >= LINUX_LEAST;
         add(enough ? State.GOOD : State.BAD, "Space for Linux",
             linux ? gb(size) + ", the same as now" : enough ? "Up to " + gb(size) : "Free up " + gb(LINUX_LEAST - size) + " in Android first");

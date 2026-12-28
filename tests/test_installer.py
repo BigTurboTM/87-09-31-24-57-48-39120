@@ -93,14 +93,13 @@ class Report(unittest.TestCase):
     def setUpClass(cls):
         cls.dir = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.dir.cleanup)
-        subprocess.run(["javac", "-d", cls.dir.name, INSTALLER / "app/src/io/github/bigturbotm/installer/Report.java",
-                        INSTALLER / "test/PrintReport.java"], check=True, capture_output=True)
+        subprocess.run(["javac", "-d", cls.dir.name, "-sourcepath", INSTALLER / "app/src", INSTALLER / "test/PrintReport.java"], check=True, capture_output=True)
 
     def report(self, model="AYN Thor", chip="QCS8550", answer=None, **changes):
         if answer is None:
             answer = "|".join(f"{key}={value}" for key, value in (self.STOCK | changes).items() if value is not None) + "\n"
         out = subprocess.run(["java", "-cp", self.dir.name, "io.github.bigturbotm.installer.PrintReport", model, chip,
-                              answer], check=True, capture_output=True, text=True).stdout.splitlines()
+                              answer, *sorted((INSTALLER / "handhelds").glob("*.json"))], check=True, capture_output=True, text=True).stdout.splitlines()
         rows = {title: (state, text) for state, title, text in (line.split("|", 2) for line in out[:-1])}
         return rows, out[-1]
 
