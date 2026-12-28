@@ -76,19 +76,18 @@ public final class MainActivity extends Activity {
                 refusal = e.getMessage();
             }
             Map<String, String> found = Report.parse(answer);
-            String raw = answer;
+            String raw = answer, script = found == null ? saveScript() : null;
             runOnUiThread(() -> {
-                if (found == null) offerScript();
+                if (found == null) offerScript(script);
                 else show(found, raw);
             });
         }).start();
     }
 
     // Some firmware lets only its own apps run things as root. Its settings can still run a script.
-    private void offerScript() {
+    private void offerScript(String saved) {
         page.removeAllViews();
         title("One more step", "This firmware doesn't let the app look by itself (" + shorten(refusal) + ").");
-        String saved = saveScript();
         if (saved == null) {
             text("The script for it could not be saved either.", 15, BAD);
             return;
