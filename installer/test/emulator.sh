@@ -46,6 +46,11 @@ shown() {
     exit 1
 }
 
+# A busy emulator may only go there after the app was started again.
+home() {
+    adb shell input keyevent HOME
+    timeout 30 bash -c 'until adb shell dumpsys activity activities | grep ResumedActivity | grep -qi launcher; do sleep 1; done'
+}
 link_disk() {
     adb shell 'mkdir -p /dev/block/by-name
     for disk in /sys/block/*; do
@@ -79,7 +84,7 @@ echo "The script: $(adb shell cat /sdcard/Download/check-for-linux.sh)"
 adb shell sh /sdcard/Download/check-for-linux.sh
 adb shell cat $files/result.txt | tee "$pictures/answer.txt" | tr '|' '\n'
 grep -q '|end=1' "$pictures/answer.txt"
-adb shell input keyevent HOME
+home
 adb shell am start -W -n $app/.MainActivity
 shown "Not ready for the install"
 picture emulator
@@ -90,7 +95,7 @@ adb shell am start -W -n $app/.MainActivity
 shown "One more step"
 adb push "$here/thor-answer.txt" $files/result.txt >/dev/null
 adb shell "chmod 666 $files/result.txt"
-adb shell input keyevent HOME
+home
 adb shell am start -W -n $app/.MainActivity
 shown "It would be erased and replaced"
 picture thor
