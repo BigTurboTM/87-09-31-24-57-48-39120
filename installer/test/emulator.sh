@@ -138,6 +138,15 @@ press "Try again"
 shown "Go on with the install"
 picture go-on
 press "Hold to go on" 2500
+shown "Downloading"
+press "Stop"
+shown "Android starts as before."
+# As after the helper restarted Android to make room: the install goes on without the app being opened.
+adb shell "echo restart=yes >>/data/data/$app/files/install/install.properties; stop; setprop sys.boot_completed 0; start"
+timeout 300 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 1; done'
+timeout 180 bash -c "until adb shell cat /data/local/tmp/root.log | grep -q ' commit '; do sleep 1; done" ||
+    { echo "FAIL: the install did not go on by itself"; adb logcat -d | grep -iE "$app|AndroidRuntime" | tail -40; exit 1; }
+adb shell am start -W -n $app/.MainActivity
 shown "Linux is installed"
 picture installed
 adb shell ls /sdcard/Download
