@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: android-spike-signin
+  group: android-spike-${{ github.run_id }}
   cancel-in-progress: true
 jobs:
   app:

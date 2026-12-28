@@ -49,6 +49,8 @@ public class Main extends Activity {
 
     /** As in Android's own guide to copy and paste. */
     @Override public void onWindowFocusChanged(boolean focused) {
+        if (focused && screen.equals("clear")) ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).clearPrimaryClip();
+        if (focused && screen.equals("copy")) ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("mine", "from Android"));
         if (!focused || !(screen.equals("clipboard") || screen.equals("listen"))) return;
         ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         Log.i("thorcheck", "has=" + clipboard.hasPrimaryClip() + " description=" + clipboard.getPrimaryClipDescription());

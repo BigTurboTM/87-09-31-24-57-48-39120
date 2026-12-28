@@ -43,12 +43,15 @@ def main():
     look("clipboard", False)
     clipboard(); sh("wl-paste")
     look("listen", False)
-    for screen in ("plain", "secret", "phone", "secure", "dialog", "tab"):
-        look(screen)
-    print("# Google's own sign-in", flush=True)
-    android("logcat -b all -c")
-    android("am start -a android.settings.ADD_ACCOUNT_SETTINGS"); time.sleep(45); picture("account")
-    android("logcat -d -b crash")
+    sh("wl-paste"); clipboard()
+    print("# an app clears it", flush=True)
+    look("clear", False); clipboard()
+    sh("printf 736251 | wl-copy")
+    look("clipboard", False); sh("wl-paste")
+    print("# an app copies", flush=True)
+    look("copy", False); sh("wl-paste"); look("clipboard", False)
+    android("cmd device_config get clipboard auto_clear_enabled")
+    android("logcat -d -b all | grep -iE 'wtf|clipboard' | tail -20")
     pids()
 
 
