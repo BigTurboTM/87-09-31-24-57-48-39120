@@ -210,7 +210,8 @@ class BatteryTest(Case):
         done = self.run_tool(BATTERY, "--days", "100000", TZ="UTC", HOME=str(self.root / "home"),
                              PATH=f"{self.root}/bin:{os.environ['PATH']}")
         self.assertEqual(done.returncode, 0, done.stderr)
-        return [re.split(r"  +", line.strip()) for line in done.stdout.splitlines()[1:]]
+        table, _, self.note = done.stdout.partition("\n\n")
+        return [re.split(r"  +", line.strip()) for line in table.splitlines()[1:]]
 
     def entry(self, at, message, boot="a"):
         return {"__REALTIME_TIMESTAMP": str((self.START + at) * 1_000_000), "MESSAGE_ID": message, "_BOOT_ID": boot}
@@ -232,16 +233,23 @@ class BatteryTest(Case):
         rows = self.show([self.entry(1200, "39f53479d3a045ac8e11786248231fbf")],
                          [{"boot_id": "a", "last_entry": (self.START + 3600) * 1_000_000}])
         self.assertEqual([row[1:] for row in rows], [
-            ["Desktop Mode", "20", "80% to 78%", "3.0 W"],
-            ["Game Mode", "20", "78% to 60%", "15.0 W"],
-            ["Game Mode, downloading", "20", "60% to 41%", "15.0 W"],
-            ["Desktop Mode", "11", "40% to 40%", "2.0 W"]])
+            ["Desktop Mode", "20", "80% to 78%", "4%", "3.0 W"],
+            ["Game Mode", "20", "78% to 60%", "22%", "15.0 W"],
+            ["Game Mode, downloading", "20", "60% to 41%", "22%", "15.0 W"],
+            ["Desktop Mode", "11", "40% to 40%", "2%", "2.0 W"]])
+        self.assertEqual(self.note, "")
 
     def test_game_mode_ends_with_its_stop(self):
         self.history("rate", [(at, 4, "discharging") for at in range(0, 1201, 60)])
         rows = self.show([self.entry(0, "39f53479d3a045ac8e11786248231fbf"),
                           self.entry(600, "9d1aaa27d60140bd96365438aad20286")])
         self.assertEqual([row[1] for row in rows], ["Game Mode", "Desktop Mode"])
+
+    def test_says_when_the_percentage_was_wrong(self):
+        self.history("rate", [(at, 7, "discharging") for at in range(0, 1801, 60)])
+        self.history("charge", [(0, 43, "discharging"), (1800, 3, "discharging")])
+        self.assertEqual(self.show()[0][1:], ["Desktop Mode", "30", "43% to 3%", "15%", "7.0 W"])
+        self.assertIn("it was wrong", self.note)
 
     def test_no_history(self):
         done = self.run_tool(BATTERY)

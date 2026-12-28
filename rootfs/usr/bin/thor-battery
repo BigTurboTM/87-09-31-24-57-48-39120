@@ -3,6 +3,9 @@
 
 Nothing is measured for this. It reads what the system wrote down anyway: UPower's
 battery history, when Game Mode ran, and Steam's download log.
+
+"By power" is how much of a full battery the measured watts add up to. The battery's
+own percentage is an estimate, so the two show whether it can be trusted.
 """
 
 import argparse
@@ -27,6 +30,8 @@ ENDED = ("9d1aaa27d60140bd96365438aad20286", "7ad2d189f7e94e70a38c781354912448",
 SILENCE = 10 * 60
 # Steam logs its speed now and then during a download.
 DOWNLOAD = 2 * 60
+# 6000 mAh at 3.87 V, in joules.
+FULL = 6.0 * 3.87 * 3600
 
 
 def history(kind):
@@ -129,13 +134,18 @@ def main():
     if not rates:
         print("thor-battery: no battery history yet", file=sys.stderr)
         return 1
-    print(f"{'When':<20}{'What':<27}{'Minutes':>7}  {'Battery':<13}{'Power':>7}")
+    print(f"{'When':<20}{'What':<27}{'Minutes':>7}  {'Battery':<13}{'By power':>8}{'Power':>9}")
+    doubtful = False
     for what, begin, end, joules in spans(rates, game_mode(), downloads()):
         if end - begin < 180:
             continue
         when = time.strftime("%a %d %H:%M", time.localtime(begin)) + time.strftime("-%H:%M", time.localtime(end))
-        battery = f"{percent(charges, begin):.0f}% to {percent(charges, end):.0f}%"
-        print(f"{when:<20}{what:<27}{(end - begin) / 60:>7.0f}  {battery:<13}{joules / (end - begin):>5.1f} W")
+        first, last = percent(charges, begin), percent(charges, end)
+        battery, used = f"{first:.0f}% to {last:.0f}%", 100 * joules / FULL
+        doubtful |= first - last > 8 and first - last > 1.5 * used
+        print(f"{when:<20}{what:<27}{(end - begin) / 60:>7.0f}  {battery:<13}{used:>7.0f}%{joules / (end - begin):>7.1f} W")
+    if doubtful:
+        print("\nThe percentage fell much faster than the power explains, so it was wrong at some point.")
     return 0
 
 
