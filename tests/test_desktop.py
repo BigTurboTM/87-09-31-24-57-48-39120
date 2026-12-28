@@ -351,7 +351,7 @@ class AddChoiceTest(Case):
         super().setUp()
         self.edits = runpy.run_path(str(ADD_CHOICE))["EDITS"]
         for name, edits in self.edits.items():
-            self.put(name, "".join(old for old, _ in edits))
+            self.put(name, "\n".join(old for old, _ in edits))
 
     def add(self):
         return subprocess.run([ADD_CHOICE, self.root], capture_output=True, text=True)
@@ -359,7 +359,7 @@ class AddChoiceTest(Case):
     def test_adds(self):
         self.assertEqual(self.add().returncode, 0)
         for name, edits in self.edits.items():
-            self.assertEqual((self.root / name).read_text(), "".join(new for _, new in edits))
+            self.assertEqual((self.root / name).read_text(), "\n".join(new for _, new in edits))
 
     def test_stops_when_armada_changed(self):
         name = next(iter(self.edits))
