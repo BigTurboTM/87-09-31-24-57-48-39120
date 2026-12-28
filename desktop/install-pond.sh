@@ -33,6 +33,7 @@ cp "$repo/desktop/updates/State.qml" shell/updates/
 cp "$repo/desktop/updates/Page.qml" shell/settings/system/Updates.qml
 cp -r shell screenshot wallpaper config "$pond/"
 cp -r "$repo/desktop/deck" "$pond/shell/deck"
+cp "$repo/desktop/game-mode.qml" "$pond/shell/"
 # Our theme, for the shell, the terminal, KDE's apps and GTK's.
 theme=$repo/desktop/theme
 cp "$theme/Glass.qml" "$pond/shell/themes/"

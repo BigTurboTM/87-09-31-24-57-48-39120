@@ -8,17 +8,22 @@ import time
 from pathlib import Path
 
 ROOT = Path(os.environ.get("THOR_ROOT", "/"))
-CONFIG = ROOT / "etc/thor/sticks.conf"
+# Not sticks.conf: what older versions saved there was for a curve on top of the
+# one in the controller chip, which the driver takes out now.
+CONFIG = ROOT / "etc/thor/stick-curve.conf"
 PARAMS = ROOT / "sys/module/rsinput/parameters"
 COMPATIBLE = ROOT / "proc/device-tree/compatible"
-PRESETS = {"linear": 0, "precise": 60}
-DEFAULT = PRESETS["precise"]
+# xbox is the default, RSINPUT_CURVE_DEFAULT in the driver: half the tilt is half
+# the output, like on an Xbox controller.
+PRESETS = {"xbox": 10, "precise": 40, "linear": 0}
+DEFAULT = PRESETS["xbox"]
 STICKS = ("left", "right")
 AXES = ("leftx", "lefty", "rightx", "righty")
 # Armada assumes the sticks reach 1408 until they are calibrated. The Thor's
-# reach about 1100, so a full push would read as only 78 percent.
+# reach about 1100. Full output comes a little earlier, 5 percent like in Armada's
+# calibration, as not every stick reaches that far in every direction.
 ARMADA_RANGE = 1408
-THOR_RANGE = 1100
+THOR_RANGE = 1045
 
 
 def strength(text):
@@ -28,7 +33,7 @@ def strength(text):
             value = int(text)
         except ValueError:
             raise argparse.ArgumentTypeError(
-                "use linear, precise, or a strength from 0 to 100") from None
+                "use xbox, precise, linear, or a strength from 0 to 100") from None
     if not 0 <= value <= 100:
         raise argparse.ArgumentTypeError("strength must be from 0 to 100")
     return value
@@ -110,9 +115,10 @@ def apply(values, boot=False):
 def main():
     parser = argparse.ArgumentParser(
         prog="thor-sticks", description="Set how the sticks respond.",
-        epilog="linear: output follows the stick. precise: finer control near the "
-               "centre, full speed at the edge. Changes apply at once and are kept.")
-    parser.add_argument("curve", nargs="?", help="linear, precise, or a strength from 0 to 100")
+        epilog="xbox: output follows the tilt, like on an Xbox controller. "
+               "precise: slower near the centre, full speed at the edge. linear: "
+               "slightly quicker than xbox. Changes apply at once and are kept.")
+    parser.add_argument("curve", nargs="?", help="xbox, precise, linear, or a strength from 0 to 100")
     parser.add_argument("stick", nargs="?", choices=(*STICKS, "both"), default="both")
     args = parser.parse_args()
 
