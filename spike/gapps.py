@@ -76,20 +76,34 @@ def main():
     d.wait("Firefox is there", lambda: "org.mozilla.firefox" in raw("pm list packages"), 90)
     sh("cd /tmp; /way/phone/softtoken create /tmp/token")
     if setup.poll() is None: setup.kill()
+    print(raw("cmd role add-role-holder android.app.role.BROWSER org.mozilla.firefox 2>&1; pm grant org.mozilla.firefox android.permission.POST_NOTIFICATIONS 2>&1"))
     subprocess.Popen(["thor-android", "open", "org.mozilla.firefox"]); d.wait("it opens", window, 20); print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); d.wait("it opens", window, 40); time.sleep(15)
     picture("first")
-    for n in range(9):
-        page = " ".join(t for t, *_ in ui(n > 0)); picture(f"welcome-{n}")
-        if re.search("webauthn", page, re.I): break
-        if not tap("^(continue|not now|skip|maybe later|start browsing|save and continue|save and start.*)$", 6): d.touch("top", 1123 / 1920, 1005 / 1080)
+    for n in range(10):
+        page = " ".join(t for t, *_ in ui()); picture(f"welcome-{n}")
+        if re.search("webauthn|search or enter", page, re.I): break
+        if tap("^cancel$", 1): pass
+        elif not tap("^(continue|not now|skip|maybe later|no thanks|don.t allow|start browsing|save and continue|save and start.*|get started|done)$", 4): d.touch("top", 1123 / 1920, 1005 / 1080)
         time.sleep(3)
-    print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); time.sleep(15); picture("site"); ui()
-    tap("example_username|example.username"); time.sleep(2); raw("input text thor$(date +%s)"); time.sleep(2); picture("typed")
-    if not tap("^register$"): return
-    time.sleep(8); picture("register"); ui()
     for n in range(3):
-        if any(re.search("scan|QR", t) for t, *_ in ui(False)): break
-        tap("different device|another device|other device|phone or tablet|QR|different phone|^continue$", 10); time.sleep(5); picture(f"choose-{n}"); ui()
+        print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); time.sleep(12); picture(f"site-{n}")
+        if tap("example.?username", 10): break
+        tap("^(cancel|not now|skip|continue|no thanks|dismiss|got it|ok|allow)$", 3)
+    else: return
+    time.sleep(2); raw("input text thor$(date +%s)"); time.sleep(2); picture("typed")
+    if not tap("^register", 8):
+        raw("input keyevent ENTER"); time.sleep(3); raw("input swipe 600 600 600 300"); picture("swiped")
+        if not tap("^register", 8): return
+    done = set()
+    for n in range(9):
+        time.sleep(5); texts = ui(); picture(f"choose-{n}")
+        android("dumpsys activity activities | grep -E 'topResumedActivity|mFocusedApp'")
+        if any(re.search("scan.*(code|qr)|QR code.*(phone|scan|camera)", t, re.I) for t, *_ in texts) and any("qr" in t.lower() for t in done): break
+        for wish in ("different device|another device|other device|phone or tablet|different phone|use a phone|QR", "more options|other options|save another way|try another way|use another", "^(continue|next|get started|ok|allow|turn on|use passkey|create)$"):
+            hit = next((f for f in texts if re.search(wish, f[0], re.I) and f[0].lower() not in done), None)
+            if hit:
+                t, x, y, r, b = hit; done.add(t.lower()); print("TAP", t, flush=True); d.touch("top", (x + r) / 2 / 1920, (y + b) / 2 / 1080); break
+        else: break
     android("logcat -d -v time | grep -iE 'fido|cable|hybrid|passkey|credential' | tail -60")
     p = phone("register")
     for n in range(4): time.sleep(5); picture(f"after-{n}")

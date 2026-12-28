@@ -4,7 +4,6 @@ import asyncio, importlib.machinery, importlib.util, subprocess, sys, threading,
 from bumble.controller import Controller
 from bumble.link import LocalLink
 from bumble.transport import open_transport
-from bumble.host import Host
 from bumble import hci
 sys.dont_write_bytecode = True
 loader = importlib.machinery.SourceFileLoader("ab", "rootfs/usr/libexec/thor/android-bluetooth")
@@ -14,16 +13,18 @@ EID = bytes(range(20)); adv = asyncio.Event()
 async def simulate():
     link = LocalLink()
     async with await open_transport("vhci") as t:
-        Controller("adapter", host_source=t.source, host_sink=t.sink, link=link, public_address="F0:F1:F2:F3:F4:F5")
-        phone = Controller("phone", link=link, public_address="E0:E1:E2:E3:E4:E5")
-        host = Host(phone, phone) if False else Host(); host.controller = phone; await host.reset()
-        import inspect
-        data = bytes((23, 0x16, 0xF9, 0xFF)) + EID
-        await host.send_command(hci.HCI_LE_Set_Random_Address_Command(random_address=hci.Address("5A:11:22:33:44:55")))
-        await host.send_command(hci.HCI_LE_Set_Advertising_Parameters_Command(advertising_interval_min=160, advertising_interval_max=160, advertising_type=3, own_address_type=1, peer_address_type=0, peer_address=hci.Address("00:00:00:00:00:00"), advertising_channel_map=7, advertising_filter_policy=0))
-        await host.send_command(hci.HCI_LE_Set_Advertising_Data_Command(advertising_data=data))
-        await host.send_command(hci.HCI_LE_Set_Advertising_Enable_Command(advertising_enable=1)); print("phone advertises", flush=True)
-        await asyncio.sleep(60)
+        adapter = Controller("adapter", host_source=t.source, host_sink=t.sink, link=link, public_address="F0:F1:F2:F3:F4:F5")
+        # Bumble only sends messages that invite connections. A phone's doesn't, so make the report here.
+        data = bytes((23, 0x16, 0xF9, 0xFF)) + EID; address = hci.Address("5A:11:22:33:44:55"); scans = 0
+        for n in range(300):
+            await asyncio.sleep(0.2)
+            if not adapter.le_scan_enable: continue
+            scans += 1
+            if scans == 1: print("the adapter listens", adapter.le_features, flush=True)
+            if adapter.le_features & hci.LeFeatureMask.LE_EXTENDED_ADVERTISING:
+                adapter.send_hci_packet(hci.HCI_LE_Extended_Advertising_Report_Event([hci.HCI_LE_Extended_Advertising_Report_Event.Report(event_type=0x10, address_type=1, address=address, primary_phy=hci.Phy.LE_1M, secondary_phy=0, advertising_sid=255, tx_power=127, rssi=-50, periodic_advertising_interval=0, direct_address_type=0, direct_address=hci.Address.ANY, data=data)]))
+            else:
+                adapter.send_hci_packet(hci.HCI_LE_Advertising_Report_Event([hci.HCI_LE_Advertising_Report_Event.Report(event_type=3, address_type=1, address=address, data=data, rssi=-50)]))
 threading.Thread(target=lambda: asyncio.run(simulate()), daemon=True).start(); time.sleep(6)
 print(subprocess.run("timeout 5 bluetoothctl show | head -8", shell=True, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout)
 import dbus, dbus.mainloop.glib
