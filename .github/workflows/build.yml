@@ -130,6 +130,9 @@ jobs:
           mv "$RUNNER_TEMP"/recipe/packages/kernel/out/* "$RUNNER_TEMP/kernel/"
           rmdir "$RUNNER_TEMP/recipe/packages/kernel/out"
           ls -l "$RUNNER_TEMP/kernel"
+          # Don't keep one that install.sh would refuse.
+          versions=$(tar -tf "$RUNNER_TEMP"/kernel/*.tar.zst | sed -nE 's#^(\./)?lib/modules/([^/]+)/.*#\2#p' | sort -u)
+          [[ $versions == *-thor && $versions != *$'\n'* ]] || { echo "::error::unexpected versions:" $versions; exit 1; }
 
       # Kept even if a later step fails, as it takes the longest.
       - name: Keep the kernel for the next build

@@ -65,3 +65,4 @@ ours/0002-drm-msm-dpu-don-t-add-CRTCs-for-the-MST-encoders.patch
 ours/0003-drm-msm-dp-add-a-parameter-to-turn-MST-off.patch
 ours/0004-drm-msm-dp-fit-the-second-MST-stream-in-what-the-fir.patch
 ours/0005-drm-msm-dpu-keep-lone-mixers-together.patch
+ours/0006-localversion-tell-our-kernel-from-Armada-s.patch

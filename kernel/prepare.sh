@@ -36,5 +36,3 @@ while read -r patch; do
     install -D -m 0644 "$here/patches/$patch" "$kernel/patches/thor/$patch"
     echo "thor/$patch" >>"$kernel/patches/series"
 done <"$here/patches/series"
-# "uname -r" then tells it from Armada's.
-printf '\nCONFIG_LOCALVERSION="-thor"\n' >>"$kernel/config/armada-kernel.config.overrides"
