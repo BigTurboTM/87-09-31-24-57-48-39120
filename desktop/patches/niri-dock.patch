@@ -61,6 +61,130 @@ index 66a200c..5d8bc50 100644
  #[derive(knuffel::Decode, Debug, Clone, PartialEq)]
  pub struct ScreenshotPath(#[knuffel(argument)] pub Option<String>);
  
+diff --git a/src/backend/tty.rs b/src/backend/tty.rs
+index 861a5e6..63899c6 100644
+--- a/src/backend/tty.rs
++++ b/src/backend/tty.rs
+@@ -1271,6 +1271,7 @@ impl Tty {
+         node: DrmNode,
+         connector: connector::Info,
+         crtc: crtc::Handle,
++        lower_mode: Option<control::Mode>,
+     ) -> anyhow::Result<()> {
+         let connector_name = format_connector_name(&connector);
+         debug!("connecting connector: {connector_name}");
+@@ -1318,7 +1319,7 @@ impl Tty {
+             }
+         }
+ 
+-        let (mode, fallback) = match mode {
++        let (mode, fallback) = match lower_mode.or(mode) {
+             Some(x) => (x, false),
+             None => pick_mode(&connector, config.mode).ok_or_else(|| anyhow!("no mode"))?,
+         };
+@@ -2610,15 +2611,36 @@ impl Tty {
+         // One that fails may work once the others have taken the resources they need.
+         let mut failed = vec![];
+         for (node, connector, crtc, name) in to_connect {
+-            if let Err(err) = self.connector_connected(niri, node, connector.clone(), crtc) {
++            let res = self.connector_connected(niri, node, connector.clone(), crtc, None);
++            if let Err(err) = res {
+                 warn!("error connecting connector {}: {err:?}", name.connector);
+                 failed.push((node, connector, crtc, name));
+             }
+         }
+         for (node, connector, crtc, name) in failed {
+-            match self.connector_connected(niri, node, connector, crtc) {
+-                Ok(()) => debug!("connected {} at the second attempt", name.connector),
+-                Err(err) => warn!("error connecting connector {}: {err:?}", name.connector),
++            let res = self.connector_connected(niri, node, connector.clone(), crtc, None);
++            let Err(err) = res else {
++                debug!("connected {} at the second attempt", name.connector);
++                continue;
++            };
++            warn!("error connecting connector {}: {err:?}", name.connector);
++
++            // Monitors on a dock share one cable, which may not have room for the best mode of
++            // each. A lower one is better than a dark monitor.
++            let config = self.config.borrow().outputs.find(&name).cloned();
++            let config = config.unwrap_or_default();
++            let Some((picked, _)) = pick_mode(&connector, config.mode) else {
++                continue;
++            };
++            for mode in lower_modes(connector.modes(), &picked) {
++                let res = self.connector_connected(niri, node, connector.clone(), crtc, Some(mode));
++                match res {
++                    Ok(()) => {
++                        info!("connected {} with a lower mode: {mode:?}", name.connector);
++                        break;
++                    }
++                    Err(err) => debug!("no room for {mode:?}: {err:?}"),
++                }
+             }
+         }
+ 
+@@ -3210,6 +3232,25 @@ fn modeinfo_name_slice_from_string(mode_name: &str) -> [core::ffi::c_char; 32] {
+     name
+ }
+ 
++/// The next modes to try when there is not enough bandwidth for this one, best first.
++fn lower_modes(modes: &[control::Mode], picked: &control::Mode) -> Vec<control::Mode> {
++    let mut lower: Vec<control::Mode> = vec![];
++    for m in modes {
++        // Interlaced modes don't appear to work, and slow ones are no fun.
++        let usable = !m.flags().contains(ModeFlags::INTERLACE) && m.vrefresh() >= 50;
++        let known = lower
++            .iter()
++            .any(|x| x.size() == m.size() && x.clock() == m.clock());
++        if usable && !known && m.clock() < picked.clock() {
++            lower.push(*m);
++        }
++    }
++    lower.sort_by_key(|m| std::cmp::Reverse(m.clock()));
++    // Each attempt takes a moment, and an output beyond what the hardware can drive fails with all.
++    lower.truncate(12);
++    lower
++}
++
+ fn pick_mode(
+     connector: &connector::Info,
+     target: Option<niri_config::output::Mode>,
+@@ -3509,7 +3550,7 @@ mod tests {
+     use niri_config::output::Modeline;
+     use niri_ipc::{HSyncPolarity, VSyncPolarity};
+ 
+-    use crate::backend::tty::{calculate_drm_mode_from_modeline, calculate_mode_cvt};
++    use crate::backend::tty::{calculate_drm_mode_from_modeline, calculate_mode_cvt, lower_modes};
+ 
+     #[test]
+     fn test_calculate_drmmode_from_modeline() {
+@@ -3649,4 +3690,26 @@ mod tests {
+         }
+         "#);
+     }
++
++    #[test]
++    fn lower_modes_need_less_bandwidth_each_time() {
++        let modes = [
++            (2560, 1440, 60.),
++            (2560, 1440, 144.),
++            (1920, 1080, 60.),
++            (1920, 1080, 60.),
++            (1920, 1080, 30.),
++            (1280, 720, 60.),
++        ]
++        .map(|(w, h, refresh)| calculate_mode_cvt(w, h, refresh));
++
++        let lower = lower_modes(&modes, &modes[0]);
++        let sizes: Vec<_> = lower.iter().map(|m| m.size()).collect();
++        assert_eq!(sizes, [(1920, 1080), (1280, 720)]);
++
++        // The same picture at a lower rate comes before a smaller one.
++        let lower = lower_modes(&modes, &modes[1]);
++        assert_eq!(lower[0].size(), (2560, 1440));
++        assert!(lower_modes(&modes[5..], &modes[5]).is_empty());
++    }
+ }
 diff --git a/src/handlers/xdg_shell.rs b/src/handlers/xdg_shell.rs
 index f4252c9..d8f3372 100644
 --- a/src/handlers/xdg_shell.rs

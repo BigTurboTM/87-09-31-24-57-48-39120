@@ -1,6 +1,0 @@
-[Unit]
-Description=Sleep when the dock is unplugged while the lid is closed
-
-[Service]
-Type=oneshot
-ExecStart=/usr/libexec/thor/undocked

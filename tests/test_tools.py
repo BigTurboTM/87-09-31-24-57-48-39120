@@ -16,7 +16,7 @@ HOOK = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-bluetooth"
 POWER_KEY = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-power-key"
 SUSPEND = REPO / "rootfs/usr/libexec/thor/suspend"
 DOCKED = REPO / "rootfs/usr/libexec/thor/docked"
-UNDOCKED = REPO / "rootfs/usr/libexec/thor/undocked"
+DOCK = REPO / "rootfs/usr/libexec/thor/dock"
 INTERCEPT = REPO / "rootfs/usr/libexec/armada/inputplumber-intercept"
 TOUCH = REPO / "rootfs/usr/libexec/thor/use-touch-driver"
 SCHEDUTIL = REPO / "rootfs/usr/libexec/thor/use-schedutil"
@@ -410,8 +410,13 @@ class DockTest(Case):
         super().setUp()
         self.put("lid", "closed")
         self.put("bin/systemctl", '#!/bin/bash\necho "$@" >>"$ROOT/asked"\n', 0o755)
-        # What changes while it waits.
-        self.put("bin/sleep", '#!/bin/bash\n[[ ! -e "$ROOT/later" ]] || source "$ROOT/later"\n', 0o755)
+        self.put("bin/systemd-inhibit", '#!/bin/bash\necho "$1" >>"$ROOT/held"\nexec "${@: -2}"\n', 0o755)
+        # Each wait is one line of what happens meanwhile.
+        self.put("bin/sleep", """#!/bin/bash
+[[ -s "$ROOT/later" ]] || { echo "waits forever" >&2; kill "$PPID"; exit 1; }
+source <(head -n 1 "$ROOT/later")
+sed -i 1d "$ROOT/later"
+""", 0o755)
         self.put("input-lib", 'armada_lid_closed() { [[ $(<"$ROOT/lid") == closed ]]; }\n')
         self.connect("DSI-1", "DSI-2", "Writeback-1")
 
@@ -422,11 +427,16 @@ class DockTest(Case):
     def docked(self):
         return self.run_tool(DOCKED, THOR_DRM=str(self.root / "drm")).returncode == 0
 
-    def sleeps(self):
-        result = self.run_tool(UNDOCKED, ROOT=str(self.root), THOR_DRM=str(self.root / "drm"), THOR_DOCKED=str(DOCKED),
+    def sleeps(self, *later):
+        self.put("later", "".join(line + "\n" for line in later))
+        result = self.run_tool(DOCK, ROOT=str(self.root), THOR_DRM=str(self.root / "drm"), THOR_DOCKED=str(DOCKED),
                                ARMADA_INPUT_LIB=str(self.root / "input-lib"), PATH=f"{self.root / 'bin'}:{os.environ['PATH']}")
         self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual((self.root / "later").read_text(), "")
         return (self.root / "asked").exists()
+
+    unplug = 'echo disconnected >"$ROOT/drm/card0-DP-1/status"'
+    plug = 'echo connected >"$ROOT/drm/card0-DP-1/status"'
 
     def test_only_other_monitors_count(self):
         self.put("drm/card0-DP-1/status", "disconnected\n")
@@ -434,20 +444,23 @@ class DockTest(Case):
         self.connect("DP-2")
         self.assertTrue(self.docked())
 
-    def test_sleeps_without_the_dock(self):
-        self.assertTrue(self.sleeps())
+    def test_leaves_the_lid_alone_without_a_dock(self):
+        self.assertFalse(self.sleeps())
+        self.assertFalse((self.root / "held").exists())
 
-    def test_stays_awake_with_the_dock_or_an_open_lid(self):
+    def test_sleeps_once_the_dock_is_gone(self):
         self.connect("DP-1")
-        self.assertFalse(self.sleeps())
-        self.put("drm/card0-DP-1/status", "disconnected\n")
+        self.assertTrue(self.sleeps(":", self.unplug, ":"))
+        self.assertEqual((self.root / "held").read_text(), "--what=handle-lid-switch\n")
+
+    def test_stays_awake_with_an_open_lid(self):
+        self.connect("DP-1")
         self.put("lid", "open")
-        self.assertFalse(self.sleeps())
+        self.assertFalse(self.sleeps(self.unplug, ":"))
 
     def test_a_monitor_that_comes_back(self):
-        self.put("drm/card0-DP-1/status", "disconnected\n")
-        self.put("later", 'echo connected >"$ROOT/drm/card0-DP-1/status"')
-        self.assertFalse(self.sleeps())
+        self.connect("DP-1")
+        self.assertFalse(self.sleeps(self.unplug, self.plug, 'echo open >"$ROOT/lid"', self.unplug, ":"))
 
 
 class SuspendTest(Case):

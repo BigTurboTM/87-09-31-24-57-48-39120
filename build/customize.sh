@@ -126,7 +126,7 @@ while IFS= read -r file; do
     install -D -m "$mode" "$repo/rootfs/$file" "/$file"
 done < <(cd "$repo/rootfs" && find . -type f -printf '%P\n')
 mkdir -p /usr/lib/systemd/system/multi-user.target.wants
-ln -sf ../thor-schedutil.service ../thor-touch.service /usr/lib/systemd/system/multi-user.target.wants/
+ln -sf ../thor-dock.service ../thor-schedutil.service ../thor-touch.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
 systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-windows}.service
 # For user units it wants a runtime directory, and nobody is logged in here.
@@ -144,7 +144,7 @@ sed -i 's|^\( *\)\*"(SW_LID), value 1"\*)$|&\n\1    /usr/libexec/thor/docked \&\
 bash -n "$buttond"
 logind=$(systemd-analyze cat-config systemd/logind.conf | grep '^HandleLidSwitchDocked=' | tail -n 1)
 [[ $logind == HandleLidSwitchDocked=ignore ]] || die "a docked Thor would sleep when the lid closes: $logind"
-systemd-analyze verify /usr/lib/systemd/system/thor-undocked.service
+systemd-analyze verify /usr/lib/systemd/system/thor-dock.service
 udevadm verify --no-summary /usr/lib/udev/rules.d/60-thor-dock.rules
 
 # --- Updates ---
