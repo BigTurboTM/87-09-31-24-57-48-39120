@@ -4,7 +4,7 @@ Description=Android apps in the desktop
 # or opening an Android app does.
 PartOf=graphical-session.target
 After=graphical-session.target
-# Not before `thor-android setup`.
+# Not before thor-android-setup.service is done.
 ConditionPathExists=/var/lib/waydroid/waydroid_base.prop
 
 [Service]

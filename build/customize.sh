@@ -111,6 +111,15 @@ for profile in eco balanced; do
     sed -i "${range}s/^cpu_governor=conservative\$/cpu_governor=schedutil/" "$profiles"
 done
 
+# --- Short realtime jobs don't need the fastest core at full speed ---
+# rootfs/usr/lib/sysctl.d/60-thor-power.conf sets it. The image has no list of kernel
+# options, but a kernel that knows the setting contains its name.
+grep -aq 'sched_util_clamp_min_rt_default' "/usr/lib/modules/$kver/vmlinuz" ||
+    die "the kernel has no setting for the speed of realtime jobs any more"
+if grep -rqs 'sched_util_clamp_min_rt_default' /usr/lib/sysctl.d; then
+    echo "::warning::Armada sets the speed of realtime jobs itself now: compare it with ours"
+fi
+
 # --- Battery estimates for Steam ---
 # Ours is a rewrite, so a new version of Armada's has to be looked at first.
 estimates=/usr/libexec/armada/armada-steam-charging-eta
@@ -128,9 +137,9 @@ while IFS= read -r file; do
     install -D -m "$mode" "$repo/rootfs/$file" "/$file"
 done < <(cd "$repo/rootfs" && find . -type f -printf '%P\n')
 mkdir -p /usr/lib/systemd/system/multi-user.target.wants
-ln -sf ../thor-schedutil.service ../thor-touch.service /usr/lib/systemd/system/multi-user.target.wants/
+ln -sf ../thor-schedutil.service ../thor-touch.service ../thor-factory-reset-cleanup.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
-systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-windows}.service
+systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-windows,factory-reset,factory-reset-cleanup}.service
 udevadm verify --no-summary /usr/lib/udev/rules.d/61-thor-controller.rules
 # For user units it wants a runtime directory, and nobody is logged in here.
 runtime=$(mktemp -d)
@@ -145,6 +154,13 @@ rm -rf "$runtime"
 
 # --- Android apps ---
 "$repo/build/patch-waydroid.py"
+# The setup runs from the first start on, see android-setup.
+for tool in curl nm-online busctl runuser flock; do command -v "$tool" >/dev/null || die "$tool is gone"; done
+ln -sf ../thor-android-setup.service /usr/lib/systemd/system/multi-user.target.wants/
+systemd-analyze verify /usr/lib/systemd/system/thor-android-setup.service
+runtime=$(mktemp -d)
+XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-android-news.service
+rm -rf "$runtime"
 # It runs with the desktop, not from the start of the Thor.
 [[ $(systemctl is-enabled waydroid-container.service) == disabled ]] || die "Waydroid starts by itself now"
 [[ -L /etc/systemd/system/waydroid-container.service.wants/armada-waydroid-input.service ]] || die "Waydroid gets no controller any more"

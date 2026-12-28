@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Change what Waydroid does with notifications, apps and the controller.
+"""Change what Waydroid does with notifications, apps, downloads and the controller.
 
 Usage: patch-waydroid.py
 """
@@ -11,12 +11,42 @@ from pathlib import Path
 
 ROOT = Path(os.environ.get("THOR_ROOT", "/"))
 SERVICES = "usr/lib/waydroid/tools/services"
+RESUME = '''def resume(url, path):
+    """Download a large file, from where an earlier try stopped."""
+    folder = os.path.dirname(path)
+    for name in os.listdir(folder):
+        # Of an older Android.
+        if os.path.join(folder, name) != path:
+            os.remove(os.path.join(folder, name))
+    logging.info("Downloading " + url)
+    bar = ["--progress-bar"] if sys.stderr.isatty() else ["--silent", "--show-error"]
+    for wait in (5, 15, 30, 0):
+        # Gives up on a connection that stands still, as after sleep.
+        code = subprocess.run(["curl", *bar, "--fail", "--location", "--proto", "=https", "--connect-timeout", "30",
+                               "--speed-limit", "1000", "--speed-time", "60", "--continue-at", "-",
+                               "--output", path, url], check=False).returncode
+        if code == 0:
+            return path
+        # This server can't go on in the middle.
+        if code in (33, 36) and os.path.exists(path):
+            os.remove(path)
+        time.sleep(wait)
+    raise OSError(f"Download failed, curl said {code}")
+
+
+'''
 CHANGES = {
     # Android has the controller while this file is missing, see android-windows.
     # Armada's own file is for Game Mode, where our Android never runs.
     "usr/libexec/armada/waydroid-input-setup": [
         ('BOTTOM_SCREEN = Path("/run/user/1000/armada-bottom-screen-active")',
          'BOTTOM_SCREEN = Path("/run/thor-android/no-gamepad")')],
+    # Android is over 1 GB. Waydroid would start over whenever the download breaks off.
+    "usr/lib/waydroid/tools/helpers/http.py": [
+        ("    if os.path.exists(path):\n        if cache:\n",
+         "    if not cache:\n        return resume(url, path)\n    if os.path.exists(path):\n        if cache:\n"),
+        ("def download(args, url, prefix,", RESUME + "def download(args, url, prefix,"),
+        ("import shutil\n", "import shutil\nimport subprocess\nimport sys\n")],
     # Goes to the window if the app is open already.
     f"{SERVICES}/user_manager.py": [('"Exec", f"waydroid app launch {packageName}")',
                                      '"Exec", f"thor-android open {packageName}")')],

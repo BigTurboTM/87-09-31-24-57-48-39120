@@ -1,21 +1,21 @@
 #!/usr/bin/bash
-# Show the keyboard and trackpad on the bottom screen in Game Mode.
-# armada-bottom-screen.service runs this through armada-run-bottom.
+# Show the keyboard, the trackpad and the action center on the bottom screen in
+# Game Mode. armada-bottom-screen.service runs this through armada-run-bottom.
 set -euo pipefail
 
 [[ -n "${DISPLAY:-}" ]] || { echo "${0##*/}: the bottom screen is not running" >&2; exit 1; }
 
+# Which screens there are, and what dims them.
+eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}")" || true
 # Steam's settings for its own programs don't suit ours, so start clean.
 keep=()
-for name in HOME USER LANG XDG_RUNTIME_DIR DISPLAY XAUTHORITY; do
+for name in HOME USER LANG XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS DISPLAY XAUTHORITY \
+    ARMADA_{PRIMARY,SECONDARY}_{CONNECTOR,BACKLIGHT} ARMADA_SECONDARY_BACKLIGHT_SYNC_RATIO; do
     [[ -z "${!name:-}" ]] || keep+=("$name=${!name}")
 done
-# It keeps an eye on whether this screen is lit.
-screen=$(eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}")" && echo "${ARMADA_SECONDARY_CONNECTOR:-}") || screen=
-# As an X11 window that isn't a game (see desktop/input/game-keyboard.cpp) it is
+# As an X11 window that isn't a game (see desktop/input/GameWindow.h) it is
 # behind every other window here. gamescope has no order for two Wayland ones.
 # Everything in it is sized by the window. Qt's scaling would only add a chance
 # that touches land beside the keys, as it does when there are two screens.
 exec /usr/bin/env -i "${keep[@]}" PATH=/usr/bin QT_QPA_PLATFORM=xcb QT_ENABLE_HIGHDPI_SCALING=0 \
-    THOR_SCREEN="$screen" \
-    "${THOR_GAME_KEYBOARD:-/usr/libexec/thor/game-keyboard}"
+    "${THOR_QUICKSHELL:-/usr/bin/qs}" -p "${THOR_POND:-/usr/share/pond-interface}/shell/game-mode.qml"
