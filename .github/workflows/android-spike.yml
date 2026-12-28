@@ -9,17 +9,6 @@ concurrency:
   group: android-spike
   cancel-in-progress: true
 jobs:
-  bluez:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: |
-          sudo apt-get update -q; sudo apt-get install -yq bluez python3-dbus python3-gi "linux-modules-extra-$(uname -r)" || sudo apt-get install -yq bluez python3-dbus python3-gi
-          sudo modprobe hci_vhci; sudo systemctl start bluetooth
-          sudo pip install -q --break-system-packages --ignore-installed bumble
-          sudo timeout 90 /usr/bin/python3 spike/real-bluez.py
-          sudo journalctl -u bluetooth -o cat | tail -20
   phone:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
@@ -42,6 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         kind: [GAPPS]
+        browser: [org.mozilla.firefox, com.brave.browser]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     steps:
@@ -82,6 +72,9 @@ jobs:
           ls -l . images
       - run: |
           mkdir -p "$RUNNER_TEMP/way"; cp -r "$RUNNER_TEMP/phone" "$RUNNER_TEMP/way/"
-          curl -fsSL -o "$RUNNER_TEMP/way/fenix.apk" https://archive.mozilla.org/pub/fenix/releases/162.0.2/android/fenix-162.0.2-android-arm64-v8a/fenix-162.0.2.multi.android-arm64-v8a.apk
+          echo "${{ matrix.browser }}" >"$RUNNER_TEMP/way/browser"
+          url=https://archive.mozilla.org/pub/fenix/releases/162.0.2/android/fenix-162.0.2-android-arm64-v8a/fenix-162.0.2.multi.android-arm64-v8a.apk
+          [[ ${{ matrix.browser }} == com.brave.browser ]] && url=https://github.com/brave/brave-browser/releases/latest/download/BraveMonoarm64.apk
+          curl -fsSL -o "$RUNNER_TEMP/way/browser.apk" "$url"; ls -l "$RUNNER_TEMP/way"
       - name: Try it
         run: sudo spike/run.sh ghcr.io/bigturbotm/armada:stable "$RUNNER_TEMP/way" "$RUNNER_TEMP/results" ${{ matrix.kind }}

@@ -36,8 +36,14 @@ def tap(pattern, seconds=12):
         time.sleep(0.5)
     print("NOT FOUND", pattern, flush=True); ui(); return False
 
+PKG = pathlib.Path("/way/browser").read_text().strip()
+
+def network():
+    sh("systemctl is-active firewalld; sysctl net.ipv4.ip_forward; ip route; sudo nft list ruleset 2>&1 | head -60; sudo iptables -S FORWARD; sudo iptables -t nat -S; cat /etc/resolv.conf")
+    print(raw("ip addr show eth0; ip route show table all | head -5; for u in http://1.1.1.1 https://webauthn.io https://www.google.com/generate_204; do curl -sS -m 8 -o /dev/null -w \"$u %{http_code}\\n\" $u 2>&1; done; nslookup webauthn.io 2>&1 | tail -3; dumpsys connectivity | grep -E 'NetworkAgentInfo|DnsAddresses' | head -5 | cut -c1-900", 60))
+
 def window():
-    return next((w for w in d.windows() if w["app_id"].startswith("waydroid.org.mozilla")), None)
+    return next((w for w in d.windows() if w["app_id"].startswith("waydroid."+PKG)), None)
 
 def phone(name):
     """Scan the QR code on the screen, as a phone would."""
@@ -72,24 +78,28 @@ def main():
     print(raw("logcat -d -b all | grep -E 'bluetooth|bt_' | grep -E ' [EF] ' | tail -60"))
     sh("journalctl -u thor-android-bluetooth -o cat --no-pager | tail -30")
     if "state: ON" not in raw("dumpsys bluetooth_manager"): return
-    sh("cp /way/fenix.apk /var/home/armada/; waydroid app install /var/home/armada/fenix.apk", 180)
-    d.wait("Firefox is there", lambda: "org.mozilla.firefox" in raw("pm list packages"), 90)
+    network()
+    sh("cp /way/browser.apk /var/home/armada/; waydroid app install /var/home/armada/browser.apk", 180)
+    d.wait("Firefox is there", lambda: PKG in raw("pm list packages"), 90)
     sh("cd /tmp; /way/phone/softtoken create /tmp/token")
     if setup.poll() is None: setup.kill()
-    print(raw("cmd role add-role-holder android.app.role.BROWSER org.mozilla.firefox 2>&1; pm grant org.mozilla.firefox android.permission.POST_NOTIFICATIONS 2>&1"))
-    subprocess.Popen(["thor-android", "open", "org.mozilla.firefox"]); d.wait("it opens", window, 20); print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); d.wait("it opens", window, 40); time.sleep(15)
+    print(raw(f"cmd role add-role-holder android.app.role.BROWSER org.mozilla.firefox 2>&1; pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>&1"))
+    subprocess.Popen(["thor-android", "open", PKG]); d.wait("it opens", window, 20); print(raw(f"am start -a android.intent.action.VIEW -d https://webauthn.io {PKG} 2>&1")); d.wait("it opens", window, 40); time.sleep(15)
     picture("first")
     for n in range(10):
         page = " ".join(t for t, *_ in ui()); picture(f"welcome-{n}")
         if re.search("webauthn|search or enter", page, re.I): break
         if tap("^cancel$", 1): pass
-        elif not tap("^(continue|not now|skip|maybe later|no thanks|don.t allow|start browsing|save and continue|save and start.*|get started|done)$", 4): d.touch("top", 1123 / 1920, 1005 / 1080)
+        elif not tap("^(continue|not now|skip|maybe later|no thanks|don.t allow|start browsing|use without an account|accept.*|no, thanks|save and continue|save and start.*|get started|done)$", 4): d.touch("top", 1123 / 1920, 1005 / 1080)
         time.sleep(3)
     for n in range(3):
-        print(raw("am start -a android.intent.action.VIEW -d https://webauthn.io org.mozilla.firefox 2>&1")); time.sleep(12); picture(f"site-{n}")
+        print(raw(f"am start -a android.intent.action.VIEW -d https://webauthn.io {PKG} 2>&1")); time.sleep(12); picture(f"site-{n}")
         if tap("example.?username", 10): break
         tap("^(cancel|not now|skip|continue|no thanks|dismiss|got it|ok|allow)$", 3)
-    else: return
+    else:
+        network()
+        android("logcat -d -v time | grep -iE 'gecko|chromium|libEGL|gralloc|netd|cr_| F/|avc' | tail -90")
+        android("dumpsys SurfaceFlinger --list | tail -30"); android("ps -A -o PID,USER,%CPU,NAME | grep -E 'firefox|brave|gms'"); return
     time.sleep(2); raw("input text thor$(date +%s)"); time.sleep(2); picture("typed")
     if not tap("^register", 8):
         raw("input keyevent ENTER"); time.sleep(3); raw("input swipe 600 600 600 300"); picture("swiped")
