@@ -107,9 +107,9 @@ def pad(kind, code, value, seconds=0.1):
     time.sleep(seconds + 0.4)
 
 
-def ayn():
+def ayn(key="ayn"):
     with open("/pipes/touch", "w", encoding="ascii") as pipe:
-        pipe.write("ayn\n")
+        pipe.write(f"{key}\n")
     time.sleep(2)
 
 
@@ -314,7 +314,10 @@ def game_keyboard():
     wait("the system sees a keyboard and a mouse", lambda: {"device keyboard KEYBOARD", "device trackpad MOUSE"}
          <= set(seen.read_text().splitlines()), 10)
     # gamescope always shows it like that.
-    keyboard = next(w["id"] for w in windows() if w["app_id"] == "thor-game-keyboard")
+    def shown():
+        return next((w["id"] for w in windows() if w["title"] == "Keyboard"), None)
+
+    keyboard = shown()
     subprocess.run(["niri", "msg", "action", "fullscreen-window", "--id", str(keyboard)], check=False)
     wait("it fills the screen", lambda: next(w for w in windows() if w["id"] == keyboard)["layout"]["window_size"] == [853, 480], 5)
     wait("Android games on the top screen keep the controller",
@@ -344,6 +347,23 @@ def game_keyboard():
     sent("a tap clicks", lambda got: got == [f"trackpad {left} 1", f"trackpad {left} 0"], ((0.5, 0.1), {}))
     sent("two fingers scroll", lambda got: any(line.startswith(f"trackpad {wheel} ") for line in got),
          ((0.4, 0.04, 0.4, 0.2, 0.2), {"fingers": 2}))
+
+    # Through InputPlumber, like the real button. The desktop's own action center opens too.
+    ayn("aynkey")
+    picture("10-game-center")
+    sent("the AYN button puts the action center in place of the letters", lambda got: not got, (KEYS["e"], {}))
+    time.sleep(1)
+    bottom_tile = (0.5, 0.9)
+    touch("top", *bottom_tile)
+    wait("which turns the bottom screen off", lambda: not shown(), 5)
+    ayn("aynkey")
+    keyboard = wait("the AYN button turns it on again", shown, 5)
+    subprocess.run(["niri", "msg", "action", "fullscreen-window", "--id", str(keyboard)], check=False)
+    time.sleep(1)
+    sent("with the action center", lambda got: not got, (KEYS["e"], {}))
+    ayn("aynkey")
+    sent("and the next time, the letters are back", lambda got: got == key(letter_e), (KEYS["e"], {}))
+    shell("deck", "close")
     subprocess.run([*control, "stop", service], check=False)
     wait("they are gone when Game Mode ends", lambda: {"gone keyboard", "gone trackpad"} <= set(seen.read_text().splitlines()), 10)
     wait("nothing was lost", lambda: " dropped " not in seen.read_text(), 1)
