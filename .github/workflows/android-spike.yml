@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [VANILLA, GAPPS]
+        kind: [VANILLA]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:

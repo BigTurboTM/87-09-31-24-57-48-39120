@@ -2,6 +2,6 @@
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="33"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <application android:label="Check" android:theme="@android:style/Theme.DeviceDefault.Light">
-    <activity android:name=".Main" android:exported="true"/>
+    <activity android:name=".Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
   </application>
 </manifest>

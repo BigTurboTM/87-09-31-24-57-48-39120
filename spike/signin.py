@@ -18,18 +18,20 @@ def clipboard():
 
 
 def look(screen, typed=True):
+    subprocess.run(["niri", "msg", "action", "close-window"], check=False); time.sleep(1)
     print(f"# screen {screen}", flush=True)
     android("logcat -b all -c")
     android("am force-stop thor.check"); time.sleep(1)
     android(f"settings put global thorscreen {screen}")
     subprocess.Popen(["thor-android", "open", "thor.check"])
-    d.wait("its window opens", lambda: any(w["app_id"] == "waydroid.thor.check" for w in d.windows()), 15); time.sleep(4)
+    d.wait("its window opens", lambda: any(w["app_id"] == "waydroid.thor.check" for w in d.windows()), 15)
+    show(); time.sleep(4)
     if typed:
         d.touch("top", 0.5, 0.5 if screen == "dialog" else 0.1); time.sleep(1)
         android("input text 482913"); time.sleep(1)
     picture(screen)
     out = android("sh -c 'logcat -d -b crash; logcat -d -s thorcheck AndroidRuntime:E ActivityManager:E clipboard DEBUG'")
-    print(f"RESULT {screen}: {'CRASHED' if 'FATAL' in out or 'Fatal signal' in out or 'fatal' in out else 'fine'}", flush=True)
+    print(f"RESULT {screen}: {'NOT OPENED' if 'thorcheck: opened' not in out else 'CRASHED' if 'FATAL' in out or 'Fatal signal' in out or 'fatal' in out else 'fine'}", flush=True)
 
 
 def main():
@@ -39,6 +41,7 @@ def main():
         android("logcat -d -b all -t 4000 | grep -E ' [EF] |FATAL|died|exited|crash' | tail -80")
     time.sleep(20)
     sh("waydroid app install /way/check.apk"); time.sleep(5)
+    if not any(pathlib.Path(d.HOME / ".local/share/applications").glob("waydroid.thor.check*")): sh("ls ~/.local/share/applications")
     pids()
     sh("printf 482913 | wl-copy")
     print("# from the start", flush=True); clipboard()
