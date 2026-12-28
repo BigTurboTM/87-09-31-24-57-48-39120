@@ -128,13 +128,14 @@ while IFS= read -r file; do
     install -D -m "$mode" "$repo/rootfs/$file" "/$file"
 done < <(cd "$repo/rootfs" && find . -type f -printf '%P\n')
 mkdir -p /usr/lib/systemd/system/multi-user.target.wants
-ln -sf ../thor-schedutil.service ../thor-touch.service ../thor-android-setup.service /usr/lib/systemd/system/multi-user.target.wants/
+ln -sf ../thor-schedutil.service ../thor-touch.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
-systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-windows,android-setup}.service
+systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-windows}.service
 udevadm verify --no-summary /usr/lib/udev/rules.d/61-thor-controller.rules
 # For user units it wants a runtime directory, and nobody is logged in here.
 runtime=$(mktemp -d)
-XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-{desktop-pad,desktop-steam,android,android-news}.service
+XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-{desktop-pad,desktop-steam,android,update-check,update-install}.service \
+    /usr/lib/systemd/user/thor-update-check.timer
 rm -rf "$runtime"
 [[ $(systemd-analyze cat-config systemd/logind.conf | grep '^HoldoffTimeoutSec=' | tail -n 1) == HoldoffTimeoutSec=5s ]] ||
     die "something else sets how long the lid is ignored"
@@ -144,8 +145,13 @@ rm -rf "$runtime"
 
 # --- Android apps ---
 "$repo/build/patch-waydroid.py"
-# These set it up, see android-setup.
+# The setup runs from the first start on, see android-setup.
 for tool in curl nm-online busctl runuser flock; do command -v "$tool" >/dev/null || die "$tool is gone"; done
+ln -sf ../thor-android-setup.service /usr/lib/systemd/system/multi-user.target.wants/
+systemd-analyze verify /usr/lib/systemd/system/thor-android-setup.service
+runtime=$(mktemp -d)
+XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-android-news.service
+rm -rf "$runtime"
 # It runs with the desktop, not from the start of the Thor.
 [[ $(systemctl is-enabled waydroid-container.service) == disabled ]] || die "Waydroid starts by itself now"
 [[ -L /etc/systemd/system/waydroid-container.service.wants/armada-waydroid-input.service ]] || die "Waydroid gets no controller any more"
