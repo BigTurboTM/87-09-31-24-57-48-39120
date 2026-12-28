@@ -26,17 +26,15 @@ qt_add_qml_module(thor_input
     VERSION 1.0
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Thor/Input"
     SOURCES InputSink.h KeyReader.h VirtualInput.h VirtualInput.cpp KernelInput.h KernelInput.cpp Globals.h Globals.cpp TextField.h TextField.cpp PadArea.h PadArea.cpp
-        FramePace.h FramePace.cpp Gamepad.h Gamepad.cpp ImageTexture.h ImageTexture.cpp ${pad}
-    QML_FILES PadView.qml GameKeyboard.qml
+        FramePace.h FramePace.cpp Gamepad.h Gamepad.cpp
+        GameWindow.h GameWindow.cpp SystemKey.h SystemKey.cpp ImageTexture.h ImageTexture.cpp ${pad}
+    QML_FILES PadView.qml
 )
 qt_add_shaders(thor_input shaders PREFIX /thor/input BASE pad FILES pad/gather.frag pad/fall.frag pad/glass.frag)
 target_sources(thor_input PRIVATE ${protocols})
 target_include_directories(thor_input PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
-target_link_libraries(thor_input PRIVATE Qt6::Gui Qt6::Quick PkgConfig::XKBCOMMON PkgConfig::WAYLAND)
+target_link_libraries(thor_input PRIVATE Qt6::Gui Qt6::Quick PkgConfig::XKBCOMMON PkgConfig::WAYLAND PkgConfig::XCB)
 set_target_properties(thor_inputplugin PROPERTIES INSTALL_RPATH "$ORIGIN")
-
-qt_add_executable(thor-game-keyboard game-keyboard.cpp)
-target_link_libraries(thor-game-keyboard PRIVATE Qt6::Quick PkgConfig::XCB)
 
 find_package(Qt6 COMPONENTS GuiPrivate Test QUIET)
 if(Qt6Test_FOUND AND Qt6GuiPrivate_FOUND)

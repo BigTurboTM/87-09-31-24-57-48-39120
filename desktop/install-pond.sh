@@ -29,6 +29,7 @@ rm -r settings/manual assets/manual
 cd ..
 cp -r shell screenshot wallpaper config "$pond/"
 cp -r "$repo/desktop/deck" "$pond/shell/deck"
+cp "$repo/desktop/game-mode.qml" "$pond/shell/"
 # Our theme, for the shell, the terminal, KDE's apps and GTK's.
 theme=$repo/desktop/theme
 cp "$theme/Glass.qml" "$pond/shell/themes/"
