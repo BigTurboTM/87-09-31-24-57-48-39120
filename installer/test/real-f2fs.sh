@@ -18,7 +18,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-fail() { echo "FAIL: $*"; dmesg | tail -60; exit 1; }
+fail() { echo "FAIL: $*"; dmesg | grep -i f2fs | tail -30; exit 1; }
 
 for helper in check install; do cc -O2 -Wall -Wextra -Werror -o "$work/$helper" "$(dirname "$0")/../helper/$helper.c"; done
 truncate -s 8G "$work/disk"
@@ -31,6 +31,8 @@ attach() {
     udevadm settle
     ln -sf "$loop" "/dev/block/${loop##*/}"
     for n in {1..7}; do [[ ! -e ${loop}p$n ]] || ln -sf "${loop}p$n" "/dev/block/${loop##*/}p$n"; done
+    n=0
+    for name in misc abl_a abl_b userdata; do ln -sfn "$loop"p$((++n)) "/dev/block/by-name/$name"; done
 }
 start_android() {
     # Android does this at each start.
@@ -45,8 +47,6 @@ stop_android() {
 }
 mkdir -p /dev/block/by-name /data
 attach
-n=0
-for name in misc abl_a abl_b userdata; do ln -s "$loop"p$((++n)) "/dev/block/by-name/$name"; done
 printf 'OABLIMG1SM8550' | dd of="${loop}p2" conv=notrunc status=none
 mkfs.f2fs -q "${loop}p4" >/dev/null
 # As Android's fsck leaves it: the time in the first copy's version field, but not in the second's.
