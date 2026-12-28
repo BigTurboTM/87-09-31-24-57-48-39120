@@ -8,6 +8,8 @@ part=$(readlink -f /dev/block/by-name/userdata)
 mkfs=mkfs.f2fs
 [ -x /system/bin/make_f2fs ] && mkfs=make_f2fs
 MIB=1048576
+# Android's shell counts with 32 bits only.
+size=$(expr "$linux" \* $MIB)
 bad=0 round=0
 while [ $((round += 1)) -le "$rounds" ]; do
     dmesg -C
@@ -21,7 +23,7 @@ while [ $((round += 1)) -le "$rounds" ]; do
     before=$(cat /data/$((files - 1)) "/data/$files" | sha256sum)
     touch /data/run
     (while [ -e /data/run ]; do dd if=/dev/urandom of=/data/busy bs=$MIB count=5 2>/dev/null; mv /data/busy /data/busy2; done) &
-    plan=$("$install" plan $((linux * MIB)) $((64 * MIB)) $((64 * MIB)) $((400 * MIB)))
+    plan=$("$install" plan "$size" $((64 * MIB)) $((64 * MIB)) $((400 * MIB)))
     start=${plan#*start=}; start=${start%%|*}
     answer=$("$install" shrink "$start" $((64 * MIB)) $((64 * MIB)))
     status=$(cat /sys/fs/f2fs/"${part##*/}"/stat/sb_status 2>/dev/null)
@@ -29,11 +31,13 @@ while [ $((round += 1)) -le "$rounds" ]; do
     wait
     after=$(cat /data/$((files - 1)) "/data/$files" | sha256sum)
     umount /data
+    # As a start of Android does it, which only looks closely if the kernel asked for that.
+    fsck.f2fs -a "$part" >/dev/null 2>&1
     check=good
     fsck.f2fs "$part" >/dev/fsck.txt 2>&1 || check=bad
     echo "$round: $answer status=$status files=$([ "$before" = "$after" ] && echo same || echo CHANGED) fsck=$check"
     case $answer$check$status in
-        *ok=1*good[01]|*ok=1*good) ;;
+        *"check=1"*ok=1*good*|*ok=1*good[01]|*ok=1*good) ;;
         *) bad=1; echo "$plan"; dmesg | grep -v audit | tail -40; grep -iE "assert|corrupt|fail" /dev/fsck.txt | head ;;
     esac
     [ "$before" = "$after" ] || bad=1

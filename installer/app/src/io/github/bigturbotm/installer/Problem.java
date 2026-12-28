@@ -25,6 +25,7 @@ final class Problem extends Exception {
             case "unknown": return "There are partitions that this app doesn't know, so it leaves everything as it is.";
             case "root": return "The firmware stopped giving the app admin access. Restart Android and try again.";
             case "busy": return "An earlier step is still running. Try again in a few minutes.";
+            case "check": return "Android has to check its storage first, which it does when it starts. Restart, then open this app again.";
             case "discard": return "Android was too busy with its storage. Try again.";
             default: return "Something unexpected happened, so the app stopped here.";
         }

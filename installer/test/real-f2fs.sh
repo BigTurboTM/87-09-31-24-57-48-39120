@@ -33,6 +33,9 @@ attach() {
     for n in {1..7}; do [[ ! -e ${loop}p$n ]] || ln -sf "${loop}p$n" "/dev/block/${loop##*/}p$n"; done
 }
 start_android() {
+    # Android does these two at each start.
+    fsck.f2fs -a "${loop}p4" >"$work/fsck-a" || true
+    resize.f2fs "${loop}p4" >/dev/null
     echo "0 $(blockdev --getsz "${loop}p4") linear ${loop}p4 0" | dmsetup create check-userdata
     mount -t f2fs -o discard /dev/mapper/check-userdata /data
 }
@@ -135,7 +138,6 @@ check_linux
 # Android starts before the install is done, and takes its space back. So the shrinking has to be done again.
 kill $writer; wait $writer 2>/dev/null || true
 stop_android
-resize.f2fs "${loop}p4" >/dev/null
 attach
 start_android
 refused android commit "${layout[@]}"
@@ -162,9 +164,6 @@ grep -q "No problems found" "$work/verify" || fail "the partition table is bad"
 lsblk -o NAME,SIZE,PARTLABEL,FSTYPE,LABEL "$loop"
 cmp -n "$(stat -c %s "$work/menu")" "$work/menu" "${loop}p2"
 cmp -n "$(stat -c %s "$work/menu")" "$work/menu" "${loop}p3"
-fsck.f2fs "${loop}p4" >"$work/fsck" || { cat "$work/fsck"; exit 1; }
-# As Android does at each start.
-resize.f2fs "${loop}p4" >/dev/null
 start_android
 [[ $(cd /data && sha256sum file 7? last) == "$files" ]] || fail "Android's files changed"
 fsck.vfat -n "${loop}p5" >/dev/null
@@ -184,6 +183,7 @@ rm "$work/ARMADA_ROOT"; truncate -s 1G "$work/ARMADA_ROOT"; mkfs.ext4 -q -b 4096
 install_linux
 step commit "${layout[@]}"
 stop_android
+fsck.f2fs "${loop}p4" >"$work/fsck" || { cat "$work/fsck"; exit 1; }
 check_linux
 attach
 start_android

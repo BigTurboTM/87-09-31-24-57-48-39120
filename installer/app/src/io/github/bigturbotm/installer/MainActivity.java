@@ -237,7 +237,7 @@ public final class MainActivity extends Activity {
             page.addView(slider, new LinearLayout.LayoutParams(-1, -2));
             text("This can't be changed later without installing again.", 12, DIM);
         }
-        text("The download is several GB. You can use other apps meanwhile, but keep the handheld on. The old boot menu is "
+        text("The download is about 7 GB. You can use other apps meanwhile, but keep the handheld on. The old boot menu is "
             + "saved to Downloads first. Only the last step changes what starts.", 13, DIM);
         condition[0] = text("", 13, NOTE);
 

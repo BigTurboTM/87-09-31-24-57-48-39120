@@ -8,6 +8,9 @@
 #include <sys/statvfs.h>
 
 #include "common.h"
+#ifndef TEST
+#include "f2fs.h"
+#endif
 #include "sha256.h"
 
 #define BLKZEROOUT _IO(0x12, 127)
@@ -419,6 +422,45 @@ static int write_text(const char *path, const char *text)
 	return ok;
 }
 
+// Data that nobody needs, in more places than F2FS's journal has room for. Closing it changes all of those.
+static int open_scraps(void)
+{
+	char path[PATH_MAX];
+	uint8_t *data = buffer(MIB);
+	int fd;
+
+	snprintf(path, sizeof(path), "%s/.linux-installer", data_dir);
+	fd = open(path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	if (fd < 0)
+		fail("io", "%s: %s", path, strerror(errno));
+	unlink(path);
+	for (int i = 0; i < 8 * F2FS_JOURNAL_MAX; i++)
+		write_at(fd, data, MIB, i * (uint64_t)MIB);
+	free(data);
+	flush(fd);
+	return fd;
+}
+
+// Has the kernel clear F2FS's journal if it names segments that are gone, see f2fs.h. That has to happen as soon as
+// possible, because Android can't start from such a storage. Returns whether F2FS will ask for a check.
+static int clear_journal(int data, const char *node)
+{
+	struct f2fs_state state;
+	int fd = open_or_fail(node, O_RDONLY | O_DIRECT);
+
+	for (int tries = 0; tries < 20; tries++) {
+		syncfs(data);
+		if (f2fs_look(fd, &state))
+			fail("shrink", "its journal can't be read");
+		if (!state.gone) {
+			close(fd);
+			return state.need_fsck;
+		}
+		close(open_scraps());
+	}
+	fail("shrink", "its journal stays");
+}
+
 // F2FS tells the disk to forget blocks some time after it stopped using them. It must not do so any more for the part it
 // gave up once Linux is there, so this waits until there is nothing left to forget. After the shrinking, nothing new for
 // that part can come up. Normally F2FS takes minutes for this, so it is told to hurry meanwhile.
@@ -426,7 +468,7 @@ static void finish_discards(const char *name)
 {
 	static const char *hurry[][2] = {{"max_discard_request", "256"}, {"min_discard_issue_time", "1"},
 		{"mid_discard_issue_time", "10"}, {"max_discard_issue_time", "100"}, {"gc_urgent_sleep_time", "60000"}};
-	enum { SETTINGS = sizeof(hurry) / sizeof(*hurry), SECONDS = 60 };
+	enum { SETTINGS = sizeof(hurry) / sizeof(*hurry), SECONDS = 120 };
 	char path[PATH_MAX], before[SETTINGS][64], text[64];
 	int left = 0, first = -1;
 
@@ -473,7 +515,7 @@ static void shrink(const struct layout *l)
 	uint64_t rest = before % fs.section, target = (room - rest) / fs.section * fs.section;
 	char name[NAME_MAX + 1], below[NAME_MAX + 1], userdata[NAME_MAX + 1], path[PATH_MAX];
 	struct statvfs space;
-	int fd, error = 0;
+	int fd, scraps, error = 0;
 
 	if (l->replaces)
 		fail("layout", "there is a Linux to replace");
@@ -491,6 +533,7 @@ static void shrink(const struct layout *l)
 		if (((uint64_t)space.f_blocks - space.f_bfree) * space.f_frsize + (before - rest - target) * 4096 + 1024 * MIB >
 		    (uint64_t)space.f_blocks * space.f_frsize)
 			fail("full", "Android needs its space");
+		scraps = open_scraps();
 		syncfs(fd);
 		// Busy only means that Android is cleaning up there right now.
 		for (int tries = 0; tries < 60; tries++) {
@@ -499,13 +542,21 @@ static void shrink(const struct layout *l)
 				break;
 			sleep(1);
 		}
+		close(scraps);
+		syncfs(fd);
 		fs = read_f2fs();
 		if (fs.blocks != target + rest || fs.blocks > room)
-			fail(error == ENOSPC ? "full" : "shrink", "%s", strerror(error));
+			fail(error == ENOSPC ? "full" : error == EUCLEAN ? "check" : "shrink", "%s", strerror(error));
 	}
-	syncfs(fd);
+	if (clear_journal(fd, fs.node)) {
+		// F2FS then sends no more discards until Android starts again, and after that it has none left for this part. This
+		// is for those that are on their way.
+		sleep(3);
+		put("check", "1");
+	} else {
+		finish_discards(name);
+	}
 	close(fd);
-	finish_discards(name);
 	put("changed", "%d", before != fs.blocks);
 }
 #endif

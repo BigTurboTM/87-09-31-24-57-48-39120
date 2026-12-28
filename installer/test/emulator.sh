@@ -1,11 +1,12 @@
 #!/bin/bash
-# Tries the app in Android's emulator: emulator.sh APP.apk PICTURES
+# Tries the app in Android's emulator: emulator.sh APP.apk PICTURES [app|shrink]
 # The emulator has no root service, so the app has to offer its script. The script is then run as root. After that it gets
 # such a service and a disk like a Thor's that has a Linux, and the app replaces that. APP.apk has to be built with
-# X86=1 SOURCE=test/source.json HANDHELD=test/emulator.json.
+# X86=1 SOURCE=test/source.json HANDHELD=test/emulator.json. With "shrink" it only shrinks a storage in use with the helper,
+# as the emulator's kernel is the Thor's but for the processor.
 set -euo pipefail
 
-apk=$1 pictures=$2
+apk=$1 pictures=$2 what=${3:-app}
 app=io.github.bigturbotm.installer
 export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
 export ANDROID_AVD_HOME=${ANDROID_AVD_HOME:-$HOME/.android/avd}
@@ -18,6 +19,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 truncate -s 40G "$work/disk.img"
 sgdisk -n1:2048:+8M -c1:misc -n2:0:+8M -c2:abl_a -n3:0:+8M -c3:abl_b -n4:0:0 -c4:userdata "$work/disk.img" >/dev/null
+[[ $what == shrink ]] || sgdisk -d4 -n4:0:+3G -c4:userdata -n5:0:+16M -c5:ARMADA -n6:0:+64M -c6:ARMADA_BOOT -n7:0:0 \
+    -c7:ARMADA_ROOT "$work/disk.img" >/dev/null
 python3 "$here/serve.py" 8099 "$work" &
 server=$!
 emulator -avd check -sdcard "$work/disk.img" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >"$pictures/emulator.log" 2>&1 &
@@ -42,7 +45,28 @@ shown() {
     exit 1
 }
 
+link_disk() {
+    adb shell 'mkdir -p /dev/block/by-name
+    for disk in /sys/block/*; do
+        [ "$(cat $disk/size)" = 83886080 ] || continue
+        n=0
+        for name in misc abl_a abl_b userdata; do n=$((n + 1)); ln -sf /dev/block/${disk##*/}$n /dev/block/by-name/$name; done
+    done
+    ls -l /dev/block/by-name'
+}
+
 adb install -r "$apk"
+if [[ $what == shrink ]]; then
+    link_disk
+    # Android's own /data stays as it is outside of that shell.
+    adb push "$here/shrink-again.sh" /dev/shrink-again.sh >/dev/null
+    adb shell "cp \$(find /data/app -name libinstall.so) /dev/install; chmod 755 /dev/install
+        unshare -m sh -c 'mount -o rprivate none / || mount -o private,rec none / || mount --make-rprivate /
+            if grep -q shared: /proc/self/mountinfo; then echo FAIL: not private; exit 1; fi
+            sh /dev/shrink-again.sh /dev/install 10 8 37000' 2>&1" | tee "$pictures/shrink.txt"
+    grep -q "^10: .*ok=1" "$pictures/shrink.txt"
+    exit
+fi
 adb shell am start -W -n $app/.MainActivity
 shown "One more step"
 picture script
@@ -77,26 +101,7 @@ adb push "$work/root.jar" /data/local/tmp/root.jar >/dev/null
 adb shell setenforce 0
 adb shell 'CLASSPATH=/data/local/tmp/root.jar nohup app_process / FakeRoot >/data/local/tmp/root.log 2>&1 &'
 timeout 30 bash -c 'until adb shell cat /data/local/tmp/root.log | grep -q ready; do sleep 1; done'
-adb shell 'mkdir -p /dev/block/by-name
-for disk in /sys/block/*; do
-    [ "$(cat $disk/size)" = 83886080 ] || continue
-    n=0
-    for name in misc abl_a abl_b userdata; do n=$((n + 1)); ln -sf /dev/block/${disk##*/}$n /dev/block/by-name/$name; done
-done
-ls -l /dev/block/by-name'
-# First, whether this kernel, which is the Thor's but for the processor, can shrink an F2FS in use without harm. Android's
-# own /data stays as it is outside of that shell.
-adb push "$here/shrink-again.sh" /dev/shrink-again.sh >/dev/null
-adb shell "cp \$(find /data/app -name libinstall.so) /dev/install; chmod 755 /dev/install
-    unshare -m sh -c 'mount -o rprivate none / || mount -o private,rec none / || mount --make-rprivate /
-        if grep -q shared: /proc/self/mountinfo; then echo FAIL: not private; exit 1; fi
-        sh /dev/shrink-again.sh /dev/install 10 8 37000' 2>&1" | tee "$pictures/shrink.txt"
-grep -q "^10: .*ok=1" "$pictures/shrink.txt"
-
-# Then the app, on the same disk but with a Linux on it.
-adb shell 'disk=$(readlink /dev/block/by-name/userdata); disk=${disk%4}
-sgdisk -d4 -n4:0:+1G -c4:userdata -n5:0:+16M -c5:ARMADA -n6:0:+64M -c6:ARMADA_BOOT -n7:0:0 -c7:ARMADA_ROOT $disk >/dev/null
-blockdev --rereadpt $disk; sleep 1; ls $disk*'
+link_disk
 adb reverse tcp:8099 tcp:8099
 adb shell pm grant $app android.permission.POST_NOTIFICATIONS
 
