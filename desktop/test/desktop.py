@@ -733,15 +733,15 @@ def main():
     wait("touching the one that is off wakes nothing", lambda: not lit(TOP) and not lit(BOTTOM), 1)
     touch("top", 0.6, 0.5)
     wait("only the other one comes back", lambda: lit(TOP) and not lit(BOTTOM), 3)
-    # Beside the icons of the open apps, in the sidebar.
-    touch("top", 0.152, 0.177)
+    # The last row below the open apps, in the sidebar.
+    touch("top", 0.09, 0.285)
     wait("apps open over the top screen without the bottom one", lambda: "pond-palette" in layers(TOP), 5)
     picture("4-bottom-off")
     shell("deck", "close")
     wait("and close", lambda: "pond-palette" not in layers(TOP), 5)
     ayn()
     wait("the AYN button turns it back on", lambda: lit(BOTTOM) and screen("bottom") == "on", 5)
-    touch("top", 0.152, 0.177)
+    touch("top", 0.09, 0.285)
     wait("tapping there doesn't use the bottom screen when it is on either", lambda: palette() == [TOP], 5)
     picture("4-palette")
     ayn()
