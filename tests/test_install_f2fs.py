@@ -14,9 +14,9 @@ PROGRAM = """#include "common.h"
 int main(int argc, char **argv)
 {
 	struct f2fs_state state;
-	int fd = open(argv[argc - 1], O_RDONLY);
+	int fd = open(argv[1], O_RDWR);
 	(void)by_name; (void)data_dir;
-	if (f2fs_look(fd, &state))
+	if (f2fs_look(fd, &state, argc > 2))
 		return 1;
 	printf("%d %d", state.gone, state.need_fsck);
 	return 0;
@@ -40,9 +40,9 @@ class Journal(unittest.TestCase):
         self.segments, _, self.cp = struct.unpack_from("<3I", self.image, 1024 + 68)
         self.cp *= BLOCK
 
-    def look(self):
+    def look(self, *repair):
         (self.folder / "image").write_bytes(self.image)
-        run = subprocess.run([self.folder / "look", self.folder / "image"], capture_output=True, text=True)
+        run = subprocess.run([self.folder / "look", self.folder / "image", *repair], capture_output=True, text=True)
         return run.stdout if run.returncode == 0 else None
 
     def number(self, at, value=None):
@@ -68,6 +68,21 @@ class Journal(unittest.TestCase):
         self.assertEqual(self.look(), "0 0")
         self.write_journal(at, 1, self.segments, self.segments + 7)
         self.assertEqual(self.look(), "2 0")
+
+    def test_repair(self):
+        at = self.compact()
+        self.write_journal(at, 1, self.segments, 5, self.segments + 7, self.segments - 1)
+        for i in range(5):
+            self.image[at + 6 + 78 * i] = i
+        before = bytes(self.image)
+        self.assertEqual(self.look("repair"), "2 0")
+        after = (self.folder / "image").read_bytes()
+        self.assertEqual(struct.unpack_from("<HI", after, at), (3, 1))
+        self.assertEqual([struct.unpack_from("<IB", after, at + 2 + 78 * i) for i in range(3)], [(1, 0), (5, 2), (self.segments - 1, 4)])
+        self.assertEqual((after[:at], after[at + 507:]), (before[:at], before[at + 507:]))
+        self.image = bytearray(after)
+        self.assertEqual(self.look("repair"), "0 0")
+        self.assertEqual((self.folder / "image").read_bytes(), after)
 
     def test_long_summaries(self):
         for flags, back in (0, 4), (1, 7):

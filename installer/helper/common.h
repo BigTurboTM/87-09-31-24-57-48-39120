@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #define F2FS_IOC_RESIZE_FS _IOW(0xf5, 16, uint64_t)
+#define F2FS_IOC_SHUTDOWN _IOR('X', 125, uint32_t)
 #define F2FS_MAGIC 0xf2f52010
 #define BLKSSZGET _IO(0x12, 104)
 #define BLKGETSIZE64 _IOR(0x12, 114, size_t)

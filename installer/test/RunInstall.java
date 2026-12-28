@@ -9,7 +9,8 @@ import java.util.Arrays;
 import java.util.List;
 
 /** Runs the installer without Android: RunInstall REGISTRY HELPER FOLDER BOOT-MENU SHA256 WANT [KILL-AT]
- *  Prints every root step. With KILL-AT, it dies instead of the root step with that number. */
+ *  Prints every root step. With KILL-AT, it dies instead of the root step with that number. Where the real helper restarts
+ *  Android, it ends with 8 and prints whether the install would go on by itself. */
 final class RunInstall {
     public static void main(String[] args) throws Exception {
         int killAt = args.length > 6 ? Integer.parseInt(args[6]) : -1;
@@ -26,6 +27,11 @@ final class RunInstall {
                 throw new Problem("root", e.toString());
             }
             System.out.println("step " + String.join(" ", step) + " -> " + answer.trim());
+            if (step[0].equals("shrink") && answer.contains("changed=1")) {
+                System.out.println("restarted " + Installer.restarted(new File(args[2])));
+                System.out.flush();
+                Runtime.getRuntime().halt(8);
+            }
             return answer;
         };
         Installer.Backup backup = files -> {

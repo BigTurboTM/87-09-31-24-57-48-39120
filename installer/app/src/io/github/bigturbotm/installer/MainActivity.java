@@ -239,6 +239,8 @@ public final class MainActivity extends Activity {
         }
         text("The download is about 7 GB. You can use other apps meanwhile, but keep the handheld on. The old boot menu is "
             + "saved to Downloads first. Only the last step changes what starts.", 13, DIM);
+        if (!replaces && !goesOn) text("First, room is made. The screen freezes meanwhile, which can take some minutes. Don't turn the "
+            + "handheld off then: Android restarts by itself, and the install goes on.", 13, DIM);
         condition[0] = text("", 13, NOTE);
 
         LinearLayout buttons = row();

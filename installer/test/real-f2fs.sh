@@ -33,9 +33,8 @@ attach() {
     for n in {1..7}; do [[ ! -e ${loop}p$n ]] || ln -sf "${loop}p$n" "/dev/block/${loop##*/}p$n"; done
 }
 start_android() {
-    # Android does these two at each start.
+    # Android does this at each start.
     fsck.f2fs -a "${loop}p4" >"$work/fsck-a" || true
-    resize.f2fs "${loop}p4" >"$work/resize"
     echo "0 $(blockdev --getsz "${loop}p4") linear ${loop}p4 0" | dmsetup create check-userdata
     mount -t f2fs -o discard /dev/mapper/check-userdata /data
 }
@@ -90,17 +89,37 @@ sync
 rm /data/{10..69}
 sync
 files=$(cd /data && sha256sum file 7?)
-(while :; do head -c 5M /dev/urandom >/data/busy; mv /data/busy /data/busy2; done) &
-writer=$!
+start_writer() {
+    (while :; do head -c 5M /dev/urandom >/data/busy && mv /data/busy /data/busy2 || sleep 1; done 2>/dev/null) &
+    writer=$!
+}
+stop_writer() {
+    kill $writer
+    wait $writer 2>/dev/null || true
+    writer=
+}
+# The helper restarts the handheld after it has shrunk the storage. Here it only keeps F2FS from writing anything more.
+shrink() {
+    step shrink "${layout[@]}" test
+    [[ $(value changed) == 1 && $(value restart) == 1 ]] || fail "it was not shrunk: $answer"
+    echo "Shrink: $answer"
+    [[ -z $writer ]] || stop_writer
+    stop_android
+    fsck.f2fs "${loop}p4" >"$work/fsck" || { cat "$work/fsck"; fail "F2FS is damaged"; }
+    start_android
+    step shrink "${layout[@]}" test
+    [[ $(value changed) == 0 ]] || fail "it was shrunk again: $answer"
+}
+start_writer
 
 step plan $want $esp $boot $((4 << 30))
 echo "Plan: $answer"
 start=$(value start)
 layout=("$start" $esp $boot)
 refused android commit "${layout[@]}"
-time step shrink "${layout[@]}"
-echo "Shrink: $answer, Android has $(df -h --output=size,used /data | tail -1)"
-[[ $(value changed) == 1 ]] || fail "it was not shrunk"
+time shrink
+echo "Android has $(df -h --output=size,used /data | tail -1)"
+start_writer
 [[ $(cd /data && sha256sum file 7?) == "$files" ]] || fail "Android's files changed"
 
 # A small Linux: its three file systems, cut into pieces, over a disk that has other data there.
@@ -137,17 +156,15 @@ time install_linux
 check_linux
 
 # Android starts before the install is done, and takes its space back. So the shrinking has to be done again.
-kill $writer; wait $writer 2>/dev/null || true
+stop_writer
 stop_android
+resize.f2fs "${loop}p4" >/dev/null
 attach
 start_android
 refused android commit "${layout[@]}"
 refused android zero "${layout[@]}" ARMADA 0 $MIB
-step shrink "${layout[@]}"
-[[ $(value changed) == 1 ]] || fail "it was not shrunk again"
+shrink
 install_linux
-step shrink "${layout[@]}"
-[[ $(value changed) == 0 ]] || fail "it was shrunk a third time"
 
 { printf '\177ELF'; head -c 500K /dev/urandom; printf 'OABLIMG1SM8550'; } >"$work/menu"
 step bootmenu "$work/menu" "$(sha256sum "$work/menu" | cut -d' ' -f1)" a
@@ -165,6 +182,7 @@ grep -q "No problems found" "$work/verify" || fail "the partition table is bad"
 lsblk -o NAME,SIZE,PARTLABEL,FSTYPE,LABEL "$loop"
 cmp -n "$(stat -c %s "$work/menu")" "$work/menu" "${loop}p2"
 cmp -n "$(stat -c %s "$work/menu")" "$work/menu" "${loop}p3"
+resize.f2fs "${loop}p4" >"$work/resize"
 start_android
 grep -q "Nothing to resize" "$work/resize" || fail "resize.f2fs changed Android's storage"
 [[ $(cd /data && sha256sum file 7? last) == "$files" ]] || fail "Android's files changed"

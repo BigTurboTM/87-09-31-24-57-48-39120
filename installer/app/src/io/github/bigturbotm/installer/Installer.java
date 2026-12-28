@@ -58,15 +58,28 @@ final class Installer {
         return new File(folder, STATE).exists();
     }
 
+    /** Whether the install restarted Android itself, and should go on by itself. */
+    static boolean restarted(File folder) {
+        Properties state = new Properties();
+        try (InputStream in = new FileInputStream(new File(folder, STATE))) {
+            state.load(in);
+        } catch (IOException e) {
+            return false;
+        }
+        return state.containsKey("restart");
+    }
+
     /** `linux` is how much space Linux gets. It has no meaning when a Linux is replaced, or an install goes on. */
     void run(long linux, File menu, String menuSha256, String deviceTree, String slot) throws Problem {
         load();
+        if (state.remove("restart") != null) save();
+        if (!state.containsKey("linux")) state.setProperty("linux", "" + linux);
         listener.progress("Getting ready", 0, 0);
         // An install that was cut off while it wrote the partition table is repaired first.
         root("repair");
         Image image = describe();
         String esp = "" + image.sizes.get("ARMADA"), boot = "" + image.sizes.get("ARMADA_BOOT");
-        Map<String, String> plan = root("plan", "" + linux, esp, boot, "" + image.sizes.get("ARMADA_ROOT"));
+        Map<String, String> plan = root("plan", state.getProperty("linux"), esp, boot, "" + image.sizes.get("ARMADA_ROOT"));
         boolean replace = plan.get("mode").equals("replace");
         // The place that was chosen when the install began, unless something else is there by now.
         String start = replace || state.getProperty("start") == null ? plan.get("start") : state.getProperty("start");
@@ -84,9 +97,13 @@ final class Installer {
             // Half of a Linux can't start, so Android has to be what starts by itself from here on.
             menu(menu, menuSha256, deviceTree, slot);
         } else {
-            listener.progress("Making room in Android's storage", 0, 0);
-            // If Android has taken its space back, it was written over.
-            if (root(with("shrink", layout)).get("changed").equals("1")) forget();
+            listener.progress("Making room. The screen freezes, then Android restarts once", 0, 0);
+            // This ends here if there is something to change, as the helper then restarts Android.
+            state.setProperty("restart", "yes");
+            save();
+            root(with("shrink", layout));
+            state.remove("restart");
+            save();
         }
         write(image, layout);
         if (!replace) menu(menu, menuSha256, deviceTree, slot);

@@ -3,8 +3,11 @@
 //
 // Until "commit" the partition table is the old one, so Android starts as before whatever happened to the other steps.
 #define _GNU_SOURCE
+#include <dirent.h>
+#include <signal.h>
 #include <sys/file.h>
 #include <sys/random.h>
+#include <sys/reboot.h>
 #include <sys/statvfs.h>
 
 #include "common.h"
@@ -397,13 +400,14 @@ static void check_android(const struct layout *l)
 
 #ifdef TEST
 // The tests of the other steps have no real F2FS. This only changes the size in its description.
-static void shrink(const struct layout *l)
+static void shrink(const struct layout *l, int test)
 {
 	struct f2fs fs = read_f2fs();
 	uint64_t room = (l->at[ESP] - l->userdata_at) / 4096;
 	int fd = open_or_fail(fs.node, O_RDWR);
 	uint8_t size[8];
 
+	(void)test;
 	if (l->replaces)
 		fail("layout", "there is a Linux to replace");
 	put_le(size, room / fs.section * fs.section, 8);
@@ -420,45 +424,6 @@ static int write_text(const char *path, const char *text)
 	if (fd >= 0)
 		close(fd);
 	return ok;
-}
-
-// Data that nobody needs, in more places than F2FS's journal has room for. Closing it changes all of those.
-static int open_scraps(void)
-{
-	char path[PATH_MAX];
-	uint8_t *data = buffer(MIB);
-	int fd;
-
-	snprintf(path, sizeof(path), "%s/.linux-installer", data_dir);
-	fd = open(path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-	if (fd < 0)
-		fail("io", "%s: %s", path, strerror(errno));
-	unlink(path);
-	for (int i = 0; i < 8 * F2FS_JOURNAL_MAX; i++)
-		write_at(fd, data, MIB, i * (uint64_t)MIB);
-	free(data);
-	flush(fd);
-	return fd;
-}
-
-// Has the kernel clear F2FS's journal if it names segments that are gone, see f2fs.h. That has to happen as soon as
-// possible, because Android can't start from such a storage. Returns whether F2FS will ask for a check.
-static int clear_journal(int data, const char *node)
-{
-	struct f2fs_state state;
-	int fd = open_or_fail(node, O_RDONLY | O_DIRECT);
-
-	for (int tries = 0; tries < 20; tries++) {
-		syncfs(data);
-		if (f2fs_look(fd, &state))
-			fail("shrink", "its journal can't be read");
-		if (!state.gone) {
-			close(fd);
-			return state.need_fsck;
-		}
-		close(open_scraps());
-	}
-	fail("shrink", "its journal stays");
 }
 
 // F2FS tells the disk to forget blocks some time after it stopped using them. It must not do so any more for the part it
@@ -506,7 +471,95 @@ static void finish_discards(const char *name)
 	put("discards", "%d", first);
 }
 
-static void shrink(const struct layout *l)
+static pid_t paused[4096];
+static int paused_count;
+
+static void resume_others(void)
+{
+	while (paused_count)
+		kill(paused[--paused_count], SIGCONT);
+}
+
+// Whether a process is an app, or has a file open for writing in Android's storage.
+static int writes_data(const char *pid, dev_t data)
+{
+	char path[PATH_MAX], text[256], *flags;
+	struct dirent *entry;
+	ssize_t size;
+	struct stat st;
+	DIR *files;
+	int fd, found = 0;
+
+	snprintf(path, sizeof(path), "/proc/%s", pid);
+	if (!stat(path, &st) && st.st_uid % 100000 >= 10000)
+		return 1;
+	snprintf(path, sizeof(path), "/proc/%s/fd", pid);
+	files = opendir(path);
+	while (files && !found && (entry = readdir(files))) {
+		snprintf(path, sizeof(path), "/proc/%s/fd/%s", pid, entry->d_name);
+		if (*entry->d_name == '.' || stat(path, &st) || st.st_dev != data)
+			continue;
+		snprintf(path, sizeof(path), "/proc/%s/fdinfo/%s", pid, entry->d_name);
+		fd = open(path, O_RDONLY | O_CLOEXEC);
+		size = fd < 0 ? 0 : read(fd, text, sizeof(text) - 1);
+		text[size > 0 ? size : 0] = 0;
+		if (fd >= 0)
+			close(fd);
+		found = (flags = strstr(text, "flags:")) && (strtoul(flags + 6, NULL, 8) & O_ACCMODE) != O_RDONLY;
+	}
+	if (files)
+		closedir(files);
+	return found;
+}
+
+// Keeps everything that writes to Android's storage from running until the restart, or until this ends.
+static void pause_others(int data)
+{
+	pid_t mine[32];
+	int depth = 0;
+	struct dirent *entry;
+	struct stat st;
+	DIR *all;
+
+	if (fstat(data, &st))
+		fail("io", "%s", strerror(errno));
+	// Not this one, nor those that wait for it.
+	for (pid_t pid = getpid(); pid > 1 && depth < 32;) {
+		char path[64], text[1024], *end;
+
+		mine[depth++] = pid;
+		snprintf(path, sizeof(path), "/proc/%d/stat", pid);
+		if (read_text(path, text, sizeof(text)) || !(end = strrchr(text, ')')))
+			break;
+		pid = atoi(end + 4);
+	}
+	atexit(resume_others);
+	all = opendir("/proc");
+	while (all && (entry = readdir(all)) && paused_count < 4096) {
+		pid_t pid = atoi(entry->d_name);
+		int skip = pid <= 1;
+
+		for (int i = 0; i < depth; i++)
+			skip |= pid == mine[i];
+		if (!skip && writes_data(entry->d_name, st.st_dev) && !kill(pid, SIGSTOP))
+			paused[paused_count++] = pid;
+	}
+	if (all)
+		closedir(all);
+}
+
+// Restarts the handheld without giving F2FS a chance to write anything more. The tests only stop the F2FS that way.
+static void restart(int data, int test)
+{
+	uint32_t without_sync = 2;
+
+	if (test ? ioctl(data, F2FS_IOC_SHUTDOWN, &without_sync) : reboot(RB_AUTOBOOT))
+		fail("restart", "%s", strerror(errno));
+	put("restart", "1");
+}
+
+// Ends with a restart if it changed something. Doing it again after that finds nothing to do.
+static void shrink(const struct layout *l, int test)
 {
 	struct f2fs fs = read_f2fs();
 	uint64_t room = (l->at[ESP] - l->userdata_at) / 4096, before = fs.blocks;
@@ -514,8 +567,9 @@ static void shrink(const struct layout *l)
 	// now. What the size has over a whole section stays.
 	uint64_t rest = before % fs.section, target = (room - rest) / fs.section * fs.section;
 	char name[NAME_MAX + 1], below[NAME_MAX + 1], userdata[NAME_MAX + 1], path[PATH_MAX];
+	struct f2fs_state state;
 	struct statvfs space;
-	int fd, scraps, error = 0;
+	int data, raw, error = 0;
 
 	if (l->replaces)
 		fail("layout", "there is a Linux to replace");
@@ -525,41 +579,48 @@ static void shrink(const struct layout *l)
 	if (kernel_name(fs.node, name) || kernel_name(path, userdata) || sectors_of(name) != sectors_of(userdata) ||
 	    (strcmp(name, userdata) && (only_slave(name, below) || strcmp(below, userdata))))
 		fail("android", "its storage is laid out in an unknown way");
-	fd = open_or_fail(data_dir, O_RDONLY | O_DIRECTORY);
-	// The kernel only warns about the bug that f2fs.h is about, again and again until the restart. Some are set to crash then.
-	write_text("/proc/sys/kernel/panic_on_warn", "0");
+	data = open_or_fail(data_dir, O_RDONLY | O_DIRECTORY);
+	raw = open_or_fail(fs.node, O_RDWR | O_DIRECT);
 	if (before > room) {
 		// The kernel refuses too if it doesn't fit. This keeps some room for Android to go on working.
-		if (fstatvfs(fd, &space))
+		if (fstatvfs(data, &space))
 			fail("io", "%s", strerror(errno));
 		if (((uint64_t)space.f_blocks - space.f_bfree) * space.f_frsize + (before - rest - target) * 4096 + 1024 * MIB >
 		    (uint64_t)space.f_blocks * space.f_frsize)
 			fail("full", "Android needs its space");
-		scraps = open_scraps();
-		syncfs(fd);
+		pause_others(data);
+		syncfs(data);
 		// Busy only means that Android is cleaning up there right now.
 		for (int tries = 0; tries < 60; tries++) {
-			error = ioctl(fd, F2FS_IOC_RESIZE_FS, &target) ? errno : 0;
+			error = ioctl(data, F2FS_IOC_RESIZE_FS, &target) ? errno : 0;
 			if (error != EAGAIN && error != EINTR)
 				break;
 			sleep(1);
 		}
-		close(scraps);
-		syncfs(fd);
+		// Every moment counts from here to the restart.
+		if (!error && !f2fs_look(raw, &state, 1)) {
+			put("gone", "%d", state.gone);
+			put("changed", "1");
+			restart(data, test);
+			return;
+		}
 		fs = read_f2fs();
-		if (fs.blocks != target + rest || fs.blocks > room)
+		if (error || fs.blocks != target + rest || fs.blocks > room)
 			fail(error == ENOSPC ? "full" : error == EUCLEAN ? "check" : "shrink", "%s", strerror(error));
 	}
-	if (clear_journal(fd, fs.node)) {
-		// F2FS then sends no more discards until Android starts again, and after that it has none left for this part. This
-		// is for those that are on their way.
-		sleep(3);
-		put("check", "1");
-	} else {
-		finish_discards(name);
+	syncfs(data);
+	if (f2fs_look(raw, &state, 1))
+		fail("shrink", "its journal can't be read");
+	if (state.gone) {
+		// This ended too early before.
+		put("changed", "1");
+		restart(data, test);
+		return;
 	}
-	close(fd);
-	put("changed", "%d", before != fs.blocks);
+	// If F2FS asks for a check, it sends no more discards until Android starts again. Then it has none left for this part.
+	if (!state.need_fsck)
+		finish_discards(name);
+	put("changed", "0");
 }
 #endif
 
@@ -961,8 +1022,8 @@ int main(int argc, char **argv)
 		if (!start)
 			usage();
 		l = make_layout(&t, start, 0, number(argv[1]), number(argv[2]));
-		if (!strcmp(step, "shrink") && argc == 3) {
-			shrink(&l);
+		if (!strcmp(step, "shrink") && (argc == 3 || (argc == 4 && !strcmp(argv[3], "test")))) {
+			shrink(&l, argc == 4);
 		} else if (!strcmp(step, "commit") && argc == 3) {
 			check_android(&l);
 			check_unused(&t, &l);

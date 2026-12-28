@@ -127,14 +127,21 @@ class Install(unittest.TestCase):
     def publish(self, **changes):
         self.parts = publish(**changes)
 
-    def install(self, *args):
+    def install(self, kill_at=-1, size=80 * MIB):
         done = subprocess.run(["java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-cp", self.classes,
                                "io.github.bigturbotm.installer.RunInstall", self.url, self.helper, self.folder / "app", self.menu,
-                               digest(self.menu.read_bytes())[7:], str(80 * MIB), *map(str, args)],
+                               digest(self.menu.read_bytes())[7:], str(size), str(kill_at)],
                               capture_output=True, text=True, env=dict(ENV, TEST_DIR=str(self.folder), SECTOR=str(SECTOR)))
         self.assertEqual(done.stderr, "")
         self.steps = [line.split()[1] for line in done.stdout.splitlines() if line.startswith("step ")]
         self.output = done.stdout.splitlines()
+        if done.returncode == 8:
+            # Android restarted and started the install again, which doesn't know the size any more.
+            self.assertEqual(self.output[-1], "restarted true")
+            steps, output = self.steps, self.output
+            result = self.install(kill_at - len(steps) if kill_at >= 0 else -1, 0)
+            self.steps, self.output = steps + self.steps, output + self.output
+            return result
         return self.output[-1] if done.returncode == 0 else "killed"
 
     def check(self, disk, first):

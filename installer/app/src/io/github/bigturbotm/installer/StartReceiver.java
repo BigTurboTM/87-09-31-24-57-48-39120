@@ -4,11 +4,16 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
-/** After a restart in the middle of an install, makes sure that both copies of the partition table are good. */
+/** Goes on with an install that restarted Android. After any other restart in the middle of one, it only makes sure that both
+    copies of the partition table are good. */
 public final class StartReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()) || !Installer.begun(App.folder(context))) return;
+        if (Installer.restarted(App.folder(context))) {
+            context.startForegroundService(new Intent(context, InstallService.class));
+            return;
+        }
         PendingResult result = goAsync();
         new Thread(() -> {
             try {
