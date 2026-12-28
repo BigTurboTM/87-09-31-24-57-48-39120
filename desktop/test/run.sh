@@ -15,6 +15,11 @@ chmod 0777 "$results"
 modprobe vkms create_default_dev=0
 modprobe uinput
 modprobe uhid
+modprobe hid_playstation
+# The machine's own udev looks at the controllers, so it needs our rules.
+mkdir -p /run/udev/rules.d
+cp "$here/../../rootfs/usr/lib/udev/rules.d/61-thor-controller.rules" /run/udev/rules.d/
+udevadm control --reload
 card=/sys/kernel/config/vkms/thor
 if [[ ! -d $card ]]; then
     mkdir "$card"
