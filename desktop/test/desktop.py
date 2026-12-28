@@ -560,8 +560,10 @@ def main():
     time.sleep(1)
 
     # A game is a program that has the controller open.
+    # Its gyroscope and its touchpad are devices of their own.
     node = next(event.name for event in pathlib.Path("/sys/class/input").glob("event*")
-                if (event / "device/id/product").read_text().strip() == "0b12")
+                if (event / "device/id/product").read_text().strip() == "0ce6"
+                and not (event / "device/name").read_text().strip().endswith((" Motion Sensors", " Touchpad")))
     with open(f"/dev/input/{node}", "rb") as opened:
         game = subprocess.Popen(["sleep", "1000"], stdin=opened)
     time.sleep(1)
