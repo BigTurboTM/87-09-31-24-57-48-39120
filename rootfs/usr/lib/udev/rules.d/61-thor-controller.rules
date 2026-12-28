@@ -1,0 +1,4 @@
+# The PlayStation controller that InputPlumber makes has a touchpad, which nothing on
+# the Thor moves. Without this, the desktop would think that there is a trackpad.
+# A real controller has another path, or 0005 instead of 0003 for Bluetooth.
+ACTION!="remove", SUBSYSTEM=="input", DEVPATH=="/devices/virtual/misc/uhid/0003:054C:0CE6.*", ENV{ID_INPUT_TOUCHPAD}=="1", ENV{ID_INPUT_TOUCHPAD}="", ENV{LIBINPUT_IGNORE_DEVICE}="1"
