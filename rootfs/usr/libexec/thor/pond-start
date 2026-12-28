@@ -36,7 +36,9 @@ turn_screens
 prepare_keyboard
 systemctl --user --no-block start thor-desktop-pad.service
 systemctl --user --no-block start thor-update-check.timer
-# Does nothing before `thor-android setup`.
+# Does nothing before Android is set up.
 [[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/thor/android-off" ]] || systemctl --user --no-block start thor-android.service
+# Says what Android needs after setting itself up.
+systemctl --user --no-block start thor-android-news.service
 /usr/libexec/kf6/polkit-kde-authentication-agent-1 &
 wait

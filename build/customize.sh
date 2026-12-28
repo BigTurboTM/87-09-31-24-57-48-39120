@@ -166,6 +166,13 @@ udevadm verify --no-summary /usr/lib/udev/rules.d/60-thor-dock.rules
 
 # --- Android apps ---
 "$repo/build/patch-waydroid.py"
+# The setup runs from the first start on, see android-setup.
+for tool in curl nm-online busctl runuser flock; do command -v "$tool" >/dev/null || die "$tool is gone"; done
+ln -sf ../thor-android-setup.service /usr/lib/systemd/system/multi-user.target.wants/
+systemd-analyze verify /usr/lib/systemd/system/thor-android-setup.service
+runtime=$(mktemp -d)
+XDG_RUNTIME_DIR=$runtime systemd-analyze --user verify /usr/lib/systemd/user/thor-android-news.service
+rm -rf "$runtime"
 # It runs with the desktop, not from the start of the Thor.
 [[ $(systemctl is-enabled waydroid-container.service) == disabled ]] || die "Waydroid starts by itself now"
 [[ -L /etc/systemd/system/waydroid-container.service.wants/armada-waydroid-input.service ]] || die "Waydroid gets no controller any more"
