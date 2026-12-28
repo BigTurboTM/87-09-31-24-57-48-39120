@@ -254,6 +254,32 @@ def screenshots():
     wait("the bottom screen is back", lambda: layers(BOTTOM).get("pond-deck") == "Top", 10)
 
 
+def updates():
+    """An update is announced, and Settings leads to it."""
+    root, tools = HOME / "update-root", HOME / "update-tools"
+    image = pathlib.Path("/usr/share/thor/image").read_text().strip()
+    system = {"booted": {"version": "v1", "image": f"{image}:stable"}, "staged": None}
+    for path, text in ((root / "usr/lib/armada/armada_tools.py", f"def privileged_request(action):\n    return {system}\n"),
+                       (root / "usr/lib/armada/version", "v1\n"), (root / "usr/share/thor/image", image),
+                       (tools / "skopeo", "#!/bin/sh\necho v2\n")):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    (tools / "skopeo").chmod(0o755)
+    timer = ["systemctl", "--user", "is-active", "--quiet", "thor-update-check.timer"]
+    wait("the desktop looks for updates once a day", lambda: subprocess.run(timer, check=False).returncode == 0, 1)
+    env = os.environ | {"THOR_ROOT": str(root), "PATH": f"{tools}:{os.environ['PATH']}"}
+    subprocess.run(["thor-update", "background"], env=env, check=False)
+    wait("an update is announced", lambda: "pond-island" in layers(TOP), 5)
+    time.sleep(1.5)
+    touch("top", 0.5, 0.02)
+    wait("a tap on it opens Settings", lambda: f"pond-settings-{TOP}" in layers(TOP), 5)
+    picture("7-update")
+    shell("settings", "open", "system")
+    picture("7-update-badge")
+    shell("settings", "close")
+    wait("and they close", lambda: f"pond-settings-{TOP}" not in layers(TOP), 10)
+
+
 def open_files():
     """Apps without an icon still open their files."""
     (HOME / "note.txt").write_text("hello\n")
@@ -763,6 +789,7 @@ def main():
     touch("bottom", *close)
     wait("the Close key closes the app on the top screen", lambda: dolphin not in [w["id"] for w in windows()] and len(windows()) == 4, 10)
 
+    updates()
     shell("settings", "open", "")
     picture("7-settings")
     for page in ("display", "bluetooth", "system", "information", "lock", "keybinds"):
