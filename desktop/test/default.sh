@@ -17,10 +17,19 @@ login=/etc/sddm.conf.d
 boots() { sudo -n systemctl restart armada-session-default.service || failed=1; }
 starts_with() { sed -n 's/^Session=//p' "$login/zz-holo-autologin.conf"; }
 
+# The bottom screen in Game Mode, which only a system with two screens has.
+systemctl --user set-environment ARMADA_DEVICE_ENV=/test/device-env
+bottom() { systemctl --user is-enabled armada-bottom-screen.service; }
+
+check "Armada has the bottom screen off in Game Mode" "$(bottom)" disabled
 boots
 check "a new system starts in Pond" "$(starts_with)" thor-pond.desktop
 session_starts
 check "Pond is the default on a new system" "$(thor-desktop)" pond
+check "and the bottom screen is on in Game Mode" "$(bottom)" enabled
+systemctl --user disable -q armada-bottom-screen.service
+session_starts
+check "turning it off is kept" "$(bottom)" disabled
 
 # A system from before Pond: Armada had filled in Plasma.
 rm -rf ~/.local/state/thor
@@ -56,4 +65,6 @@ check "but the next boot is the desktop again" "$(starts_with)" thor-pond.deskto
 check "whatever a switch left behind" "$(ls "$login" | grep -c zzt)" 0
 session_starts
 check "the desktop comes back too" "$(starts_with)" thor-pond.desktop
+systemctl --user disable -q armada-bottom-screen.service
+systemctl --user unset-environment ARMADA_DEVICE_ENV
 exit "$failed"
