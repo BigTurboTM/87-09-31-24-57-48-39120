@@ -802,8 +802,8 @@ def main():
     before = len(log.read_bytes())
     touch("top", 0.5, 0.8)
     wait("its keys type", lambda: len(log.read_bytes()) > before, 5)
-    # It takes 40 percent of the screen, and the button is right above it.
-    touch("top", 1 - 28 / 853, 0.6 - 28 / 480)
+    # It takes 30 percent of the screen, and the button is right above it.
+    touch("top", 1 - 28 / 853, 0.7 - 28 / 480)
     wait("its button puts it away", lambda: "osk" not in layers(TOP), 5)
     time.sleep(2)
     wait("and it stays away", lambda: "osk" not in layers(TOP), 1)
