@@ -31,6 +31,8 @@ qt_add_qml_module(thor_input
     QML_FILES PadView.qml
 )
 qt_add_shaders(thor_input shaders PREFIX /thor/input BASE pad FILES pad/gather.frag pad/fall.frag pad/glass.frag)
+# For the first setup.
+qt_add_shaders(thor_input ribbon PREFIX /thor/input BASE ribbon FILES ribbon/ribbon.vert ribbon/ribbon.frag ribbon/pane.frag)
 target_sources(thor_input PRIVATE ${protocols})
 target_include_directories(thor_input PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(thor_input PRIVATE Qt6::Gui Qt6::Quick PkgConfig::XKBCOMMON PkgConfig::WAYLAND PkgConfig::XCB)

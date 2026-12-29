@@ -25,8 +25,6 @@ Singleton {
   // The way out if the PIN can't be saved.
   property bool failed: false
   property bool hasPin: true
-  // Whether Android is, or will be, on this Thor.
-  property bool android: true
   readonly property int least: 4
   readonly property int most: 8
 
@@ -41,15 +39,13 @@ Singleton {
     running: true
     command: ["sh", "-c", `getent passwd armada | cut -d: -f5
       [ ! -e /var/lib/thor/pin ]; echo $?
-      [ ! -e /var/lib/thor/android-removed ]; echo $?
       [ -e /etc/localtime ]; echo $?`]
     stdout: StdioCollector {
       onStreamFinished: {
-        const [name, noPin, android, zone] = text.split("\n");
+        const [name, noPin, zone] = text.split("\n");
         root.name = name === root.factoryName ? "" : name;
-        root.android = android === "0";
         root.hasPin = noPin !== "0";
-        if (noPin === "0") root.begin(true, (zone === "0" ? [] : ["zone"]).concat("name", "pin", "again", "end"), true);
+        if (noPin === "0") root.begin(true, (zone === "0" ? [] : ["zone"]).concat("name", "pin", "again"), true);
       }
     }
   }
@@ -63,20 +59,26 @@ Singleton {
   }
   function changeName() { begin(false, ["name"]); }
   function changePin() { begin(false, (hasPin ? ["old"] : []).concat("pin", "again")); }
-  function forget() { pin = old = typed = error = ""; }
+  function forget() {
+    pin = old = typed = error = "";
+    network = asked = null;
+  }
 
   function next() {
     failed = false;
     returned = false;
     error = typed = "";
+    network = asked = null;
     done = done.concat(step);
     steps = steps.slice(1);
     if (!shown) forget();
   }
-  readonly property bool canGoBack: !busy && step !== "end" && (done.length > 0 || !first)
+  readonly property bool canGoBack: !busy && (done.length > 0 || !first || network !== null)
   function back() {
     if (!canGoBack) return;
     error = typed = "";
+    asked = null;
+    if (network) { network = null; return; }
     if (!done.length) { leave(); return; }
     // This took the place of repeating the PIN.
     if (step === "old") steps = ["again"].concat(steps.slice(1));
@@ -88,22 +90,32 @@ Singleton {
     steps = [];
     forget();
   }
+  function skip() {
+    if (step === "network" || step === "zone") next();
+    else leave();
+  }
 
-  // A key of the pad or of a keyboard. An old password may have letters.
-  function type(text) {
-    if (busy || !text) return;
-    if (step === "old" ? text < " " || typed.length >= 64 : !/^[0-9]$/.test(text) || typed.length >= most) return;
+  // These steps take digits. What was the password before there was a PIN may have letters.
+  readonly property bool takesPin: step === "pin" || step === "again" || step === "old" && !first && hasPin
+  // The keyboard has only digits then.
+  onTakesPinChanged: if (takesPin) Deck.State.close()
+  function type(digit) {
+    if (busy || !/^[0-9]$/.test(digit) || typed.length >= most) return;
     error = "";
-    typed += text;
+    typed += digit;
   }
   function erase() { if (!busy) typed = typed.slice(0, -1); }
-  readonly property bool complete: !busy && (step === "old" ? typed !== "" : typed.length >= least)
+  readonly property bool complete: !busy && typed.length >= least
+  function enterPassword(text) {
+    if (busy || !text) return;
+    old = text;
+    // In the setup, the PIN is chosen already. Otherwise this only checks the old one.
+    save(pin ? {pin: pin, old: old} : {old: old});
+  }
   function enter() {
     if (!complete) return;
     if (step === "old") {
-      old = typed;
-      // In the setup, the PIN is chosen already. Otherwise this only checks the old one.
-      save(pin ? {pin: pin, old: old} : {old: old});
+      enterPassword(typed);
     } else if (step === "pin") {
       pin = typed;
       next();
@@ -112,7 +124,7 @@ Singleton {
     } else {
       pin = "";
       back();
-      error = "They weren't the same. Choose it again.";
+      error = "The PINs didn’t match";
     }
   }
   function setName(text) {
@@ -153,9 +165,9 @@ Singleton {
       try { why = JSON.parse(answer.text).error; }
       catch (e) { console.warn("Account:", e); }
       if (why === "old") root.askOld(!!what.old);
-      else if (why === "name") root.error = "Leave out : and , please.";
+      else if (why === "name") root.error = "Don’t use : or ,";
       else {
-        root.error = "This didn't work. Try again.";
+        root.error = "Couldn’t save. Try again";
         root.failed = true;
         root.typed = "";
       }
@@ -172,16 +184,52 @@ Singleton {
       done = [];
       pin = "";
     }
-    error = wrong ? "That wasn't it." : "";
+    error = !wrong ? "" : takesPin ? "Wrong PIN" : "Wrong password";
   }
 
   // Networks and time zones, as Settings has them.
+
+  // The network whose password is asked for, and the one that it connects to right now.
+  property var network: null
+  property var asked: null
+  readonly property bool joining: asked !== null
+  // Its password was wrong.
+  signal refused
+  function pick(network) {
+    if (joining) return;
+    error = "";
+    if (network.connected) next();
+    else if (network.enterprise && !network.known) error = "Pick a network without a username";
+    else if (network.locked && !network.known) root.network = network;
+    else join(network, "");
+  }
+  function join(network, password) {
+    if (joining) return;
+    error = "";
+    Wifi.State.connectNetwork(network.ssid, password, false);
+    // It does one thing at a time.
+    if (Wifi.State.phase === "connecting" && Wifi.State.pendingSsid === network.ssid) asked = network;
+  }
+  Connections {
+    target: Wifi.State
+    enabled: root.joining
+    function onActionFinished(kind, success, message) {
+      if (kind !== "connect") return;
+      const network = root.asked;
+      root.asked = null;
+      if (success) { root.next(); return; }
+      // A network that it knew can have another password now.
+      if (Wifi.State._passwordFailed) root.network = network;
+      root.error = Wifi.State._passwordFailed ? "Wrong password" : message;
+      if (Wifi.State._passwordFailed) root.refused();
+    }
+  }
   Binding { target: Wifi.State; property: "panelOpen"; value: true; when: root.step === "network" }
   readonly property bool online: Wifi.State.wiredConnected || Wifi.State.wifiConnected
   // A Thor that knows a network connects by itself, some seconds after its start.
   Timer {
     interval: 1200
-    running: root.step === "network" && root.online && !root.returned && !Wifi.State.captivePortal
+    running: root.step === "network" && root.online && !root.network && !root.joining && !root.returned && !Wifi.State.captivePortal
     onTriggered: root.next()
   }
   property var zones: []
@@ -194,7 +242,7 @@ Singleton {
         try { root.zones = JSON.parse(text).timezones.sort((a, b) => a.label.localeCompare(b.label)); }
         catch (e) {
           console.warn("Time zones:", e);
-          root.error = "The list can't be read. Settings can change it later.";
+          root.error = "Couldn’t load the list";
           root.failed = true;
         }
       }
@@ -211,7 +259,7 @@ Singleton {
     id: zone
     onExited: code => {
       root.busy = false;
-      if (code) { root.error = "This didn't work. Settings can change it later."; root.failed = true; return; }
+      if (code) { root.error = "Couldn’t save. Try again"; root.failed = true; return; }
       Date.timeZoneUpdated();
       root.next();
     }

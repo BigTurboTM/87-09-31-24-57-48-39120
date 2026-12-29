@@ -35,10 +35,11 @@ Item {
     id: pad
     anchors.fill: parent
     output: root.finding ? reader : VirtualInput
-    corrects: !root.finding
+    corrects: !root.finding && !digits
     topScale: root.topScreen?.devicePixelRatio ?? 1
     words: Quickshell.shellPath("deck/words-en.txt")
     readsText: Deck.State.hasOwnScreen && !Deck.Keyboard.inTheWay
+    digits: Deck.Account.takesPin
     lettersHidden: Deck.State.view !== "" && !root.finding
     paneRadius: Shell.Theme.sidebarCardRadius
     litKey: Deck.State.appsOpen ? "Apps" : ""

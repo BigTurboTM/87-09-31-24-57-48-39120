@@ -198,6 +198,16 @@ void PadArea::setLettersHidden(bool hidden) {
     arrange();
 }
 
+void PadArea::setDigits(bool digits) {
+    if (m_digits == digits)
+        return;
+    m_digits = digits;
+    m_symbols = false;
+    releaseAll();
+    forgetText();
+    arrange();
+}
+
 void PadArea::setHasActions(bool has) {
     if (m_hasActions == has)
         return;
@@ -277,12 +287,12 @@ void PadArea::arrange() {
     m_barBounds = QRectF();
     if (!m_lettersHidden) {
         // Suggestions are above the letters, which stay where they are when the symbols are shown.
-        const auto &rows = PadLayout::rows(m_symbols);
+        const auto &rows = m_digits ? PadLayout::digits() : PadLayout::rows(m_symbols);
         const qreal rowHeight = (m_lettersBounds.height() - gap * rows.size()) / (rows.size() + PadLayout::k_BarHeight);
         const QRectF first(area.left(), m_lettersBounds.top(), area.width(), PadLayout::k_BarHeight * rowHeight);
         if (const auto *row = PadLayout::firstRow(m_symbols, true))
             arrangeRow(*row, first, gap);
-        else
+        else if (!m_digits)
             m_barBounds = first;
         qreal top = first.bottom() + gap;
         for (const auto &row : rows) {
@@ -296,8 +306,9 @@ void PadArea::arrange() {
         map["label"] = slot.key->label;
         map["shifted"] = slot.key->shiftedLabel;
         map["named"] = slot.key->isNamed();
-        map["symbol"] = slot.key->swiped ? slot.key->swiped->label : QString();
-        map["shiftedSymbol"] = slot.key->swiped ? slot.key->swiped->shiftedLabel : QString();
+        const PadKey *swiped = m_digits ? nullptr : slot.key->swiped;
+        map["symbol"] = swiped ? swiped->label : QString();
+        map["shiftedSymbol"] = swiped ? swiped->shiftedLabel : QString();
         m_keyMaps.append(map);
     }
     // As large as what the light on it is worked out at.
@@ -387,7 +398,8 @@ const PadKey *PadArea::keyAt(QPointF at) const {
             nearest = slot.key;
         }
     }
-    return nearest;
+    // The bar above the digits stays empty.
+    return m_digits && best > 2 * keyGap * unit() ? nullptr : nearest;
 }
 
 // Fingers
@@ -497,7 +509,7 @@ void PadArea::fingerDown(int id, QPointF at, qint64 time) {
         other.second.still->start();
     setTyping(true);
     // A shortcut such as Ctrl+C has nothing to wait for.
-    if (key->swiped && !m_keyboard.isShortcut()) {
+    if (key->swiped && !m_digits && !m_keyboard.isShortcut()) {
         finger.waiting = true;
         finger.hold = std::make_unique<QTimer>();
         finger.hold->setSingleShot(true);

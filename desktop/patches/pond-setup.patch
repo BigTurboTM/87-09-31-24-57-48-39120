@@ -1,3 +1,42 @@
+diff --git a/shell/Field.qml b/shell/Field.qml
+index cfa7ea6..9af9909 100644
+--- a/shell/Field.qml
++++ b/shell/Field.qml
+@@ -9,6 +9,7 @@ Rectangle {
+   property real rightPadding: password ? 52 : 14
+   property bool readOnly: false
+   property bool highlighted: false
++  property int textSize: 13
+   signal accepted
+ 
+   readonly property bool hovered: fieldHover.hovered
+@@ -40,21 +41,23 @@ Rectangle {
+     opacity: root.focused ? 0.3 : 0.5
+     font.family: Theme.fontFamily
+     font.weight: Font.Medium
+-    font.pixelSize: 13
++    font.pixelSize: root.textSize
+   }
+ 
+   TextInput {
+     id: editor
+     x: 14
+-    anchors.verticalCenter: parent.verticalCenter
++    // As high as the field, so that a tap anywhere in it moves the text cursor.
+     width: parent.width - x - root.rightPadding
++    height: parent.height
++    verticalAlignment: TextInput.AlignVCenter
+     color: root.password && !root.revealed
+         ? PanelStyle.accent : Theme.colors.text
+     selectionColor: PanelStyle.accentText
+     selectedTextColor: Theme.colors.text
+     font.family: Theme.fontFamily
+     font.weight: Font.Medium
+-    font.pixelSize: root.password && !root.revealed ? 12 : 13
++    font.pixelSize: root.password && !root.revealed ? root.textSize - 1 : root.textSize
+     font.letterSpacing: root.password && !root.revealed ? 2 : 0
+     echoMode: root.password && !root.revealed
+         ? TextInput.Password : TextInput.Normal
 diff --git a/shell/settings/system/Panel.qml b/shell/settings/system/Panel.qml
 index 37abcdd..df55860 100644
 --- a/shell/settings/system/Panel.qml
@@ -17,7 +56,7 @@ index 37abcdd..df55860 100644
 +    Settings.Field {
 +      objectName: "systemName"
 +      width: parent.width; navigation: true
-+      title: "Your name"; value: Deck.Account.name
++      title: "Account name"; value: Deck.Account.name
 +      onClicked: { Settings.State.close(); Deck.Account.changeName(); }
 +    }
 +    Settings.Field {

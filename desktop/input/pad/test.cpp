@@ -270,6 +270,12 @@ private slots:
             }
             QVERIFY(keys > 30);
         }
+        for (const auto& row : PadLayout::digits()) {
+            QCOMPARE(row.size(), 3);
+            for (const auto& cell : row) {
+                QVERIFY(cell.key != nullptr);
+            }
+        }
         for (const auto& column : PadLayout::stripLeft() + PadLayout::stripRight()) {
             QVERIFY(!column.contains(nullptr));
         }

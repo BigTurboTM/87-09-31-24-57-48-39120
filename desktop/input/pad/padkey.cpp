@@ -142,6 +142,17 @@ const QList<QList<PadLayout::Cell>>& PadLayout::rows(bool symbols)
     return symbols ? s_Symbols : s_Letters;
 }
 
+const QList<QList<PadLayout::Cell>>& PadLayout::digits()
+{
+    static const QList<QList<Cell>> s_Digits = {
+        parseRow("1 2 3"),
+        parseRow("4 5 6"),
+        parseRow("7 8 9"),
+        parseRow("Bksp 0 Enter"),
+    };
+    return s_Digits;
+}
+
 const QList<QList<const PadKey*>>& PadLayout::stripLeft()
 {
     static const QList<QList<const PadKey*>> s_Columns = { { PadKey::get("Esc"), PadKey::get("Tab") } };

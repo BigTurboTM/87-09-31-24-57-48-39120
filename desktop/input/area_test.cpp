@@ -120,6 +120,43 @@ private slots:
         QTRY_VERIFY(!covered());
     }
 
+    // For a PIN. A digit types itself right away, as there is no symbol to swipe for.
+    void digits() {
+        const auto count = [this]() { return m_area->property("suggestions").toList().size(); };
+        touch().press(0, key("t"));
+        touch().release(0, key("t"));
+        QTRY_VERIFY(count() > 0);
+        QTRY_COMPARE(typed(), "t");
+        const QPoint bar = m_area->bar().center().toPoint();
+        sent.clear();
+        m_area->setProperty("corrects", false);
+        m_area->setProperty("digits", true);
+        for (const QVariant &map : m_area->keys())
+            QCOMPARE(map.toMap()["symbol"].toString(), "");
+        QCOMPARE(key("5").x(), int(m_area->letters().center().x()));
+        touch().press(0, key("5"));
+        QCOMPARE(sent, (QList<std::pair<int, bool>>{{KEY_5, true}}));
+        touch().move(0, key("5") + QPoint(0, 20));
+        touch().release(0, key("5") + QPoint(0, 20));
+        touch().press(0, bar);
+        touch().release(0, bar);
+        for (const char *name : {"0", "Bksp", "Enter"}) {
+            touch().press(0, key(name));
+            touch().release(0, key(name));
+        }
+        QList<int> down;
+        for (const auto &[code, pressed] : sent)
+            if (pressed)
+                down.append(code);
+        QCOMPARE(down, (QList<int>{KEY_5, KEY_0, KEY_BACKSPACE, KEY_ENTER}));
+        QCOMPARE(count(), 0);
+        sent.clear();
+        m_area->setProperty("digits", false);
+        touch().press(0, key("h"));
+        touch().release(0, key("h"));
+        QTRY_COMPARE(typed(), "h");
+    }
+
     // Both thumbs in one report of the panel.
     void oneLandsAsAnotherLifts() {
         touch().press(0, key("t"));
