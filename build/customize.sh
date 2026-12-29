@@ -88,6 +88,28 @@ new = "\n".join((
 path.write_text(text.replace(old, new), encoding="utf-8")
 PY
 
+# --- Home and Back in full-screen Android apps ---
+# Those have the controller, which has no button for Android's Back. android-windows
+# chooses these then, and InputPlumber's usual ones after that.
+profile=/usr/share/inputplumber/profiles/default.yaml
+grep -qx 'mapping:' "$profile" && ! grep -qE 'button: QuickAccess$|^target_devices:' "$profile" &&
+    ! grep -A3 'source_event:' "$profile" | grep -q 'button: Guide$' || die "$profile changed"
+install -d /usr/share/thor
+sed '/^mapping:$/r /dev/stdin' "$profile" >/usr/share/thor/android-buttons.yaml <<'YAML'
+  - name: Home
+    source_event:
+      gamepad:
+        button: Guide
+    target_events:
+      - keyboard: KeyF16
+  - name: Back
+    source_event:
+      gamepad:
+        button: QuickAccess
+    target_events:
+      - keyboard: KeyF17
+YAML
+
 # --- A controller for games in the desktop while Steam isn't running ---
 # Steam gets the chosen one back when it starts, whichever way that happens.
 steam=/usr/libexec/armada/launch-steam
@@ -136,11 +158,17 @@ while IFS= read -r file; do
     [[ -x $repo/rootfs/$file ]] && mode=0755
     install -D -m "$mode" "$repo/rootfs/$file" "/$file"
 done < <(cd "$repo/rootfs" && find . -type f -printf '%P\n')
+# For Bluetooth in Android, which gets them from thor-android-bluetooth.service.
+mkdir -p /usr/share/thor/android
+cp -r "$repo/android/." /usr/share/thor/android/
+chmod -R u=rwX,go=rX /usr/share/thor/android
+command -v debugfs >/dev/null || die "debugfs is gone"
+/usr/bin/python3 -I -c 'import dbus.mainloop.glib, gbinder; from gi.repository import GLib' || die "Python can't talk to Android or BlueZ any more"
 mkdir -p /usr/lib/systemd/system/multi-user.target.wants
 ln -sf ../thor-schedutil.service ../thor-touch.service ../thor-factory-reset-cleanup.service /usr/lib/systemd/system/multi-user.target.wants/
 ln -sf ../thor-dock.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
-systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-windows,android-files,factory-reset,factory-reset-cleanup}.service
+systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-windows,android-bluetooth,android-files,factory-reset,factory-reset-cleanup}.service
 udevadm verify --no-summary /usr/lib/udev/rules.d/61-thor-controller.rules
 # For user units it wants a runtime directory, and nobody is logged in here.
 runtime=$(mktemp -d)
@@ -163,6 +191,12 @@ udevadm verify --no-summary /usr/lib/udev/rules.d/60-thor-dock.rules
 
 # --- Updates ---
 "$repo/build/own-updates.py" "$THOR_IMAGE" "$THOR_VERSION"
+
+# --- Name and PIN ---
+for tool in pkexec chpasswd usermod; do command -v "$tool" >/dev/null || die "$tool is gone"; done
+grep -q '^armada:' /etc/passwd || die "Armada's user has another name"
+systemd-analyze verify /usr/lib/systemd/system/thor-android-pin.service
+"$repo/build/use-pin.py"
 
 # --- Android apps ---
 "$repo/build/patch-waydroid.py"

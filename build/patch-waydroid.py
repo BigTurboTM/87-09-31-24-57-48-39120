@@ -35,27 +35,6 @@ RESUME = '''def resume(url, path):
 
 
 '''
-CODECS = '''def without_missing_codecs():
-    """The Android for processors without 32-bit programs announces a service for video, but
-    doesn't have it. Whatever asks for that service waits forever, Android's program for the
-    shared files too, so that no app could open or save any."""
-    vendor = tools.config.defaults["rootfs"] + "/vendor"
-    ours = tools.config.defaults["overlay"] + "/vendor/etc/vintf/manifest.xml"
-    if os.path.exists(ours):
-        os.remove(ours)
-    if glob.glob(vendor + "/bin/hw/android.hardware.media.omx@*"):
-        return
-    with open(vendor + "/etc/vintf/manifest.xml") as f:
-        manifest = f.read()
-    fixed = re.sub(r"\\s*<hal [^>]*>\\s*<name>android\\.hardware\\.media\\.omx</name>.*?</hal>", "", manifest, flags=re.DOTALL)
-    if fixed != manifest:
-        os.makedirs(os.path.dirname(ours), exist_ok=True)
-        with open(ours, "w") as f:
-            f.write(fixed)
-        os.chmod(ours, 0o644)
-
-
-'''
 CHANGES = {
     # Android has the controller while this file is missing, see android-windows.
     # Armada's own file is for Game Mode, where our Android never runs.
@@ -68,12 +47,6 @@ CHANGES = {
          "    if not cache:\n        return resume(url, path)\n    if os.path.exists(path):\n        if cache:\n"),
         ("def download(args, url, prefix,", RESUME + "def download(args, url, prefix,"),
         ("import shutil\n", "import shutil\nimport subprocess\nimport sys\n")],
-    "usr/lib/waydroid/tools/helpers/images.py": [
-        ("def mount_rootfs(", CODECS + "def mount_rootfs("),
-        ('                           tools.config.defaults["rootfs"] + "/vendor")\n    if cfg["waydroid"]["mount_overlays"] == "True":\n',
-         '                           tools.config.defaults["rootfs"] + "/vendor")\n    if cfg["waydroid"]["mount_overlays"] == "True":\n'
-         '        without_missing_codecs()\n'),
-        ("import os\n", "import glob\nimport os\nimport re\n")],
     # Goes to the window if the app is open already.
     f"{SERVICES}/user_manager.py": [('"Exec", f"waydroid app launch {packageName}")',
                                      '"Exec", f"thor-android open {packageName}")')],

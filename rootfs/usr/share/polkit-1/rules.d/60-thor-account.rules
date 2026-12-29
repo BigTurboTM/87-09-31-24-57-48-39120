@@ -1,0 +1,9 @@
+// The desktop's setup and settings change the name and the PIN. The program itself asks
+// for the old PIN.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.policykit.exec" &&
+        action.lookup("program") == "/usr/libexec/thor/account" &&
+        subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+});

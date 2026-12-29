@@ -1,0 +1,115 @@
+#!/usr/bin/python3 -I
+"""The person's name and PIN. The PIN is the account's password and Android's screen lock.
+
+The desktop's setup and settings run this as root, see 60-thor-account.rules. It takes
+JSON on standard input, {"name": "...", "pin": "...", "old": "..."}, so that no other
+program can see the PIN. Each part may be missing. "old" is the present password, and is
+only needed once it isn't Armada's any more. Without a PIN, it is only checked. The answer
+is {} or {"error": "..."}.
+"""
+
+import ctypes
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import time
+
+USER = "armada"
+# What Armada gives every device. Anybody can know it, so asking for it proves nothing.
+FACTORY = "armada"
+SHADOW = pathlib.Path(os.environ.get("THOR_SHADOW", "/etc/shadow"))
+LIB = pathlib.Path(os.environ.get("THOR_LIB_DIR", "/var/lib/thor"))
+# Android needs the PIN itself after every start, not only something made from it.
+PIN = LIB / "pin"
+GOOD_PIN = re.compile(r"[0-9]{4,8}")
+# A field of /etc/passwd, which ends at a colon, and at a comma for some programs.
+GOOD_NAME = re.compile(r"[^\x00-\x1f\x7f-\x9f:,]{1,40}")
+
+
+class Refused(Exception):
+    pass
+
+
+def crypt_library():
+    for name in ("libcrypt.so.2", "libcrypt.so.1"):
+        try:
+            library = ctypes.CDLL(name)
+        except OSError:
+            continue
+        library.crypt.restype = library.crypt_gensalt.restype = ctypes.c_char_p
+        library.crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        library.crypt_gensalt.argtypes = [ctypes.c_char_p, ctypes.c_ulong, ctypes.c_char_p, ctypes.c_int]
+        return library
+    raise OSError("libcrypt is gone")
+
+
+def scramble(library, password, setting):
+    result = library.crypt(password.encode(), setting)
+    if not result or result.startswith(b"*"):
+        raise OSError("the password can't be scrambled")
+    return result
+
+
+def is_password(library, password):
+    for line in SHADOW.read_text().splitlines():
+        name, scrambled = line.split(":")[:2]
+        if name == USER and scrambled.startswith("$"):
+            return "\0" not in password and scramble(library, password, scrambled.encode()) == scrambled.encode()
+    return False
+
+
+def check_old(library, old):
+    if not is_password(library, FACTORY) and not is_password(library, old):
+        # Guessing takes a while.
+        time.sleep(1)
+        raise Refused("old")
+
+
+def set_pin(library, pin):
+    scrambled = scramble(library, pin, library.crypt_gensalt(b"$y$", 0, None, 0)).decode()
+    # Scrambled already, so the rules for long passwords don't apply.
+    subprocess.run(["chpasswd", "-e"], input=f"{USER}:{scrambled}\n", text=True, check=True)
+    LIB.mkdir(parents=True, exist_ok=True)
+    new = PIN.with_name("pin.new")
+    new.unlink(missing_ok=True)
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="ascii") as file:
+        file.write(pin + "\n")
+        file.flush()
+        os.fsync(file.fileno())
+    new.replace(PIN)
+    # Android may be running. Otherwise it gets the PIN when it starts.
+    subprocess.run(["systemctl", "start", "--no-block", "thor-android-pin.service"], check=False)
+
+
+def main():
+    asked = json.load(sys.stdin)
+    if not all(isinstance(asked.get(part, ""), str) for part in ("name", "pin", "old")):
+        raise Refused("input")
+    if name := asked.get("name", "").strip():
+        if not GOOD_NAME.fullmatch(name):
+            raise Refused("name")
+        subprocess.run(["usermod", "-c", name, USER], check=True)
+    if "pin" in asked and not GOOD_PIN.fullmatch(asked["pin"]):
+        raise Refused("pin")
+    if "pin" in asked or "old" in asked:
+        library = crypt_library()
+        check_old(library, asked.get("old", ""))
+        if "pin" in asked:
+            set_pin(library, asked["pin"])
+
+
+if __name__ == "__main__":
+    os.environ["PATH"] = os.environ.get("THOR_TOOLS", "/usr/sbin:/usr/bin")
+    try:
+        main()
+        print("{}")
+    except Refused as why:
+        print(json.dumps({"error": str(why)}))
+        sys.exit(1)
+    except (OSError, ValueError, subprocess.CalledProcessError) as problem:
+        print(f"{pathlib.Path(__file__).name}: {problem}", file=sys.stderr)
+        print(json.dumps({"error": "failed"}))
+        sys.exit(1)
