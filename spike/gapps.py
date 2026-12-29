@@ -59,9 +59,12 @@ def window():
 
 def phone():
     """Scan the QR code on the screen, if there is one, as a phone would."""
-    for o in (d.TOP, d.BOTTOM):
+    for n, o in enumerate((d.TOP, d.TOP, d.TOP)):
+        if n: d.touch("top", 0.27, 0.9, 0.27, 0.45, 0.4); time.sleep(1)
         subprocess.run(["grim", "-o", o, f"/tmp/qr-{o}.png"], check=False)
-        p = subprocess.Popen(["/way/phone/cable_tunnel", "--stdout", "--softtoken-path", "/tmp/token", "--qr-image", f"/tmp/qr-{o}.png"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, "RUST_LOG": "info", "RUST_BACKTRACE": "0"})
+        url = subprocess.run(["zbarimg", "-q", "--raw", f"/tmp/qr-{o}.png"], capture_output=True, text=True, check=False).stdout.strip()
+        print("QR", url[:400], flush=True)
+        p = subprocess.Popen(["/way/phone/cable_tunnel", "--stdout", "--softtoken-path", "/tmp/token", *(["--cable-url", url] if url.startswith("FIDO:/") else ["--qr-image", f"/tmp/qr-{o}.png"])], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, "RUST_LOG": "info", "RUST_BACKTRACE": "0"})
         lines = []
         def read(p=p, lines=lines):
             for line in p.stdout:
@@ -82,7 +85,7 @@ def stay_awake():
 
 def main():
     threading.Thread(target=stay_awake, daemon=True).start()
-    sh('sudo dnf5 -yq install tesseract python3-pillow', 200)
+    sh('sudo dnf5 -yq install tesseract python3-pillow zbar', 200)
     begin()
     sh("sudo ln -sf /usr/bin/true /usr/bin/xdg-open")
     log = open("/results/setup.log", "w")
@@ -144,8 +147,9 @@ def sign_in(label, allow, verify):
     for n in range(8):
         time.sleep(3); texts = ui(); picture(f"{label}-{n}")
         if "waiting" not in script("window.result"): break
-        if p := phone(): break
-        for wish in ("different device|another device|other device|phone or tablet|different phone|use a phone|passkey from|QR", "more options|other options|save another way|try another way|use another", "^(continue|next|get started|ok|allow|turn on|use passkey|create)$"):
+        if any("Scan this QR" in t for t, *_ in texts):
+            p = phone(); picture(f"{label}-scanned"); break
+        for wish in ("different device|another device|other device|phone or tablet|different phone|use a phone|passkey from", "more options|other options|save another way|try another way|use another", "^(continue|next|get started|ok|allow|turn on|use passkey|create)$"):
             hit = next((f for f in texts if re.search(wish, f[0], re.I) and f[0].lower() not in done), None)
             if hit:
                 t, x, y, r, b, _ = hit; done.add(t.lower()); print("TAP", t, flush=True); d.touch("top", (x + r) / 2 / 1920, (y + b) / 2 / 1080); break
