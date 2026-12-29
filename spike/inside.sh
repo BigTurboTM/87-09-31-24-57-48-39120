@@ -26,7 +26,7 @@ mkdir -p /etc/systemd/system/waydroid-container.service.wants
 ln -sf /usr/lib/systemd/system/armada-waydroid-input.service /etc/systemd/system/waydroid-container.service.wants/
 # This branch's files
 cd /repo/rootfs
-for f in usr/bin/thor-android usr/libexec/thor/android-windows usr/lib/systemd/system/thor-android-windows.service \
+for f in usr/bin/thor-android usr/libexec/thor/android-windows usr/libexec/thor/android-pin usr/libexec/thor/account usr/lib/systemd/system/thor-android-pin.service usr/lib/systemd/system/thor-android-windows.service \
     usr/lib/systemd/user/thor-android.service usr/share/polkit-1/rules.d/60-thor-android.rules; do
     mode=0644; [[ -x $f ]] && mode=0755; install -D -m $mode "$f" "/$f"
 done
@@ -69,6 +69,6 @@ chmod a+rw /dev/uinput
 runuser -u armada -- env HOME=/var/home/armada XDG_RUNTIME_DIR=/run/user/1000 \
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PYTHONPATH=/test ARMADA_DEVICE_ENV=/test/device-env "/spike/${kind,,}.py" || true
 echo "== logs"
-journalctl -b -u thor-android-windows -u waydroid-container -u armada-waydroid-input --no-pager -o cat | tail -60
+journalctl -b -u thor-android-pin -u thor-android-windows -u waydroid-container -u armada-waydroid-input --no-pager -o cat | tail -60
 journalctl -b _UID=1000 --no-pager -o cat | grep -iE 'android|waydroid' | tail -40 || true
 echo "== container log"; tail -40 /var/lib/waydroid/waydroid.log || true

@@ -1,0 +1,49 @@
+diff --git a/shell/settings/system/Panel.qml b/shell/settings/system/Panel.qml
+index 37abcdd..df55860 100644
+--- a/shell/settings/system/Panel.qml
++++ b/shell/settings/system/Panel.qml
+@@ -3,6 +3,7 @@ import "." as System
+ import ".." as Settings
+ import "../.." as Shell
+ import "../../updates" as Updates
++import "../../deck" as Deck
+ 
+ Settings.Modal {
+   id: root
+@@ -20,6 +21,18 @@ Settings.Modal {
+       title: "System update"; value: Updates.State.summary; badge: Updates.State.pending
+       onClicked: Settings.State.openPage("updates")
+     }
++    Settings.Field {
++      objectName: "systemName"
++      width: parent.width; navigation: true
++      title: "Your name"; value: Deck.Account.name
++      onClicked: { Settings.State.close(); Deck.Account.changeName(); }
++    }
++    Settings.Field {
++      objectName: "systemPin"
++      width: parent.width; navigation: true
++      title: "PIN"; value: Deck.Account.hasPin ? "Change" : "Not set"
++      onClicked: { Settings.State.close(); Deck.Account.changePin(); }
++    }
+     Settings.Field {
+       objectName: "systemMouse"
+       width: parent.width; navigation: true
+diff --git a/shell/shell.qml b/shell/shell.qml
+index 96bd0f7..02b4e9a 100644
+--- a/shell/shell.qml
++++ b/shell/shell.qml
+@@ -85,6 +85,13 @@ ShellRoot {
+       screen: modelData
+     }
+   }
++  Variants {
++    model: Quickshell.screens.filter(screen => screen.name === Deck.State.targetName)
++    delegate: Deck.Setup {
++      required property var modelData
++      screen: modelData
++    }
++  }
+   Variants {
+     model: Quickshell.screens.filter(screen => screen.name === Deck.State.targetName)
+     delegate: Deck.KeyboardEdge {

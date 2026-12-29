@@ -9,6 +9,8 @@ ready=${THOR_ANDROID_DIR:-/run/thor-android}/ready
 patience=${THOR_ANDROID_PATIENCE:-75}
 # This Thor's ID at Google. android-windows writes it.
 id_file=${ready%/*}/id
+# Exists while Android has a screen lock that isn't the Thor's PIN. android-pin makes it.
+own_lock=${ready%/*}/own-lock
 off=${XDG_CONFIG_HOME:-$HOME/.config}/thor/android-off
 lib=${THOR_LIB_DIR:-/var/lib/thor}
 # What the setup waits for, see /usr/libexec/thor/android-setup.
@@ -109,6 +111,11 @@ open_app() {
             tell "The app didn't open" "If it should have, close all Android windows and try again."
             return 1
         fi
+    fi
+    # Starting it again wouldn't help.
+    if [[ -e $own_lock ]]; then
+        tell "Android has its own screen lock" "Choose the same PIN for the Thor in Settings, System. Then Android's apps open again."
+        return 1
     fi
     # Several apps may be waiting for this. One restart is enough for all.
     exec 9>"${XDG_RUNTIME_DIR:-/tmp}/thor-android.lock"
@@ -234,6 +241,7 @@ remove() {
     # Otherwise the next start would set it up again.
     sudo mkdir -p "$lib"
     sudo touch "$lib/android-removed"
+    sudo rm -f -- "$lib/pin-android"
     [[ ! -d $data ]] || sudo find "$data" -xdev -mindepth 1 -delete
     sudo rm -rf --one-file-system -- "${home:?}/waydroid"
     rm -f -- "$home"/applications/waydroid.*.desktop "$off" "$entry" "$registered"

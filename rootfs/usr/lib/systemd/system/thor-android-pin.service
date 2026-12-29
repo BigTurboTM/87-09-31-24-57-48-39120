@@ -1,0 +1,7 @@
+[Unit]
+Description=Give a new PIN to Android
+# Without Android running, android-windows does it at the next start.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/thor/android-pin

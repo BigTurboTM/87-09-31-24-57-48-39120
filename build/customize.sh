@@ -164,6 +164,12 @@ udevadm verify --no-summary /usr/lib/udev/rules.d/60-thor-dock.rules
 # --- Updates ---
 "$repo/build/own-updates.py" "$THOR_IMAGE" "$THOR_VERSION"
 
+# --- Name and PIN ---
+for tool in pkexec chpasswd usermod; do command -v "$tool" >/dev/null || die "$tool is gone"; done
+grep -q '^armada:' /etc/passwd || die "Armada's user has another name"
+systemd-analyze verify /usr/lib/systemd/system/thor-android-pin.service
+"$repo/build/use-pin.py"
+
 # --- Android apps ---
 "$repo/build/patch-waydroid.py"
 # The setup runs from the first start on, see android-setup.
