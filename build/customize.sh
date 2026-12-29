@@ -136,11 +136,17 @@ while IFS= read -r file; do
     [[ -x $repo/rootfs/$file ]] && mode=0755
     install -D -m "$mode" "$repo/rootfs/$file" "/$file"
 done < <(cd "$repo/rootfs" && find . -type f -printf '%P\n')
+# For Bluetooth in Android, which gets them from thor-android-bluetooth.service.
+mkdir -p /usr/share/thor/android
+cp -r "$repo/android/." /usr/share/thor/android/
+chmod -R u=rwX,go=rX /usr/share/thor/android
+command -v debugfs >/dev/null || die "debugfs is gone"
+/usr/bin/python3 -I -c 'import dbus.mainloop.glib, gbinder; from gi.repository import GLib' || die "Python can't talk to Android or BlueZ any more"
 mkdir -p /usr/lib/systemd/system/multi-user.target.wants
 ln -sf ../thor-schedutil.service ../thor-touch.service ../thor-factory-reset-cleanup.service /usr/lib/systemd/system/multi-user.target.wants/
 ln -sf ../thor-dock.service /usr/lib/systemd/system/multi-user.target.wants/
 [[ -f /usr/lib/systemd/system/armada-powerd.service ]] || die "armada-powerd.service is gone"
-systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-windows,factory-reset,factory-reset-cleanup}.service
+systemd-analyze verify /usr/lib/systemd/system/thor-{schedutil,touch,android-windows,android-bluetooth,factory-reset,factory-reset-cleanup}.service
 udevadm verify --no-summary /usr/lib/udev/rules.d/61-thor-controller.rules
 # For user units it wants a runtime directory, and nobody is logged in here.
 runtime=$(mktemp -d)
