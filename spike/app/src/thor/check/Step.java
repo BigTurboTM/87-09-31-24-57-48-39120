@@ -59,6 +59,8 @@ public class Step extends Activity {
             box.addView(s, new LinearLayout.LayoutParams(-1, 200));
         }
         box.addView(big, new LinearLayout.LayoutParams(-1, name.equals("Dialog") ? 500 : 0, name.equals("Dialog") ? 0 : 1));
+        // Android would hide its prompt for a new field that it knows.
+        if (name.equals("Plain")) box.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         setContentView(box);
         all[0].requestFocus();
         say("opened");

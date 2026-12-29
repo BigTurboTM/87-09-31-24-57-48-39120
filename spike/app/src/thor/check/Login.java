@@ -19,7 +19,7 @@ public class Login extends Activity {
         secret.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         Button in = new Button(this);
         in.setText("SIGN IN");
-        in.setOnClickListener(v -> { Log.i("thorcheck", "signs in"); startActivity(new Intent(this, Code.class)); finish(); });
+        in.setOnClickListener(v -> { Log.i("thorcheck", "signs in"); startActivity(new Intent(this, Plain.class)); finish(); });
         box.addView(name); box.addView(secret); box.addView(in, new LinearLayout.LayoutParams(-1, -1));
         setContentView(box);
         name.requestFocus();

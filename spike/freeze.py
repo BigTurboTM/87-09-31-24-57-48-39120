@@ -65,7 +65,7 @@ def flow(screen):
 
 def state(name):
     show(); picture(name)
-    print(quiet("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys window windows | grep -E 'Window #|mAttrs|ty=|mFrame|isVisible|mDisplayId' | head -90; dumpsys SurfaceFlinger --list | tail -60; logcat -d -b events | grep input_focus | tail -8"), flush=True)
+    print(quiet("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys window windows | grep -A14 -E 'Window #.*(android}|Autofill|Application)' | cut -c1-240; dumpsys SurfaceFlinger --list | grep -E 'android#|Autofill|Application|TID'; logcat -d -b events | grep input_focus | tail -8"), flush=True)
 
 
 def save(name):
@@ -78,8 +78,11 @@ def save(name):
     if not d.wait("its window opens", ours, 20): return
     time.sleep(3)
     d.touch("top", 0.6, 0.62); time.sleep(4)
-    # The name's field, for the list of what can be filled in.
-    d.touch("top", 0.6, 0.12); time.sleep(3); state("fill-list")
+    state("fill-list")
+    d.touch("top", 0.6, 0.17); time.sleep(2); state("fill-list-touched")
+    print(quiet("logcat -d -s thorcheck"), flush=True)
+    quiet("input keyevent 4"); time.sleep(1)
+    d.touch("top", 0.6, 0.08); time.sleep(1)
     quiet("input text someone; sleep 0.5; input keyevent 61; sleep 0.5; input text secret"); time.sleep(1)
     picture("typed")
     d.touch("top", 0.6, 0.62); time.sleep(4)
@@ -94,10 +97,16 @@ def main():
     sh("waydroid app install /way/check.apk"); time.sleep(5)
     save("save prompt")
     react("with the prompt"); react("with the prompt again")
-    d.touch("bottom", *d.KEYS["a"]); time.sleep(1)
-    print(quiet("input keyevent 4"), flush=True); time.sleep(2)
+    print(quiet("dumpsys window | grep mCurrentFocus; logcat -d -s thorcheck AutofillUI AutofillManagerService AutofillSession SaveUi | tail -30"), flush=True)
+    save("save prompt, second")
+    quiet("input keyevent 4"); time.sleep(2)
     react("after Back"); state("after")
     print(quiet("logcat -d -s thorcheck AutofillUI AutofillManagerService AutofillSession SaveUi | tail -60; cat /data/waydroid_hwc_wayland_error.txt"), flush=True)
+    print("# another app crashes", flush=True)
+    quiet("settings get global hide_error_dialogs; am start com.android.settings/.Settings; sleep 5; am crash com.android.settings"); time.sleep(3)
+    if ours(): subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(ours()[-1]["id"])], check=False)
+    time.sleep(1); state("crash-dialog"); react("with a crash dialog"); react("with a crash dialog again")
+    print(quiet("dumpsys window | grep mCurrentFocus"), flush=True)
 
 
 main()
