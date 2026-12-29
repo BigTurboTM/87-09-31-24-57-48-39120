@@ -7,13 +7,17 @@ import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** What the app's parts share: its bundled files, and the way to its helpers. */
@@ -41,21 +45,46 @@ final class App {
 
     /** Runs a step of the install as root. */
     static Installer.Helper helper(Context context) {
-        String program = program(context, "install");
-        return step -> {
-            StringBuilder command = new StringBuilder(program);
-            for (String part : step) {
-                if (part.indexOf('\'') >= 0) throw new Problem("root", "a quote in " + part);
-                command.append(" '").append(part).append('\'');
-            }
+        Installer.Helper steps = new Steps(program(context, "install"), context.getFilesDir(), command -> {
             try {
-                String answer = Root.run(command.toString());
-                Log.i("Installer", String.join(" ", step) + ": " + answer.trim());
-                return answer;
+                return Root.run(command);
             } catch (Root.Refused e) {
                 throw new Problem("root", e.getMessage());
             }
+        });
+        return step -> {
+            // Before it too, as the handheld may restart in the middle of a step.
+            log(context, String.join(" ", step));
+            String answer = steps.run(step);
+            log(context, step[0] + " answered " + answer.trim());
+            return answer;
         };
+    }
+
+    /** Notes what an install does, for finding out later why one failed. Outlives the install and restarts. */
+    static synchronized void log(Context context, String line) {
+        Log.i("Installer", line);
+        File log = logFile(context);
+        // A whole install is about 20 KB.
+        if (log.length() > 200_000) log.delete();
+        try (FileOutputStream out = new FileOutputStream(log, true)) {
+            out.write((new SimpleDateFormat("MM-dd HH:mm:ss ", Locale.ROOT).format(new Date()) + line + "\n").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            Log.w("Installer", e);
+        }
+    }
+
+    /** What log() noted, or "". */
+    static synchronized String log(Context context) {
+        try (InputStream in = new FileInputStream(logFile(context))) {
+            return read(in);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    private static File logFile(Context context) {
+        return new File(context.getFilesDir(), "log.txt");
     }
 
     static List<Handheld> handhelds(Context context) {

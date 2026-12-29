@@ -4,9 +4,6 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
 
 /** Runs the installer without Android: RunInstall REGISTRY HELPER FOLDER BOOT-MENU SHA256 WANT [KILL-AT]
  *  Prints every root step. With KILL-AT, it dies instead of the root step with that number. Where the real helper restarts
@@ -14,18 +11,22 @@ import java.util.List;
 final class RunInstall {
     public static void main(String[] args) throws Exception {
         int killAt = args.length > 6 ? Integer.parseInt(args[6]) : -1;
-        int[] count = {0};
-        Installer.Helper helper = step -> {
-            if (count[0]++ == killAt) Runtime.getRuntime().halt(9);
-            List<String> command = new ArrayList<>(List.of(args[1]));
-            command.addAll(Arrays.asList(step));
-            String answer;
+        int[] count = {0}, lose = {Integer.parseInt(System.getenv().getOrDefault("LOSE", "0"))};
+        Installer.Helper steps = new Steps(args[1], new File(args[2]).getParentFile(), command -> {
             try {
-                Process process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT).start();
-                answer = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                Process process = new ProcessBuilder("sh", "-c", ThorService.understands(new String[] {command, "1"}))
+                    .redirectErrorStream(true).start();
+                return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             } catch (IOException e) {
                 throw new Problem("root", e.toString());
             }
+        });
+        Installer.Helper helper = step -> {
+            if (count[0]++ == killAt) Runtime.getRuntime().halt(9);
+            // Someone clears the app's folder in the middle of an install.
+            if (step[0].equals("write") && lose[0]-- > 0)
+                for (File file : new File(args[2]).listFiles()) file.delete();
+            String answer = steps.run(step);
             System.out.println("step " + String.join(" ", step) + " -> " + answer.trim());
             if (step[0].equals("shrink") && answer.contains("changed=1")) {
                 System.out.println("restarted " + Installer.restarted(new File(args[2])));

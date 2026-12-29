@@ -22,8 +22,8 @@ final class Report {
     }
 
     private static final long GB = 1000L * 1000 * 1000;
-    /** What Android keeps free, and the least that Linux needs. */
-    static final long ANDROID_SPARE = 32 * GB, LINUX_LEAST = 32 * GB;
+    /** What Android keeps on top of what it uses now, and the least that Linux needs. */
+    static final long ANDROID_SPARE = 16 * GB, LINUX_LEAST = 32 * GB;
 
     final List<Row> rows = new ArrayList<>();
     final Map<String, String> found;
@@ -45,10 +45,10 @@ final class Report {
         this.found = found;
         handheld = Handheld.find(known, model, chip);
         add(handheld != null ? State.GOOD : State.BAD, "Handheld",
-            model + ", " + chip + (handheld != null ? "" : ". Known so far: " + Handheld.names(known) + "."));
+            handheld != null ? handheld.name : model + ", " + chip + ", unknown");
 
         boolean root = is("uid", "0");
-        add(root ? State.GOOD : State.BAD, "Admin access", root ? "Works without rooting" : "Not granted");
+        add(root ? State.GOOD : State.BAD, "Root", root ? "Available" : "Not available");
 
         bootMenu();
         table();
@@ -63,19 +63,32 @@ final class Report {
         return true;
     }
 
+    /** What the person can do if this isn't ready. */
+    String advice() {
+        if (handheld == null) return "This handheld isn't supported yet.";
+        for (Row row : rows) if (row.state == State.BAD && !row.title.equals("Space")) return "Open Debug to see why.";
+        return "Free up " + gb(LINUX_LEAST - most()) + " in Android.";
+    }
+
     /** Whether there is a Linux that would be replaced. */
     boolean replaces() {
         return hasLinux(after());
     }
 
-    /** The most that Linux can get. */
-    long most() {
-        return replaces() ? number("after_size") : number("data_size") - number("data_used") - ANDROID_SPARE;
+    /** Whether an earlier install had Android make room and then stopped. Linux gets just that then, as Android can't grow again. */
+    boolean shrunk() {
+        return !replaces() && unused() >= LINUX_LEAST;
     }
 
-    /** What Android keeps if Linux gets this much. */
-    long androidKeeps(long linux) {
-        return number("data_size") - linux;
+    /** What Android's partition has behind its storage. */
+    private long unused() {
+        long blocks = number("f2fs_blocks");
+        return blocks > 0 ? number("userdata_size") - blocks * 4096 : 0;
+    }
+
+    /** What Linux gets. */
+    long most() {
+        return replaces() ? number("after_size") : shrunk() ? unused() : number("data_size") - number("data_used") - ANDROID_SPARE;
     }
 
     private static boolean hasLinux(List<String> after) {
@@ -89,15 +102,15 @@ final class Report {
             return;
         }
         boolean there = is("abl_a", "OpenABL") && is("abl_b", "OpenABL");
-        add(State.GOOD, "Boot menu", there ? "OpenABL is already installed" : "Can be installed or updated");
+        add(State.GOOD, "Boot menu", there ? "OpenABL" : "Can be installed");
     }
 
     private void table() {
-        if (!is("table", "good")) add(State.BAD, "Partition table", get("table"));
-        else if (!is("userdatas", "1")) add(State.BAD, "Partition table", "Android's storage was not found in it");
-        else if (!is("write_disk", "yes")) add(State.BAD, "Partition table", "Can't be written: " + get("write_disk"));
-        else if (number("free_slots") + after().size() < 3) add(State.BAD, "Partition table", "Has no room for Linux");
-        else add(State.GOOD, "Partition table", "Both copies are good, and it can be changed");
+        if (!is("table", "good")) add(State.BAD, "Partitions", get("table"));
+        else if (!is("userdatas", "1")) add(State.BAD, "Partitions", "Android storage not found");
+        else if (!is("write_disk", "yes")) add(State.BAD, "Partitions", "Can't be written: " + get("write_disk"));
+        else if (number("free_slots") + after().size() < 3) add(State.BAD, "Partitions", "Full");
+        else add(State.GOOD, "Partitions", "Good");
     }
 
     private List<String> after() {
@@ -110,14 +123,14 @@ final class Report {
         List<String> after = after();
         if (after.isEmpty()) {
             boolean known = found.containsKey("after_userdata");
-            add(known ? State.GOOD : State.BAD, "Linux on this handheld", known ? "None" : "Unknown");
+            add(known ? State.GOOD : State.BAD, "Installed system", known ? "None" : "Unknown");
             return false;
         }
         if (hasLinux(after)) {
-            add(State.NOTE, "Linux on this handheld", "Found, " + gb(number("after_size")) + ". It would be erased and replaced.");
+            add(State.NOTE, "Installed system", gb(number("after_size")) + ", gets erased");
             return true;
         }
-        add(State.BAD, "Linux on this handheld", "Unknown partitions: " + String.join(", ", after));
+        add(State.BAD, "Installed system", "Unknown partitions: " + String.join(", ", after));
         return false;
     }
 
@@ -126,25 +139,25 @@ final class Report {
         State bad = linux ? State.NOTE : State.BAD;
         String map = get("data_map");
         long section = number("f2fs_section"), blocks = number("f2fs_blocks");
-        if (!is("data_type", "f2fs")) add(bad, "Android's storage", "Is " + get("data_type") + ", not F2FS");
-        else if (!map.equals("encrypted") && !map.equals("direct")) add(bad, "Android's storage", "Unknown layout: " + map);
+        if (!is("data_type", "f2fs")) add(bad, "Android storage", "Is " + get("data_type") + ", not F2FS");
+        else if (!map.equals("encrypted") && !map.equals("direct")) add(bad, "Android storage", "Unknown layout: " + map);
         else if (!is("f2fs_copies", "same") || section <= 0 || blocks <= 0)
-            add(bad, "Android's storage", "Its description is damaged or unknown");
-        else add(State.GOOD, "Android's storage", "F2FS, " + gb(number("data_size")) + ", " + gb(number("data_used")) + " used");
+            add(bad, "Android storage", "Damaged or unknown");
+        else add(State.GOOD, "Android storage", Math.round((double) number("data_used") / GB) + " of " + gb(number("data_size")) + " used");
     }
 
     private void shrink(boolean linux) {
         boolean works = is("shrink", "yes");
         // Replacing a Linux doesn't need it.
-        add(works ? State.GOOD : linux ? State.NOTE : State.BAD, "Shrinking Android",
-            works ? "Android can shrink and keep its data" : "Refused: " + get("shrink"));
+        add(works ? State.GOOD : linux ? State.NOTE : State.BAD, "Shrinking",
+            works ? "Supported" : "Refused: " + get("shrink"));
     }
 
     private void room(boolean linux) {
         long size = most();
         boolean enough = size >= LINUX_LEAST;
-        add(enough ? State.GOOD : State.BAD, "Space for Linux",
-            linux ? gb(size) + ", the same as now" : enough ? "Up to " + gb(size) : "Free up " + gb(LINUX_LEAST - size) + " in Android first");
+        add(enough ? State.GOOD : State.BAD, "Space",
+            enough ? gb(size) : gb(LINUX_LEAST - size) + " too little");
     }
 
     private void add(State state, String title, String text) {

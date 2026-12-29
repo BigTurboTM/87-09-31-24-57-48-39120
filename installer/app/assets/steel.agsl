@@ -1,0 +1,92 @@
+// What the installer looks like: a ribbon of steel that waves under a sheet of acrylic, and panes of glass on it.
+// Steel.java draws with this. Lengths are in dp.
+uniform float2 origin;  // where the drawn view is on the screen, in pixels
+uniform float2 size;    // the screen's size
+uniform float density;
+uniform float t;        // seconds
+uniform float dark;     // 1 in Android's dark mode, else 0
+uniform float glassy;   // 0 draws the acrylic, 1 a pane
+uniform float4 pane;    // its middle and half its size
+uniform float4 tint;
+uniform float2 filled;
+uniform float4 fill;
+
+// 1 at 0 and next to nothing beyond 3. Some chips can't take exp() of anything far below 0.
+float bell(float x) {
+    return exp(-min(x * x, 40.0));
+}
+
+float hash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+// Where the ribbon runs, from waves that all go the same way. The longer one is, the more it weighs.
+float wave(float x, float t, float later) {
+    return 0.62 * sin(1.32 * x - t + later) + 0.27 * sin(2.31 * x - 1.3 * t + later * 1.9 + 0.8) + 0.11 * sin(3.9 * x - 1.7 * t + later * 3.1 + 2.1);
+}
+
+// What lies under the acrylic: a ribbon of steel that waves below the texts, in one light from the upper left. Its folds
+// share one wave, each a little later than the one before, so that it twists where they meet.
+vec3 ground(vec2 p, vec2 size, float t, float soft) {
+    vec2 u = p / size.y;
+    vec3 high = mix(vec3(0.905, 0.915, 0.927), vec3(0.176, 0.186, 0.200), dark);
+    vec3 low = mix(vec3(0.715, 0.734, 0.756), vec3(0.098, 0.104, 0.113), dark);
+    vec3 shade = mix(vec3(0.440, 0.466, 0.498), vec3(0.026, 0.028, 0.032), dark);
+    vec3 lit = mix(vec3(0.965, 0.972, 0.980), vec3(0.470, 0.492, 0.522), dark);
+    vec3 c = mix(high, low, smoothstep(0.0, 1.0, u.y));
+    t *= 0.115;
+    for (float i = 0.0; i < 7.0; i++) {
+        float k = i / 6.0, later = k * 1.05, e = 0.01;
+        float slope = -0.150 * (wave(u.x + e, t, later) - wave(u.x - e, t, later)) / (2.0 * e);
+        float y = 0.790 + 0.100 * (k - 0.5) - 0.150 * wave(u.x, t, later);
+        float d = (u.y - y) / sqrt(1.0 + slope * slope), w = 0.0018 + soft;
+        float face = clamp(0.46 - 1.9 * slope, 0.0, 1.0);
+        c = mix(c, mix(shade, lit, face), 0.38 * smoothstep(-w, w, d) * exp(-max(d, 0.0) / 0.17));
+        c += mix(0.13, 0.17, dark) * (0.25 + face) * bell(d / w) * 0.0018 / w;
+    }
+    return c;
+}
+
+// The acrylic over it, with a grain like fine snow.
+vec3 acrylic(vec2 p, vec2 size, float t) {
+    vec3 c = ground(p, size, t, 0.0009);
+    float grain = hash(floor(p * 2.5)), speck = hash(floor(p * 1.25) + 71.0);
+    return c + ((grain - 0.5) * 0.070 + step(0.978, speck) * 0.060) * mix(1.0, 0.55, dark);
+}
+
+// A pane of glass, the same as in our desktop: it bends what is behind it at its edges and has a line of light there.
+// tint is its color, and how much of it there is. fill colors the part between filled.x and filled.y, counted from the left
+// edge. A pane that is high is a card, which spreads the light instead, and a very thin one is a bar.
+vec4 glass(vec2 p, vec2 middle, vec2 half_size, vec2 size, float t, vec4 tint, vec2 filled, vec4 fill) {
+    vec2 q = p - middle;
+    float radius = min(half_size.y, 20.0);
+    vec2 aq = abs(q) - half_size, a = aq + radius;
+    float d = min(max(a.x, a.y), 0.0) + length(max(a, vec2(0.0))) - radius;
+    if (d > 1.0) return vec4(0.0);
+    float card = step(24.0, half_size.y), bar = step(half_size.y, 6.0);
+    float bevel = min(17.0, half_size.y), k = clamp(1.0 + d / bevel, 0.0, 1.0);
+    vec2 n = normalize(max(aq + max(radius, bevel + 1.0), vec2(0.001))) * vec2(q.x < 0.0 ? -1.0 : 1.0, q.y < 0.0 ? -1.0 : 1.0);
+    vec2 bent = -n * 36.0 * (1.0 - card) * (1.0 - bar) * (1.0 - sqrt(max(1.0 - k * k, 0.0)));
+    vec3 c = ground(p + bent, size, t, mix(0.004, 0.070, card));
+    // Colors bend a little differently.
+    if (card + bar < 0.5) {
+        c.r = ground(p + bent * 0.88, size, t, 0.004).r;
+        c.b = ground(p + bent * 1.12, size, t, 0.004).b;
+    }
+    // White is dimmed the most, so that white text can always be read.
+    c = mix(c * (1.0 - 0.2 * c * (1.0 - card)), tint.rgb, tint.a);
+    float x = q.x + half_size.x;
+    c = mix(c, fill.rgb, fill.a * smoothstep(-0.5, 0.5, x - filled.x) * (1.0 - smoothstep(-0.5, 0.5, x - filled.y)));
+    // A thin line of light on the edges toward and away from the light.
+    float facing = dot(n, vec2(-0.53, -0.848)), line = clamp(1.0 + (d + 0.9) * 0.9, 0.0, 1.0);
+    c += (1.0 - bar) * (line * (0.07 + (facing > 0.0 ? 0.42 : 0.24) * facing * facing) + k * k * k * 0.05 * (0.6 + facing));
+    return vec4(c, 1.0) * clamp(0.5 - d * 2.5, 0.0, 1.0);
+}
+
+half4 main(float2 at) {
+    vec2 p = (at + origin) / density;
+    if (glassy > 0.5) return half4(glass(p, pane.xy, pane.zw, size, t, tint, filled, fill));
+    return half4(half3(acrylic(p, size, t)), 1.0);
+}

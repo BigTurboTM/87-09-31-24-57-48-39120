@@ -30,6 +30,8 @@ while [ $((round += 1)) -le "$rounds" ]; do
     wait
     until umount /data 2>/dev/null; do sleep 1; done
     check=good
+    # Nor does the kernel remember old checkpoints, as it does here if something like udev has the disk open.
+    blockdev --flushbufs "$part"
     fsck.f2fs "$part" >/dev/fsck.txt 2>&1 || check=bad
     mount -t f2fs -o discard "$part" /data || { echo "FAIL: mount after the shrink"; bad=1; }
     again=$("$install" shrink "$start" $((64 * MIB)) $((64 * MIB)) test)
@@ -38,6 +40,7 @@ while [ $((round += 1)) -le "$rounds" ]; do
     status=$(cat /sys/fs/f2fs/"${part##*/}"/stat/sb_status 2>/dev/null)
     after=$(cat /data/$((files - 1)) "/data/$files" | sha256sum)
     umount /data
+    blockdev --flushbufs "$part"
     fsck.f2fs "$part" >>/dev/fsck.txt 2>&1 || check=bad
     echo "$round: $answer then $again status=$status files=$([ "$before" = "$after" ] && echo same || echo CHANGED) fsck=$check"
     case $answer$again$check$status in

@@ -83,7 +83,7 @@ class Table(unittest.TestCase):
 class Report(unittest.TestCase):
     STOCK = {
         "uid": 0, "data_type": "f2fs", "data_map": "encrypted", "data_size": 230 * GB, "data_used": 60 * GB,
-        "f2fs_blocks": 512 * 100, "f2fs_section": 512, "f2fs_copies": "same", "shrink": "yes",
+        "f2fs_blocks": 230 * GB // 4096, "userdata_size": 230 * GB, "f2fs_section": 512, "f2fs_copies": "same", "shrink": "yes",
         "disk_size": 256 * GB, "table": "good", "free_slots": 40, "userdatas": 1, "after_userdata": "", "after_size": 0,
         "write_disk": "yes", "write_abl_a": "yes", "write_abl_b": "yes", "write_misc": "yes", "abl_a": "other",
         "abl_b": "other", "end": 1,
@@ -111,13 +111,13 @@ class Report(unittest.TestCase):
         rows, verdict = self.report()
         self.assertEqual(verdict, "READY")
         self.assertEqual({state for state, _ in rows.values()}, {"GOOD"})
-        self.assertEqual(rows["Space for Linux"][1], "Up to 138 GB")
+        self.assertEqual(rows["Space"][1], "154 GB")
 
     def test_linux_is_replaced(self):
         linux = dict(after_userdata="ARMADA,ARMADA_BOOT,ARMADA_ROOT", after_size=120 * GB)
         rows, verdict = self.report(**linux)
-        self.assertEqual((rows["Linux on this handheld"][0], verdict), ("NOTE", "READY"))
-        self.assertEqual(rows["Space for Linux"][1], "120 GB, the same as now")
+        self.assertEqual((rows["Installed system"][0], verdict), ("NOTE", "READY"))
+        self.assertEqual(rows["Space"][1], "120 GB")
         # Neither shrinking nor free space in Android is needed then.
         self.assertEqual(self.report(**linux, shrink="Permission denied", data_used=229 * GB)[1], "READY")
 
@@ -125,22 +125,29 @@ class Report(unittest.TestCase):
         # What a real one answered, on AYN's firmware 1.0.0.377.
         rows, verdict = self.report(answer=(INSTALLER / "test/thor-answer.txt").read_text())
         self.assertEqual(verdict, "READY", rows)
-        self.assertEqual(rows["Space for Linux"][1], "907 GB, the same as now")
+        self.assertEqual(rows["Space"][1], "907 GB")
+
+    def test_android_was_shrunk_before(self):
+        # The same Thor without Linux, after an install that stopped once Android had made room.
+        rows, verdict = self.report(answer=(INSTALLER / "test/thor-shrunk-answer.txt").read_text())
+        self.assertEqual(verdict, "READY", rows)
+        self.assertEqual(rows["Space"], ("GOOD", "972 GB"))
 
     def test_refusals(self):
         self.refuses("Handheld", model="AYN Thor Lite", chip="SM8250")
-        self.refuses("Admin access", uid=2000)
+        self.refuses("Root", uid=2000)
         self.refuses("Boot menu", write_abl_b="Permission denied")
-        self.refuses("Partition table", table="copies differ")
-        self.refuses("Partition table", free_slots=2)
-        self.refuses("Partition table", write_disk=None)
-        self.refuses("Linux on this handheld", after_userdata="something", after_size=GB)
-        self.refuses("Linux on this handheld", after_userdata=None)
-        self.refuses("Android's storage", data_type="ext4")
-        self.refuses("Android's storage", data_map="partial")
-        self.refuses("Android's storage", f2fs_blocks=0)
-        self.refuses("Shrinking Android", shrink="Inappropriate ioctl for device")
-        self.refuses("Space for Linux", data_used=200 * GB)
+        self.refuses("Partitions", table="copies differ")
+        self.refuses("Partitions", free_slots=2)
+        self.refuses("Partitions", write_disk=None)
+        self.refuses("Installed system", after_userdata="something", after_size=GB)
+        self.refuses("Installed system", after_userdata=None)
+        self.refuses("Android storage", data_type="ext4")
+        self.refuses("Android storage", data_map="partial")
+        self.refuses("Android storage", f2fs_blocks=0)
+        self.refuses("Shrinking", shrink="Inappropriate ioctl for device")
+        self.refuses("Space", data_used=183 * GB)
+        self.assertEqual(self.report(data_used=182 * GB)[1], "READY")
 
     def test_cut_off_answer(self):
         for answer in "", "uid=0|table=go", "sh: not found\n":

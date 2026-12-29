@@ -144,7 +144,7 @@ static int open_again(const char *node, int fd)
 static void read_or_fail(int fd, void *data, size_t size, uint64_t at)
 {
 	if (read_at(fd, data, size, at))
-		fail("io", "reading: %s", strerror(errno));
+		fail("io", "reading at %" PRIu64 ": %s", at, strerror(errno));
 }
 
 static void hash(int fd, uint64_t at, uint64_t size, char hex[65])
@@ -981,13 +981,40 @@ static void usage(void)
 	     "save WHAT FILE. LAYOUT is START ESP BOOT, all in bytes");
 }
 
+// The root service on some handhelds cuts off commands after 255 characters. So the app gives a file with the step and its
+// details, a line each and "end" after them, to show that nothing is missing.
+static int read_step(const char *path, char **words, int most)
+{
+	static char text[4096];
+	int fd = open_or_fail(path, O_RDONLY), count = 0;
+	ssize_t size = read(fd, text, sizeof(text) - 1);
+
+	close(fd);
+	if (size < 5 || strcmp(text + size - 5, "\nend\n"))
+		fail("usage", "the step is incomplete");
+	text[size - 4] = 0;
+	for (char *word = text, *end; (end = strchr(word, '\n')); word = end + 1) {
+		*end = 0;
+		if (count == most)
+			fail("usage", "too many details");
+		words[count++] = word;
+	}
+	return count;
+}
+
 int main(int argc, char **argv)
 {
-	const char *step = argc > 1 ? argv[1] : "";
+	char *words[16];
+	const char *step;
 	struct table t;
 	struct layout l;
 
 	umask(077);
+	if (argc == 2 && *argv[1] == '@') {
+		argc = 1 + read_step(argv[1] + 1, words + 1, 15);
+		argv = words;
+	}
+	step = argc > 1 ? argv[1] : "";
 	argc -= 2;
 	argv += 2;
 	if (!strcmp(step, "save") && argc == 2) {
@@ -1008,6 +1035,13 @@ int main(int argc, char **argv)
 		open_disk(O_RDONLY);
 		load_table(&t);
 		l = make_layout(&t, 0, number(argv[0]), number(argv[1]), number(argv[2]));
+		// An earlier try may have shrunk Android's storage already. It can't grow again, so Linux gets all that is free.
+		if (!l.replaces) {
+			uint64_t free_at = up(l.userdata_at + read_f2fs().blocks * 4096);
+			// The place was rounded down, so asking for just that much comes out a little before it.
+			if (free_at <= l.at[ESP] + MIB)
+				l = make_layout(&t, free_at, 0, number(argv[1]), number(argv[2]));
+		}
 		if (l.size[ROOT] < root)
 			fail("small", "%" PRIu64, l.size[ROOT]);
 		put("mode", "%s", l.replaces ? "replace" : "new");

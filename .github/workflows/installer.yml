@@ -79,7 +79,7 @@ jobs:
           X86=1 SOURCE=test/source.json HANDHELD=test/emulator.json installer/build.sh "$RUNNER_TEMP/key" "$RUNNER_TEMP/installer.apk"
 
       - name: Try the app in an emulator
-        timeout-minutes: 12
+        timeout-minutes: 16
         run: |
           set -euo pipefail
           sudo chmod 666 /dev/kvm

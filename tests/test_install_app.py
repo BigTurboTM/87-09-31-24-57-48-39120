@@ -104,9 +104,13 @@ class Install(unittest.TestCase):
         shared = tempfile.TemporaryDirectory()
         cls.addClassCleanup(shared.cleanup)
         cls.classes = Path(shared.name) / "classes"
-        cls.helper = Path(shared.name) / "install"
+        # As long as where Android puts it.
+        cls.helper = Path(shared.name).resolve() / "lib"
+        cls.helper /= "x" * (116 - len(str(cls.helper)) - len("//install"))
+        cls.helper.mkdir(parents=True)
+        cls.helper /= "install"
         plain = [path for path in SOURCE.glob("*.java") if "import android" not in path.read_text(encoding="utf-8")]
-        subprocess.run(["javac", "--release", "11", "-Xlint:all,-options,-deprecation", "-Werror", "-d", cls.classes, *plain, INSTALLER / "test/RunInstall.java"], check=True, env=ENV)
+        subprocess.run(["javac", "--release", "11", "-Xlint:all,-options,-deprecation", "-Werror", "-d", cls.classes, *plain, INSTALLER / "test/RunInstall.java", INSTALLER / "test/ThorService.java"], check=True, env=ENV)
         subprocess.run(["cc", "-DTEST", "-O1", "-o", cls.helper, INSTALLER / "helper/install.c"], check=True)
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
         cls.url = f"http://127.0.0.1:{server.server_address[1]}"
@@ -127,11 +131,11 @@ class Install(unittest.TestCase):
     def publish(self, **changes):
         self.parts = publish(**changes)
 
-    def install(self, kill_at=-1, size=80 * MIB):
+    def install(self, kill_at=-1, size=80 * MIB, lose=0):
         done = subprocess.run(["java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-cp", self.classes,
                                "io.github.bigturbotm.installer.RunInstall", self.url, self.helper, self.folder / "app", self.menu,
                                digest(self.menu.read_bytes())[7:], str(size), str(kill_at)],
-                              capture_output=True, text=True, env=dict(ENV, TEST_DIR=str(self.folder), SECTOR=str(SECTOR)))
+                              capture_output=True, text=True, env=dict(ENV, TEST_DIR=str(self.folder), SECTOR=str(SECTOR), LOSE=str(lose)))
         self.assertEqual(done.stderr, "")
         self.steps = [line.split()[1] for line in done.stdout.splitlines() if line.startswith("step ")]
         self.output = done.stdout.splitlines()
@@ -139,7 +143,7 @@ class Install(unittest.TestCase):
             # Android restarted and started the install again, which doesn't know the size any more.
             self.assertEqual(self.output[-1], "restarted true")
             steps, output = self.steps, self.output
-            result = self.install(kill_at - len(steps) if kill_at >= 0 else -1, 0)
+            result = self.install(kill_at - len(steps) if kill_at >= 0 else -1, 0, lose)
             self.steps, self.output = steps + self.steps, output + self.output
             return result
         return self.output[-1] if done.returncode == 0 else "killed"
@@ -209,6 +213,15 @@ class Install(unittest.TestCase):
                 self.assertGreater(kills, 15)
                 self.check(disk, self.FIRST)
 
+    def test_begun_again_after_android_was_shrunk(self):
+        """What the first try knew is gone, but Android has made room already."""
+        disk = Disk(self.folder)
+        self.fill(disk, self.FIRST)
+        disk.f2fs((self.FIRST - UD) // 512 * 512)
+        self.assertEqual(self.install(size=40 * MIB), "installed")
+        self.assertNotIn("restarted true", self.output)
+        self.check(disk, UD + (self.FIRST - UD) // 512 * 512)
+
     def test_finished_pieces_are_not_downloaded_again(self):
         Disk(self.folder)
         self.install()
@@ -242,6 +255,17 @@ class Install(unittest.TestCase):
         self.publish()
         self.assertEqual(self.install(), "installed")
         self.check(disk, self.FIRST)
+
+    def test_its_files_disappear(self):
+        """What was downloaded is gone before it could be written. It is fetched again, but not forever."""
+        disk = Disk(self.folder)
+        self.assertEqual(self.install(lose=2), "installed")
+        self.check(disk, self.FIRST)
+        self.setUp()
+        disk = Disk(self.folder)
+        result = self.install(lose=100)
+        self.assertTrue(result.startswith("problem lost:"), result)
+        self.assertEqual(disk.copy(False), disk.parts)
 
     def test_connection_breaks_off(self):
         disk = Disk(self.folder)

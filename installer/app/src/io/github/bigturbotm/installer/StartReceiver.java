@@ -11,7 +11,19 @@ public final class StartReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()) || !Installer.begun(App.folder(context))) return;
         if (Installer.restarted(App.folder(context))) {
+            InstallService.status = new InstallService.Status("Getting ready", 0, 0, null, true);
             context.startForegroundService(new Intent(context, InstallService.class));
+            PendingResult result = goAsync();
+            new Thread(() -> {
+                try {
+                    // Android doesn't let an app come to the front by itself.
+                    Root.run("am start --display 0 -n " + context.getPackageName() + "/" + MainActivity.class.getName());
+                } catch (Root.Refused e) {
+                    // The install says so itself.
+                } finally {
+                    result.finish();
+                }
+            }).start();
             return;
         }
         PendingResult result = goAsync();
