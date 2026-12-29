@@ -1,0 +1,542 @@
+diff --git a/src/layout/floating.rs b/src/layout/floating.rs
+index d102f40..2139c84 100644
+--- a/src/layout/floating.rs
++++ b/src/layout/floating.rs
+@@ -5,6 +5,7 @@ use std::rc::Rc;
+ use niri_config::utils::MergeWith as _;
+ use niri_config::{PresetSize, RelativeTo};
+ use niri_ipc::{PositionChange, SizeChange, WindowLayout};
++use smithay::backend::renderer::element::Kind;
+ use smithay::backend::renderer::gles::GlesRenderer;
+ use smithay::utils::{Logical, Point, Rectangle, Scale, Serial, Size};
+ 
+@@ -18,6 +19,7 @@ use super::{
+ use crate::animation::{Animation, Clock};
+ use crate::niri_render_elements;
+ use crate::render_helpers::renderer::NiriRenderer;
++use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
+ use crate::render_helpers::xray::XrayPos;
+ use crate::render_helpers::RenderCtx;
+ use crate::utils::transaction::TransactionBlocker;
+@@ -30,6 +32,9 @@ use crate::window::ResolvedWindowRules;
+ /// By how many logical pixels the directional move commands move floating windows.
+ pub const DIRECTIONAL_MOVE_PX: f64 = 50.;
+ 
++/// How dark the screen gets behind Android's prompts.
++const PROMPT_DIM: f32 = 0.4;
++
+ /// Space for floating windows.
+ #[derive(Debug)]
+ pub struct FloatingSpace<W: LayoutElement> {
+@@ -53,6 +58,12 @@ pub struct FloatingSpace<W: LayoutElement> {
+     /// Windows in the closing animation.
+     closing_windows: Vec<ClosingWindow>,
+ 
++    /// How much of the dim behind Android's prompts shows, from 0 to 1.
++    prompt_dim: Option<Animation>,
++
++    /// What dims the screen.
++    prompt_dim_buffer: SolidColorBuffer,
++
+     /// View size for this space.
+     view_size: Size<f64, Logical>,
+ 
+@@ -73,6 +84,7 @@ niri_render_elements! {
+     FloatingSpaceRenderElement<R> => {
+         Tile = TileRenderElement<R>,
+         ClosingWindow = ClosingWindowRenderElement,
++        PromptDim = SolidColorRenderElement,
+     }
+ }
+ 
+@@ -213,6 +225,8 @@ impl<W: LayoutElement> FloatingSpace<W> {
+             active_window_id: None,
+             interactive_resize: None,
+             closing_windows: Vec::new(),
++            prompt_dim: None,
++            prompt_dim_buffer: SolidColorBuffer::new(view_size, [0., 0., 0., 1.]),
+             view_size,
+             working_area,
+             scale,
+@@ -234,6 +248,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
+             data.update_config(working_area);
+         }
+ 
++        self.prompt_dim_buffer.resize(view_size);
+         self.view_size = view_size;
+         self.working_area = working_area;
+         self.scale = scale;
+@@ -255,10 +270,43 @@ impl<W: LayoutElement> FloatingSpace<W> {
+             closing.advance_animations();
+             closing.are_animations_ongoing()
+         });
++
++        self.advance_prompt_dim();
++    }
++
++    /// Fades the dim in with the first prompt, and out after the last one.
++    fn advance_prompt_dim(&mut self) {
++        let has_prompt = self.tiles.iter().any(|tile| tile.window().is_prompt());
++        let to = if has_prompt { 1. } else { 0. };
++        let (now, was) = match &self.prompt_dim {
++            Some(anim) => (anim.clamped_value(), anim.to()),
++            None => (0., 0.),
++        };
++        if to != was {
++            let config = self.options.animations.window_open.anim;
++            self.prompt_dim = Some(Animation::new(self.clock.clone(), now, to, 0., config));
++        } else if to == 0. && self.prompt_dim.as_ref().is_some_and(Animation::is_done) {
++            self.prompt_dim = None;
++        }
++    }
++
++    /// Whether there is anything for render_prompts() to draw.
++    pub fn shows_prompts(&self) -> bool {
++        self.prompt_dim.is_some() || self.tiles.iter().any(|tile| tile.window().is_prompt())
++    }
++
++    /// Where a prompt goes: the middle of the screen's bottom edge, whatever else is there.
++    ///
++    /// Android's screen has the size of the Thor's top screen, so there that is all of it.
++    fn prompt_pos(view_size: Size<f64, Logical>, tile: &Tile<W>) -> Point<f64, Logical> {
++        let size = tile.tile_size();
++        Point::from(((view_size.w - size.w) / 2., view_size.h - size.h))
+     }
+ 
+     pub fn are_animations_ongoing(&self) -> bool {
+-        self.tiles.iter().any(Tile::are_animations_ongoing) || !self.closing_windows.is_empty()
++        self.tiles.iter().any(Tile::are_animations_ongoing)
++            || !self.closing_windows.is_empty()
++            || self.prompt_dim.as_ref().is_some_and(|anim| !anim.is_done())
+     }
+ 
+     pub fn are_transitions_ongoing(&self) -> bool {
+@@ -286,15 +334,23 @@ impl<W: LayoutElement> FloatingSpace<W> {
+     }
+ 
+     pub fn tiles_with_offsets(&self) -> impl Iterator<Item = (&Tile<W>, Point<f64, Logical>)> + '_ {
+-        let offsets = self.data.iter().map(|d| d.logical_pos);
+-        zip(&self.tiles, offsets)
++        let view_size = self.view_size;
++        zip(&self.tiles, &self.data).map(move |(tile, data)| {
++            let is_prompt = tile.window().is_prompt();
++            let prompt_pos = is_prompt.then(|| Self::prompt_pos(view_size, tile));
++            (tile, prompt_pos.unwrap_or(data.logical_pos))
++        })
+     }
+ 
+     pub fn tiles_with_offsets_mut(
+         &mut self,
+     ) -> impl Iterator<Item = (&mut Tile<W>, Point<f64, Logical>)> + '_ {
+-        let offsets = self.data.iter().map(|d| d.logical_pos);
+-        zip(&mut self.tiles, offsets)
++        let view_size = self.view_size;
++        zip(&mut self.tiles, &self.data).map(move |(tile, data)| {
++            let is_prompt = tile.window().is_prompt();
++            let prompt_pos = is_prompt.then(|| Self::prompt_pos(view_size, tile));
++            (tile, prompt_pos.unwrap_or(data.logical_pos))
++        })
+     }
+ 
+     pub fn tiles_with_render_positions(
+@@ -556,6 +612,11 @@ impl<W: LayoutElement> FloatingSpace<W> {
+             return;
+         };
+ 
++        // Android has moved its prompt away by itself.
++        if tile.window().is_prompt() {
++            return;
++        }
++
+         let tile_size = tile.tile_size();
+ 
+         self.start_close_animation_for_tile(renderer, snapshot, tile_size, tile_pos, blocker);
+@@ -684,7 +745,10 @@ impl<W: LayoutElement> FloatingSpace<W> {
+             return false;
+         };
+ 
+-        self.tiles[idx].start_open_animation();
++        // Android moves its prompts in by itself.
++        if !self.tiles[idx].window().is_prompt() {
++            self.tiles[idx].start_open_animation();
++        }
+         true
+     }
+ 
+@@ -1075,6 +1139,11 @@ impl<W: LayoutElement> FloatingSpace<W> {
+ 
+         let active = self.active_window_id.clone();
+         for (tile, tile_pos) in self.tiles_with_render_positions() {
++            // These are in render_prompts().
++            if tile.window().is_prompt() {
++                continue;
++            }
++
+             // For the active tile, draw the focus ring.
+             let focus_ring = focus_ring && Some(tile.window().id()) == active.as_ref();
+ 
+@@ -1085,6 +1154,33 @@ impl<W: LayoutElement> FloatingSpace<W> {
+         }
+     }
+ 
++    /// Draws Android's prompts, and the dim behind them.
++    pub fn render_prompts<R: NiriRenderer>(
++        &self,
++        mut ctx: RenderCtx<R>,
++        xray_pos: XrayPos,
++        push: &mut dyn FnMut(FloatingSpaceRenderElement<R>),
++    ) {
++        for (tile, tile_pos) in self.tiles_with_render_positions() {
++            if tile.window().is_prompt() {
++                let xray_pos = xray_pos.offset(tile_pos);
++                tile.render(ctx.r(), tile_pos, xray_pos, false, &mut |elem| {
++                    push(elem.into())
++                });
++            }
++        }
++
++        if let Some(anim) = &self.prompt_dim {
++            let elem = SolidColorRenderElement::from_buffer(
++                &self.prompt_dim_buffer,
++                Point::from((0., 0.)),
++                anim.clamped_value().clamp(0., 1.) as f32 * PROMPT_DIM,
++                Kind::Unspecified,
++            );
++            push(elem.into());
++        }
++    }
++
+     pub fn interactive_resize_begin(&mut self, window: W::Id, edges: ResizeEdge) -> bool {
+         if self.interactive_resize.is_some() {
+             return false;
+diff --git a/src/layout/mod.rs b/src/layout/mod.rs
+index 8b6ef16..76ea76c 100644
+--- a/src/layout/mod.rs
++++ b/src/layout/mod.rs
+@@ -151,6 +151,11 @@ pub trait LayoutElement {
+         self.size()
+     }
+ 
++    /// Whether this is one of Android's own prompts, which goes over everything on the screen.
++    fn is_prompt(&self) -> bool {
++        false
++    }
++
+     /// Returns the location of the element's buffer relative to the element's visual geometry.
+     ///
+     /// I.e. if the element has CSD shadows, its buffer location will have negative coordinates.
+diff --git a/src/layout/monitor.rs b/src/layout/monitor.rs
+index 83f47cc..fe3c494 100644
+--- a/src/layout/monitor.rs
++++ b/src/layout/monitor.rs
+@@ -1643,6 +1643,35 @@ impl<W: LayoutElement> Monitor<W> {
+         ws.render_above_top_layer()
+     }
+ 
++    /// Whether Android's prompts go above the top layer, that is over the desktop's own panels.
++    ///
++    /// Like fullscreen windows, only while the view is stationary.
++    pub fn prompts_above_top_layer(&self) -> bool {
++        self.workspace_switch.is_none()
++            && self.overview_progress.is_none()
++            && self.workspaces[self.active_workspace_idx].shows_prompts()
++    }
++
++    /// Draws the prompts that go above the top layer.
++    pub fn render_prompts<R: NiriRenderer>(
++        &self,
++        ctx: RenderCtx<R>,
++        push: &mut dyn FnMut(WorkspaceRenderElement<R>),
++    ) {
++        if self.prompts_above_top_layer() {
++            let ws = &self.workspaces[self.active_workspace_idx];
++            ws.render_prompts(ctx, XrayPos::default(), push);
++        }
++    }
++
++    /// Whether one of the prompts above the top layer is at this position.
++    pub fn is_prompt_under(&self, pos_within_output: Point<f64, Logical>) -> bool {
++        self.prompts_above_top_layer()
++            && self
++                .window_under(pos_within_output)
++                .is_some_and(|(win, _)| win.is_prompt())
++    }
++
+     pub fn render_insert_hint_between_workspaces<R: NiriRenderer>(
+         &self,
+         renderer: &mut R,
+@@ -1736,6 +1765,9 @@ impl<W: LayoutElement> Monitor<W> {
+ 
+             let xray_pos = XrayPos::new(geo.loc, zoom);
+ 
++            if !self.prompts_above_top_layer() {
++                ws.render_prompts(ctx.r(), xray_pos, push!());
++            }
+             ws.render_floating(ctx.r(), xray_pos, focus_ring, push!());
+ 
+             if let Some(loc) = insert_hint_render_loc {
+diff --git a/src/layout/workspace.rs b/src/layout/workspace.rs
+index 0c6e604..b4cbc89 100644
+--- a/src/layout/workspace.rs
++++ b/src/layout/workspace.rs
+@@ -1659,6 +1659,23 @@ impl<W: LayoutElement> Workspace<W> {
+             });
+     }
+ 
++    /// Whether Android's prompts show here, or the dim that they leave behind.
++    pub fn shows_prompts(&self) -> bool {
++        self.is_floating_visible() && self.floating.shows_prompts()
++    }
++
++    pub fn render_prompts<R: NiriRenderer>(
++        &self,
++        ctx: RenderCtx<R>,
++        xray_pos: XrayPos,
++        push: &mut dyn FnMut(WorkspaceRenderElement<R>),
++    ) {
++        if self.shows_prompts() {
++            self.floating
++                .render_prompts(ctx, xray_pos, &mut |elem| push(elem.into()));
++        }
++    }
++
+     pub fn render_shadow<R: NiriRenderer>(
+         &self,
+         renderer: &mut R,
+diff --git a/src/niri.rs b/src/niri.rs
+index b2d7833..82bee3a 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -139,7 +139,7 @@ use crate::ipc::server::IpcServer;
+ use crate::layer::mapped::LayerSurfaceRenderElement;
+ use crate::layer::MappedLayer;
+ use crate::layout::tile::TileRenderElement;
+-use crate::layout::workspace::{Workspace, WorkspaceId};
++use crate::layout::workspace::{Workspace, WorkspaceId, WorkspaceRenderElement};
+ use crate::layout::{
+     HitType, Layout, LayoutElement as _, LayoutElementRenderElement, MonitorRenderElement,
+ };
+@@ -3189,7 +3189,7 @@ impl Niri {
+         }
+ 
+         let mon = self.layout.monitor_for_output(output).unwrap();
+-        if mon.render_above_top_layer() {
++        if mon.render_above_top_layer() || mon.is_prompt_under(pos_within_output) {
+             return false;
+         }
+ 
+@@ -3455,6 +3455,10 @@ impl Niri {
+         let mut under =
+             layer_popup_under(Layer::Overlay).or_else(|| layer_toplevel_under(Layer::Overlay));
+ 
++        if mon.is_prompt_under(pos_within_output) {
++            under = under.or_else(window_under);
++        }
++
+         let is_overview_open = self.layout.is_overview_open();
+ 
+         // When rendering above the top layer, we put the regular monitor elements first.
+@@ -4434,6 +4438,9 @@ impl Niri {
+         push_popups_from_layer!(Layer::Overlay);
+         push_normal_from_layer!(Layer::Overlay);
+ 
++        // Android's prompts go over the desktop's panels as well.
++        mon.render_prompts(ctx.r(), &mut |elem| push(elem.into()));
++
+         // When rendering above the top layer, we put the regular monitor elements first.
+         // Otherwise, we will render all layer-shell pop-ups and the top layer on top.
+         if mon.render_above_top_layer() {
+@@ -6588,6 +6595,7 @@ niri_render_elements! {
+ niri_render_elements! {
+     OutputRenderElements<R> => {
+         Monitor = MonitorRenderElement<R>,
++        Prompt = WorkspaceRenderElement<R>,
+         RescaledTile = RescaleRenderElement<TileRenderElement<R>>,
+         LayerSurface = LayerSurfaceRenderElement<R>,
+         RelocatedLayerSurface = CropRenderElement<RelocateRenderElement<RescaleRenderElement<
+diff --git a/src/tests/android.rs b/src/tests/android.rs
+index 905ec04..ab7fac5 100644
+--- a/src/tests/android.rs
++++ b/src/tests/android.rs
+@@ -1,4 +1,13 @@
++use niri_config::Config;
++use smithay::reexports::wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
++use smithay::reexports::wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
++use smithay::utils::Point;
++use wayland_client::protocol::wl_surface::WlSurface;
++
++use super::client::{ClientId, LayerConfigureProps};
+ use super::*;
++use crate::layout::LayoutElement as _;
++use crate::utils::with_toplevel_role;
+ 
+ /// Shows a part of a window that its buffer of 1x1 doesn't have.
+ fn show_too_much(app_id: &str) {
+@@ -32,3 +41,88 @@ fn android_survives_a_wrong_buffer() {
+ fn others_are_disconnected() {
+     show_too_much("thor.check");
+ }
++
++fn open_window(f: &mut Fixture, id: ClientId, app_id: &str, size: (u16, u16)) -> WlSurface {
++    let window = f.client(id).create_window();
++    let surface = window.surface.clone();
++    window.xdg_toplevel.set_app_id(app_id.to_owned());
++    window.commit();
++    f.roundtrip(id);
++
++    let window = f.client(id).window(&surface);
++    window.attach_new_buffer();
++    window.set_size(size.0, size.1);
++    window.ack_last_and_commit();
++    f.double_roundtrip(id);
++    surface
++}
++
++/// The app id of the window that gets a touch here, if any.
++fn app_under(f: &mut Fixture, x: f64, y: f64) -> Option<String> {
++    let under = f.niri().contents_under(Point::from((x, y)));
++    let (window, _) = under.window?;
++    with_toplevel_role(window.toplevel().unwrap(), |role| role.app_id.clone())
++}
++
++#[test]
++fn prompts_cover_the_screen() {
++    // Rules for all windows don't change the prompts.
++    let config = r#"window-rule {
++        geometry-corner-radius 16
++        clip-to-geometry true
++        open-floating false
++        border { on; }
++    }"#;
++    let mut f = Fixture::with_config(Config::parse_mem(config).unwrap());
++    f.add_output(1, (853, 480));
++    let id = f.add_client();
++
++    // The sidebar.
++    let layer = f.client(id).create_layer(None, Layer::Top, "");
++    let surface = layer.surface.clone();
++    layer.set_configure_props(LayerConfigureProps {
++        anchor: Some(Anchor::Left | Anchor::Top | Anchor::Bottom),
++        size: Some((50, 0)),
++        exclusive_zone: Some(50),
++        ..Default::default()
++    });
++    layer.commit();
++    f.roundtrip(id);
++    let layer = f.client(id).layer(&surface);
++    layer.attach_new_buffer();
++    layer.set_size(50, 480);
++    layer.ack_last_and_commit();
++    f.double_roundtrip(id);
++
++    open_window(&mut f, id, "waydroid.com.example", (853, 480));
++    f.niri_complete_animations();
++    let app_size = f.niri().layout.focus().unwrap().window.geometry().size;
++    assert_eq!(app_under(&mut f, 25., 240.), None);
++
++    // It covers the sidebar too, and keeps its size.
++    let prompt = open_window(&mut f, id, "waydroid.prompt", (853, 480));
++    for x in [1., 25., 400., 852.] {
++        for y in [1., 479.] {
++            assert_eq!(app_under(&mut f, x, y).as_deref(), Some("waydroid.prompt"));
++        }
++    }
++    let output = f.niri_output(1);
++    let monitor = f.niri().layout.monitor_for_output(&output).unwrap();
++    assert!(monitor.prompts_above_top_layer());
++    let rules = f.niri().layout.focus().unwrap().rules();
++    assert_eq!(rules.geometry_corner_radius, None);
++    f.niri_complete_animations();
++
++    // The app stays as it was, and the dim goes away after the prompt.
++    let window = f.client(id).window(&prompt);
++    window.attach_null();
++    window.commit();
++    f.double_roundtrip(id);
++    assert_eq!(app_under(&mut f, 25., 240.), None);
++    let focus = f.niri().layout.focus().unwrap();
++    assert_eq!(focus.window.geometry().size, app_size);
++    f.niri_complete_animations();
++    f.niri_complete_animations();
++    let monitor = f.niri().layout.monitor_for_output(&output).unwrap();
++    assert!(!monitor.prompts_above_top_layer());
++}
+diff --git a/src/window/mapped.rs b/src/window/mapped.rs
+index b34c726..b240d1d 100644
+--- a/src/window/mapped.rs
++++ b/src/window/mapped.rs
+@@ -200,6 +200,11 @@ pub struct Mapped {
+     /// Such a window always says that it is as large as Android's whole screen. The app only draws
+     /// the part that it was asked to fill, so that is the window's size.
+     is_android: bool,
++
++    /// Whether this is one of Android's own prompts, see desktop/android/prompts.c.
++    ///
++    /// It uses Android's whole screen, whatever size it was asked for.
++    is_prompt: bool,
+ }
+ 
+ niri_render_elements! {
+@@ -323,6 +328,7 @@ impl Mapped {
+             uncommitted_maximized: Vec::new(),
+             focus_timestamp: None,
+             is_android: false,
++            is_prompt: false,
+         };
+ 
+         rv.is_android = with_toplevel_role(rv.toplevel(), |role| {
+@@ -330,6 +336,9 @@ impl Mapped {
+                 .as_ref()
+                 .is_some_and(|id| id.starts_with("waydroid."))
+         });
++        rv.is_prompt = with_toplevel_role(rv.toplevel(), |role| {
++            role.app_id.as_deref() == Some("waydroid.prompt")
++        });
+ 
+         rv.is_maximized = rv.sizing_mode().is_maximized();
+         rv.is_pending_maximized = rv.pending_sizing_mode().is_maximized();
+@@ -653,7 +662,7 @@ impl LayoutElement for Mapped {
+ 
+     fn size(&self) -> Size<i32, Logical> {
+         let size = self.window.geometry().size;
+-        if !self.is_android {
++        if !self.is_android || self.is_prompt {
+             return size;
+         }
+         let asked = self
+@@ -662,9 +671,13 @@ impl LayoutElement for Mapped {
+         fit_android(size, asked)
+     }
+ 
++    fn is_prompt(&self) -> bool {
++        self.is_prompt
++    }
++
+     fn ipc_size(&self) -> Size<i32, Logical> {
+         let size = self.window.geometry().size;
+-        if !self.is_android {
++        if !self.is_android || self.is_prompt {
+             return size;
+         }
+         // Whoever resizes the app has to know before the app has drawn its new size.
+diff --git a/src/window/mod.rs b/src/window/mod.rs
+index 14527cd..6dc7068 100644
+--- a/src/window/mod.rs
++++ b/src/window/mod.rs
+@@ -191,6 +191,16 @@ impl ResolvedWindowRules {
+                 role.server_pending = Some(role.current_server_state().clone());
+             }
+ 
++            // Android's own prompts draw themselves over what is on the screen, all of it.
++            if role.app_id.as_deref() == Some("waydroid.prompt") {
++                resolved.open_floating = Some(true);
++                resolved.open_focused = Some(true);
++                resolved.focus_ring.off = true;
++                resolved.border.off = true;
++                resolved.shadow.off = true;
++                return;
++            }
++
+             let mut open_on_output = None;
+             let mut open_on_workspace = None;
+ 
