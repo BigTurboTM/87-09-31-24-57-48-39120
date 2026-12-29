@@ -1,0 +1,221 @@
+#!/usr/bin/python3 -I
+"""Keep the Thor awake with the lid closed while a Bluetooth audio device is connected.
+
+Closing the lid then only turns the screens off. Once the last such device is gone, the
+Thor goes to sleep if the lid is still closed. thor-headphones.service runs this.
+
+While a device is connected there is a file called "connected" in the service's directory.
+In Game Mode the lid belongs to Steam, so powerbuttond looks for it, and so does the
+script for docked monitors.
+"""
+
+import fcntl
+import os
+import pathlib
+import subprocess
+import sys
+
+INPUT = pathlib.Path(os.environ.get("THOR_INPUT_CLASS", "/sys/class/input"))
+SCREENS = os.environ.get("THOR_LID_SCREENS", "/usr/libexec/thor/lid-screens")
+DOCKED = os.environ.get("THOR_DOCKED", "/usr/libexec/thor/docked")
+MARKER = pathlib.Path(os.environ.get("THOR_HEADPHONES_DIR", "/run/thor-headphones")) / "connected"
+
+# What a device does that plays sound: A2DP, HFP, HSP and LE Audio. Phones and computers
+# that send sound have others.
+AUDIO = {"0000110b", "0000111e", "00001108", "00001131", "0000184e"}
+# The connection can break for a moment.
+GRACE = 10
+
+EVIOCGSW = 0x8008451B  # Reads 8 bytes of switches.
+
+
+def plays(device):
+    """Whether a BlueZ device is one to listen with."""
+    kinds = {str(uuid).lower()[:8] for uuid in device.get("UUIDs", ())}
+    return bool(kinds & AUDIO)
+
+
+class Keeper:
+    """Decides what to do about the lid. `system` does it."""
+
+    def __init__(self, system):
+        self.system = system
+        self.devices = {}
+        self.holding = self.leaving = False
+
+    def device(self, path, values):
+        self.devices.setdefault(path, {}).update(values)
+        self.update()
+
+    def forget(self, path=None):
+        """One device is gone, or all of them."""
+        if path is None:
+            self.devices.clear()
+        else:
+            self.devices.pop(path, None)
+        self.update()
+
+    def connected(self):
+        return any(device.get("Connected") and plays(device) for device in self.devices.values())
+
+    def update(self):
+        if self.connected():
+            if self.leaving:
+                self.leaving = False
+                self.system.cancel()
+            if not self.holding:
+                self.holding = self.system.hold()
+                self.lid()
+        elif self.holding and not self.leaving:
+            self.leaving = True
+            self.system.later(GRACE, self.leave)
+
+    def leave(self):
+        """No device came back."""
+        self.leaving = False
+        if not self.connected():
+            self.holding = False
+            # Sleep first: the lid counts again as soon as it is released.
+            if self.system.lid_closed() and not self.system.docked():
+                self.system.sleep()
+            self.system.release()
+
+    def lid(self):
+        """The lid moved, or the Thor woke up."""
+        if not self.system.lid_closed():
+            self.system.screens("on")
+        elif self.holding and not self.system.docked():
+            self.system.screens("off")
+
+
+class System:
+    def __init__(self, bus, glib, dbus, lid):
+        self.glib, self.dbus, self.lid = glib, dbus, lid
+        self.login = dbus.Interface(bus.get_object("org.freedesktop.login1", "/org/freedesktop/login1"),
+                                    "org.freedesktop.login1.Manager")
+        self.lock = self.timer = None
+
+    def hold(self):
+        try:
+            self.lock = self.login.Inhibit("handle-lid-switch", "Headphones", "A Bluetooth audio device is connected",
+                                           "block").take()
+        except self.dbus.DBusException as error:
+            print(error, flush=True)
+            return False
+        MARKER.touch()
+        print("a Bluetooth audio device is connected", flush=True)
+        return True
+
+    def release(self):
+        MARKER.unlink(missing_ok=True)
+        os.close(self.lock)
+        self.lock = None
+        print("no Bluetooth audio device is connected", flush=True)
+
+    def later(self, seconds, what):
+        def run():
+            self.timer = None
+            what()
+            return False
+        self.timer = self.glib.timeout_add_seconds(seconds, run)
+
+    def cancel(self):
+        self.glib.source_remove(self.timer)
+        self.timer = None
+
+    def sleep(self):
+        try:
+            self.login.Suspend(False)
+        except self.dbus.DBusException as error:
+            # Most likely it is on its way there already.
+            print(error, flush=True)
+
+    def lid_closed(self):
+        switches = bytearray(8)
+        fcntl.ioctl(self.lid, EVIOCGSW, switches)
+        return bool(switches[0] & 1)
+
+    @staticmethod
+    def docked():
+        return subprocess.run([DOCKED], check=False).returncode == 0
+
+    @staticmethod
+    def screens(state):
+        subprocess.run([SCREENS, state], check=False)
+
+
+def find_lid():
+    """The input device with the lid's switch."""
+    for path in sorted(INPUT.glob("event*/device/capabilities/sw")):
+        if int(path.read_text().split()[-1], 16) & 1:
+            return f"/dev/input/{path.parts[-4]}"
+    return None
+
+
+def main():
+    import dbus
+    import dbus.mainloop.glib
+    from gi.repository import GLib
+
+    name = find_lid()
+    if not name:
+        sys.exit("there is no lid")
+    lid = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.SystemBus()
+    loop = GLib.MainLoop()
+    keeper = Keeper(System(bus, GLib, dbus, lid))
+
+    def moved(_lid, condition):
+        try:
+            os.read(lid, 4096)
+        except BlockingIOError:
+            return True
+        except OSError:
+            condition = GLib.IO_HUP
+        if condition & (GLib.IO_HUP | GLib.IO_ERR):
+            # Start again with the new one.
+            loop.quit()
+            return False
+        keeper.lid()
+        return True
+
+    def owner(name):
+        keeper.forget()
+        if name:
+            try:
+                everything = bus.get_object("org.bluez", "/").GetManagedObjects(
+                    dbus_interface="org.freedesktop.DBus.ObjectManager")
+            except dbus.DBusException as error:
+                print(error, flush=True)
+                return
+            for path, interfaces in everything.items():
+                added(path, interfaces)
+
+    def added(path, interfaces):
+        if "org.bluez.Device1" in interfaces:
+            keeper.device(path, interfaces["org.bluez.Device1"])
+
+    def removed(path, interfaces):
+        if "org.bluez.Device1" in interfaces:
+            keeper.forget(path)
+
+    def changed(_interface, values, _gone, path):
+        if {"Connected", "UUIDs"} & set(values):
+            keeper.device(path, values)
+
+    GLib.io_add_watch(lid, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, moved)
+    objects = "org.freedesktop.DBus.ObjectManager"
+    bus.add_signal_receiver(added, "InterfacesAdded", objects, "org.bluez")
+    bus.add_signal_receiver(removed, "InterfacesRemoved", objects, "org.bluez")
+    bus.add_signal_receiver(changed, "PropertiesChanged", "org.freedesktop.DBus.Properties", "org.bluez",
+                            arg0="org.bluez.Device1", path_keyword="path")
+    bus.add_signal_receiver(lambda starting: starting or keeper.lid(), "PrepareForSleep",
+                            "org.freedesktop.login1.Manager", "org.freedesktop.login1")
+    bus.watch_name_owner("org.bluez", owner)
+    loop.run()
+    sys.exit("the lid's switch is gone")
+
+
+if __name__ == "__main__":
+    main()

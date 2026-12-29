@@ -1,0 +1,24 @@
+diff --git a/shell/shell.qml b/shell/shell.qml
+index 02b4e9a..5932d31 100644
+--- a/shell/shell.qml
++++ b/shell/shell.qml
+@@ -1,6 +1,7 @@
+ //@ pragma Env QSG_RENDER_LOOP = threaded
+ import QtQuick
+ import Quickshell
++import Quickshell.Bluetooth as Blue
+ import Quickshell.Io
+ import Quickshell.Wayland
+ import "battery" as Battery
+@@ -29,7 +30,10 @@ ShellRoot {
+     readonly property var commands: ({
+       sleep: ["python3", Quickshell.shellDir + "/settings/session.py", "suspend"]
+     })
+-    model: Object.keys(commands).filter(key => System.Idle.current[key] > 0)
++    // Headphones and speakers keep the Thor awake. Phones have another kind of icon.
++    readonly property bool listening: Blue.Bluetooth.devices.values
++        .some(device => device.connected && device.icon.startsWith("audio-"))
++    model: Object.keys(commands).filter(key => System.Idle.current[key] > 0 && !listening)
+         .map(key => ({timeout: System.Idle.current[key], command: commands[key]}))
+     delegate: IdleMonitor {
+       required property var modelData
