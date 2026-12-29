@@ -168,6 +168,7 @@ esac
         # Before anyone is told that Android is ready.
         self.assertIn("unlock", self.log.read_text())
         self.assertIn("settings put global hide_error_dialogs 1", self.log.read_text())
+        self.assertIn("media_session volume --stream 3 --set 15", self.log.read_text())
         self.send("WindowsChanged", windows=[window(1, "kitty")])
         self.send("WindowOpenedOrChanged", window=window(2, "waydroid.com.example.app"))
         self.wait(self.done)
