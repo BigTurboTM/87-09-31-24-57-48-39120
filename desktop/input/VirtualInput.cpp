@@ -127,6 +127,12 @@ void VirtualInput::key(int code, bool pressed) {
 }
 
 void VirtualInput::move(qreal dx, qreal dy) {
+    // A stick near its dead zone moves less than can be sent, which would only show the cursor.
+    if (wl_fixed_from_double(dx) || wl_fixed_from_double(dy))
+        sendMove(dx, dy);
+}
+
+void VirtualInput::sendMove(qreal dx, qreal dy) {
     createPointer();
     if (!m_pointer)
         return;
@@ -141,7 +147,7 @@ void VirtualInput::button(int code, bool pressed) {
         return;
     // A mouse can have left the cursor on the other screen, and moving brings it back.
     if (pressed)
-        move(0, 0);
+        sendMove(0, 0);
     zwlr_virtual_pointer_v1_button(m_pointer, time(), code, pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
     zwlr_virtual_pointer_v1_frame(m_pointer);
     flush();
