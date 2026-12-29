@@ -1,0 +1,14 @@
+diff --git a/config/niri/shell/config.kdl b/config/niri/shell/config.kdl
+index ef74f98..41321b1 100644
+--- a/config/niri/shell/config.kdl
++++ b/config/niri/shell/config.kdl
+@@ -13,6 +13,9 @@ binds {
+     XF86Launch5                         repeat=false hotkey-overlay-title="Action Center: AYN button" { spawn "/usr/libexec/thor/ayn-button"; }
+     // Back and R1 on the controller, see build/customize.sh. Also in a game that takes all other keys.
+     XF86Launch6                         repeat=false allow-inhibiting=false hotkey-overlay-title="Screenshot: hold Back, press R1" { spawn "thor-screenshot"; }
++    // Home and Back on the controller while a full-screen Android app has it, see android-windows.
++    XF86Launch7                         repeat=false allow-inhibiting=false hotkey-overlay-title=null { spawn "qs" "-c" "pond-shell" "ipc" "call" "deck" "home"; }
++    XF86Launch8                         repeat=false allow-inhibiting=false hotkey-overlay-title=null { spawn "qs" "-c" "pond-shell" "ipc" "call" "deck" "back"; }
+     Mod+K                               hotkey-overlay-title="Switch Keyboard Language" { switch-layout "next"; }
+     Mod+B                               repeat=false hotkey-overlay-title="Expand/Collapse Sidebar" { spawn "qs" "-c" "pond-shell" "ipc" "call" "sidebar" "toggle"; }
+     Mod+Comma                           repeat=false hotkey-overlay-title="Toggle Settings" { spawn "qs" "-c" "pond-shell" "ipc" "call" "settings" "toggle"; }

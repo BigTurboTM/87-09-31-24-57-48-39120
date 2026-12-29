@@ -43,6 +43,11 @@ SETTINGS = (
     # An app that hangs is ended instead, as with their "Close app".
     "cmd settings put global hide_error_dialogs 1",
 )
+# What the controller's buttons are. In the second one, Home and Back are keys, which niri
+# takes to our shell. Android would get them as Home and the lower button, and press things.
+PROFILES = {False: "/usr/share/inputplumber/profiles/default.yaml", True: "/usr/share/thor/android-buttons.yaml"}
+INPUTPLUMBER = "org.shadowblip.InputPlumber"
+BUSCTL = os.environ.get("THOR_BUSCTL", "/usr/bin/busctl")
 PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+")
 TASK = re.compile(r"taskId=(\d+): ([^\s/]+)/")
 
@@ -136,6 +141,21 @@ def save_id():
     new.write_text(found[0] + "\n")
     new.replace(RUN / "id")
     return True
+
+
+def set_buttons(android):
+    """Choose what Home and Back are, see PROFILES."""
+    def call(*what):
+        return subprocess.run([BUSCTL, "--system", "--timeout=3", *what], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=5, check=True).stdout
+
+    try:
+        for path in call("tree", "--list", INPUTPLUMBER).split():
+            if re.search(r"/CompositeDevice\d+$", path):
+                call("call", INPUTPLUMBER, path, "org.shadowblip.Input.CompositeDevice",
+                     "LoadProfilePath", "s", PROFILES[android])
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"Home and Back stay as they are: {error}", flush=True)
 
 
 class Clipboard:
@@ -244,6 +264,8 @@ class Windows:
         # When each app's window closed, and what it was like.
         self.closed = {}
         self.gamepad = None
+        self.buttons = None
+        self.overview = False
 
     def event(self, event):
         """Follow niri. True if a window may need something."""
@@ -267,6 +289,8 @@ class Windows:
             for number, layout in what["changes"]:
                 if number in self.windows:
                     self.windows[number]["layout"] = layout
+        elif kind == "OverviewOpenedOrClosed":
+            self.overview = what["is_open"]
         else:
             return False
         return True
@@ -290,8 +314,14 @@ class Windows:
     def share_gamepad(self):
         """Android gets the controller for a full-screen app, as games get it. The
         desktop's own use of it stops then, see desktop/deck/State.qml."""
-        wanted = any(package(window) and window["is_focused"] and window.get("is_fullscreen")
-                     for window in self.windows.values())
+        full = any(package(window) and window["is_focused"] and window.get("is_fullscreen")
+                   for window in self.windows.values())
+        # Not changed in the overview: Home opens it, and may still be held down.
+        if full != self.buttons:
+            set_buttons(full)
+            self.buttons = full
+        # There, the controller chooses a window.
+        wanted = full and not self.overview
         if wanted != self.gamepad:
             withheld = RUN / "no-gamepad"
             withheld.unlink(missing_ok=True) if wanted else withheld.touch()
@@ -327,6 +357,9 @@ class Windows:
 
 
 def main():
+    if sys.argv[1:] == ["stopped"]:
+        set_buttons(False)
+        return
     android = Android()
     if not android.wait():
         sys.exit("Android didn't start")

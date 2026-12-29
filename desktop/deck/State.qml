@@ -206,7 +206,8 @@ Singleton {
     readonly property var window: Shell.NiriMsg._windows[root.targetWindow] ?? null
     browsing: window !== null && !window.isFullscreen
         && !!DesktopEntries.heuristicLookup(window.appId)?.categories.includes("WebBrowser")
-    android: root.androidWindow && window.isFullscreen
+    // Not in the overview, where the buttons choose a window.
+    android: root.androidWindow && window.isFullscreen && !Shell.NiriMsg.overviewOpen
     onKey: (code, pressed) => root.padKey(code, pressed)
     onButton: (code, pressed) => VirtualInput.button(code, pressed)
     onMoved: (dx, dy) => VirtualInput.move(dx, dy)
@@ -224,6 +225,7 @@ Singleton {
   readonly property int keyLeft: 105
   readonly property int keyRight: 106
   readonly property int keyDown: 108
+  readonly property int keyBack: 158
   // Those that went to a window have to go up there too.
   property var typing: []
   function padKey(code, down) {
@@ -310,8 +312,9 @@ Singleton {
       } else if (Shell.NiriMsg.overviewOpen) {
         niri(["close-overview"]);
       } else if (androidWindow) {
-        VirtualInput.key(keyEscape, true);
-        VirtualInput.key(keyEscape, false);
+        // Escape only goes back in apps that have no use for it themselves.
+        VirtualInput.key(keyBack, true);
+        VirtualInput.key(keyBack, false);
       } else {
         // Alt and Left go back in browsers and in Dolphin.
         for (const [code, down] of [[56, true], [keyLeft, true], [keyLeft, false], [56, false]])
@@ -450,6 +453,9 @@ Singleton {
     function close(): void { root.close(); }
     function raise(up: bool): void { root.raise(up); }
     function ayn(woke: bool): void { root.ayn(woke); }
+    // Home and Back while a full-screen Android app has the controller, see android-windows.
+    function home(): void { root.padAsked("home"); }
+    function back(): void { root.padAsked("back"); }
     // From thor-screenshot: what it saved, or nothing to put the card away.
     function screenshot(about: string): void { root.shot = about ? JSON.parse(about) : null; }
   }
