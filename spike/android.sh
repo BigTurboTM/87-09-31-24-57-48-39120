@@ -23,6 +23,7 @@ chown armada: /var/home/armada
 run env PYTHONPATH=/test timeout 1200 /test/android.py || status=$?
 journalctl -b -u thor-android-windows -u waydroid-container --no-pager -o cat | tail -40
 journalctl -b -u inputplumber --no-pager -o cat | grep -i profile | tail
-cat /results/*.log /var/home/armada/.local/share/niri/* 2>/dev/null | grep -a THORDBG | cut -c1-200 | uniq -c | head -150
-journalctl -b --no-pager -o short-precise | grep -a THORDBG | cut -c1-250 | head -300
+set +e
+sha256sum /usr/bin/niri /built/usr/bin/niri
+{ cat /results/*.log; journalctl -b --no-pager -o cat; journalctl --user-unit niri --no-pager -o cat; runuser -u armada -- journalctl --user -b --no-pager -o cat; } 2>/dev/null | grep -a THORDBG | cut -c1-200 | uniq -c | head -300
 exit "${status:-0}"

@@ -28,6 +28,7 @@ fields.seen = 0
 
 
 def layers():
+    print(sh("journalctl --user -b --no-pager -o short-precise | grep -a THORDBG | cut -c1-220 | sed 's/^.* THORDBG/THORDBG/' | sort | uniq -c | tail -30"))
     print(android("dumpsys SurfaceFlinger --list | grep -iE 'inputmethod|intelligence|settings'"))
     print(android("dumpsys window InputMethod | grep -E 'Window #|mHasSurface|isOnScreen|isVisible|mViewVisibility|Requested w|Frames'"))
     print(android("uiautomator dump /data/local/tmp/ui; ls -l /data/local/tmp")[-400:])
