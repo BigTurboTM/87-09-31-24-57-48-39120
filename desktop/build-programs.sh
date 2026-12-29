@@ -62,7 +62,7 @@ qt=$(rpm -q --qf '%{version} ' qt6-qtbase qt6-qtdeclarative)
 mapfile -t qt_packages < <(rpm -qa --qf '%{name}\n' 'qt6-*' | sort -u)
 dnf5 -yq versionlock add "${qt_packages[@]}" >/dev/null
 tools=(
-    cargo clang cmake gcc-c++ meson ninja-build git-core patch pkgconf-pkg-config binutils ImageMagick
+    cargo clang lld cmake gcc-c++ meson ninja-build git-core patch pkgconf-pkg-config binutils ImageMagick
     qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtdeclarative-private-devel
     qt6-qtshadertools-devel qt6-qtsvg-devel qt6-qtwayland-devel spirv-tools kf6-networkmanager-qt-devel
     cli11-devel jemalloc-devel libdrm-devel libxcb-devel pam-devel vulkan-headers
@@ -179,6 +179,12 @@ build_input() {
     find "$work/input" -maxdepth 1 -name 'libthor_input.so*' -exec cp -a -t "$qml/Input" {} +
 }
 
+# --- Android's own prompts ---
+build_android() {
+    mkdir -p "$out/usr/share/thor"
+    "$repo/desktop/android/build.sh" "$out/usr/share/thor/android-prompts.so"
+}
+
 # --- Pond's fonts ---
 fetch_font() { # <file in Google Fonts' ofl directory> <checksum> <name to save as>
     local base=https://raw.githubusercontent.com/google/fonts/$FONTS_COMMIT/ofl family=${1%%/*}
@@ -206,6 +212,7 @@ add_kitty
 build_wheekboard
 build_pond
 build_input
+build_android
 build_quickshell
 build_niri
 # Everything here is for everyone to read, whatever made it.

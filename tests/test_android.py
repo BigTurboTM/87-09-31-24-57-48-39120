@@ -1,5 +1,6 @@
 """Tests for running Android apps in the desktop."""
 
+import ctypes
 import http.server
 import json
 import logging
@@ -52,6 +53,43 @@ def window(number, app, size=(709, 480), focused=True, full=False):
             "layout": {"window_size": list(size)}}
 
 
+class PromptsTest(Case):
+    """The library that gives Android's own prompts a window. It works the same on any computer."""
+
+    class Given(ctypes.Structure):
+        _fields_ = [("text", ctypes.c_char_p), ("size", ctypes.c_uint32)]
+
+    class String(ctypes.Structure):
+        _fields_ = [("capacity", ctypes.c_size_t), ("size", ctypes.c_size_t), ("text", ctypes.c_char_p)]
+
+    def setUp(self):
+        super().setUp()
+        library = self.root / "prompts.so"
+        subprocess.run(["cc", "-shared", "-fPIC", "-Wall", "-Werror", "-o", library, REPO / "desktop/android/prompts.c", "-l:libstdc++.so.6"], check=True)
+        self.convert = ctypes.CDLL(str(library))["_ZNK7android8hardware11hidl_stringcvNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEEv"]
+        self.convert.restype = self.String
+
+    def name(self, text):
+        string = self.convert(ctypes.byref(self.Given(text, len(text))))
+        inside = bytes(string)
+        if not inside[0] & 1:
+            size = inside[0] >> 1
+            self.assertEqual(inside[1 + size], 0)
+            return inside[1:1 + size]
+        self.assertGreater(string.capacity & ~1, string.size)
+        self.assertEqual(len(string.text), string.size)
+        return string.text
+
+    def test_prompts_get_a_task_of_their_own(self):
+        self.assertEqual(self.name(b"BiometricPrompt#134"), b"TID:0#prompt/BiometricPrompt#134")
+        self.assertEqual(self.name(b"#164"), b"TID:0#prompt/#164")
+
+    def test_other_names_stay(self):
+        for name in (b"", b"a", b"InputMethod#111", b"TID:11#Autofill UI#149", b"BiometricPrompt", b"StatusBar#94",
+                     b"TID:7#com.example.app/com.example.app.Main#99", *(b"x" * size for size in range(20, 50))):
+            self.assertEqual(self.name(name), name)
+
+
 class WindowsTest(Case):
     """With a fake Android that writes down what it is told, and a fake niri."""
 
@@ -60,12 +98,7 @@ class WindowsTest(Case):
         self.log = self.put("log", "")
         self.tasks = self.put("tasks", "  taskId=7: com.example.app/com.example.app.Main bounds=[0,0][9,9]\n"
                                        "  taskId=8: com.example.app2/com.example.app2.Main bounds=[0,0][9,9]\n")
-        self.focus = self.put("focus", "")
-        self.window = self.put("window", "")
         attach = self.put("attach", f"""#!/bin/bash
-[[ $* == *logcat* ]] && exec tail -n +1 -f {self.focus}
-dumpsys() {{ cat {self.window}; }}
-input() {{ echo "input $*" >>{self.log}; }}
 getprop() {{ [[ $1 == sys.boot_completed ]] && echo 1 || echo 2.25; }}
 setprop() {{ echo "$*" >>{self.log}; }}
 service() {{
@@ -161,31 +194,6 @@ esac
         (self.root / "copied").unlink()
         self.send("WindowFocusChanged", id=1)
         self.wait(lambda: described() == 2)
-
-    def test_a_prompt_that_nobody_sees_is_closed(self):
-        def focused(name, now=None):
-            self.window.write_text(f"  mCurrentFocus=Window{{cf59c0a u0 {now or name}}}\n")
-            with self.focus.open("a") as log:
-                log.write(f"[Focus request cf59c0a {name},reason=UpdateInputWindows]\n"
-                          f"[Focus entering cf59c0a {name} (server),reason=Window became focusable]\n")
-
-        def back():
-            return self.log.read_text().count("input keyevent 4\n")
-
-        self.wait((self.root / "run/ready").exists)
-        # An app's window, Android's own that show, and a prompt that closed by itself.
-        focused("com.example.app/com.example.app.Main")
-        focused("android/com.android.internal.app.ResolverActivity")
-        focused("Autofill UI")
-        focused("android", "com.example.app/com.example.app.Main")
-        time.sleep(1)
-        self.assertEqual(back(), 0)
-        focused("android")
-        self.wait(back)
-        time.sleep(1)
-        self.assertEqual(back(), 1)
-        focused("android")
-        self.wait(lambda: back() == 2)
 
     def test_android_gets_the_larger_screen(self):
         self.assertIn("persist.waydroid.width 853\npersist.waydroid.height 480\n", self.log.read_text())
