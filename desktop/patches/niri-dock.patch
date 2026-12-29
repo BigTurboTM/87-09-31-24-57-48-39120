@@ -1,0 +1,473 @@
+diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
+index 4aa7abb..22b73a4 100644
+--- a/niri-config/src/lib.rs
++++ b/niri-config/src/lib.rs
+@@ -74,6 +74,7 @@ pub struct Config {
+     pub spawn_sh_at_startup: Vec<SpawnShAtStartup>,
+     pub layout: Layout,
+     pub prefer_no_csd: bool,
++    pub keyboard_output: KeyboardOutput,
+     pub cursor: Cursor,
+     pub screenshot_path: ScreenshotPath,
+     pub clipboard: Clipboard,
+@@ -238,6 +239,11 @@ where
+                     config.borrow_mut().prefer_no_csd = Flag::decode_node(node, ctx)?.0
+                 }
+ 
++                "keyboard-output" => {
++                    let part = knuffel::Decode::decode_node(node, ctx)?;
++                    config.borrow_mut().keyboard_output = part;
++                }
++
+                 "screenshot-path" => {
+                     let part = knuffel::Decode::decode_node(node, ctx)?;
+                     config.borrow_mut().screenshot_path = part;
+@@ -828,6 +834,8 @@ mod tests {
+ 
+             prefer-no-csd
+ 
++            keyboard-output "DSI-1"
++
+             cursor {
+                 xcursor-theme "breeze_cursors"
+                 xcursor-size 16
+@@ -1488,6 +1496,11 @@ mod tests {
+                 },
+             },
+             prefer_no_csd: true,
++            keyboard_output: KeyboardOutput(
++                Some(
++                    "DSI-1",
++                ),
++            ),
+             cursor: Cursor {
+                 xcursor_theme: "breeze_cursors",
+                 xcursor_size: 16,
+diff --git a/niri-config/src/misc.rs b/niri-config/src/misc.rs
+index 66a200c..5d8bc50 100644
+--- a/niri-config/src/misc.rs
++++ b/niri-config/src/misc.rs
+@@ -53,6 +53,13 @@ impl MergeWith<CursorPart> for Cursor {
+     }
+ }
+ 
++/// The output that is taken by an on-screen keyboard.
++///
++/// Windows can be moved there, but don't open there, and don't end up there when another output
++/// is disconnected.
++#[derive(knuffel::Decode, Debug, Default, Clone, PartialEq)]
++pub struct KeyboardOutput(#[knuffel(argument)] pub Option<String>);
++
+ #[derive(knuffel::Decode, Debug, Clone, PartialEq)]
+ pub struct ScreenshotPath(#[knuffel(argument)] pub Option<String>);
+ 
+diff --git a/src/backend/tty.rs b/src/backend/tty.rs
+index 861a5e6..63899c6 100644
+--- a/src/backend/tty.rs
++++ b/src/backend/tty.rs
+@@ -1271,6 +1271,7 @@ impl Tty {
+         node: DrmNode,
+         connector: connector::Info,
+         crtc: crtc::Handle,
++        lower_mode: Option<control::Mode>,
+     ) -> anyhow::Result<()> {
+         let connector_name = format_connector_name(&connector);
+         debug!("connecting connector: {connector_name}");
+@@ -1318,7 +1319,7 @@ impl Tty {
+             }
+         }
+ 
+-        let (mode, fallback) = match mode {
++        let (mode, fallback) = match lower_mode.or(mode) {
+             Some(x) => (x, false),
+             None => pick_mode(&connector, config.mode).ok_or_else(|| anyhow!("no mode"))?,
+         };
+@@ -2610,15 +2611,36 @@ impl Tty {
+         // One that fails may work once the others have taken the resources they need.
+         let mut failed = vec![];
+         for (node, connector, crtc, name) in to_connect {
+-            if let Err(err) = self.connector_connected(niri, node, connector.clone(), crtc) {
++            let res = self.connector_connected(niri, node, connector.clone(), crtc, None);
++            if let Err(err) = res {
+                 warn!("error connecting connector {}: {err:?}", name.connector);
+                 failed.push((node, connector, crtc, name));
+             }
+         }
+         for (node, connector, crtc, name) in failed {
+-            match self.connector_connected(niri, node, connector, crtc) {
+-                Ok(()) => debug!("connected {} at the second attempt", name.connector),
+-                Err(err) => warn!("error connecting connector {}: {err:?}", name.connector),
++            let res = self.connector_connected(niri, node, connector.clone(), crtc, None);
++            let Err(err) = res else {
++                debug!("connected {} at the second attempt", name.connector);
++                continue;
++            };
++            warn!("error connecting connector {}: {err:?}", name.connector);
++
++            // Monitors on a dock share one cable, which may not have room for the best mode of
++            // each. A lower one is better than a dark monitor.
++            let config = self.config.borrow().outputs.find(&name).cloned();
++            let config = config.unwrap_or_default();
++            let Some((picked, _)) = pick_mode(&connector, config.mode) else {
++                continue;
++            };
++            for mode in lower_modes(connector.modes(), &picked) {
++                let res = self.connector_connected(niri, node, connector.clone(), crtc, Some(mode));
++                match res {
++                    Ok(()) => {
++                        info!("connected {} with a lower mode: {mode:?}", name.connector);
++                        break;
++                    }
++                    Err(err) => debug!("no room for {mode:?}: {err:?}"),
++                }
+             }
+         }
+ 
+@@ -3210,6 +3232,25 @@ fn modeinfo_name_slice_from_string(mode_name: &str) -> [core::ffi::c_char; 32] {
+     name
+ }
+ 
++/// The next modes to try when there is not enough bandwidth for this one, best first.
++fn lower_modes(modes: &[control::Mode], picked: &control::Mode) -> Vec<control::Mode> {
++    let mut lower: Vec<control::Mode> = vec![];
++    for m in modes {
++        // Interlaced modes don't appear to work, and slow ones are no fun.
++        let usable = !m.flags().contains(ModeFlags::INTERLACE) && m.vrefresh() >= 50;
++        let known = lower
++            .iter()
++            .any(|x| x.size() == m.size() && x.clock() == m.clock());
++        if usable && !known && m.clock() < picked.clock() {
++            lower.push(*m);
++        }
++    }
++    lower.sort_by_key(|m| std::cmp::Reverse(m.clock()));
++    // Each attempt takes a moment, and an output beyond what the hardware can drive fails with all.
++    lower.truncate(12);
++    lower
++}
++
+ fn pick_mode(
+     connector: &connector::Info,
+     target: Option<niri_config::output::Mode>,
+@@ -3509,7 +3550,7 @@ mod tests {
+     use niri_config::output::Modeline;
+     use niri_ipc::{HSyncPolarity, VSyncPolarity};
+ 
+-    use crate::backend::tty::{calculate_drm_mode_from_modeline, calculate_mode_cvt};
++    use crate::backend::tty::{calculate_drm_mode_from_modeline, calculate_mode_cvt, lower_modes};
+ 
+     #[test]
+     fn test_calculate_drmmode_from_modeline() {
+@@ -3649,4 +3690,26 @@ mod tests {
+         }
+         "#);
+     }
++
++    #[test]
++    fn lower_modes_need_less_bandwidth_each_time() {
++        let modes = [
++            (2560, 1440, 60.),
++            (2560, 1440, 144.),
++            (1920, 1080, 60.),
++            (1920, 1080, 60.),
++            (1920, 1080, 30.),
++            (1280, 720, 60.),
++        ]
++        .map(|(w, h, refresh)| calculate_mode_cvt(w, h, refresh));
++
++        let lower = lower_modes(&modes, &modes[0]);
++        let sizes: Vec<_> = lower.iter().map(|m| m.size()).collect();
++        assert_eq!(sizes, [(1920, 1080), (1280, 720)]);
++
++        // The same picture at a lower rate comes before a smaller one.
++        let lower = lower_modes(&modes, &modes[1]);
++        assert_eq!(lower[0].size(), (2560, 1440));
++        assert!(lower_modes(&modes[5..], &modes[5]).is_empty());
++    }
+ }
+diff --git a/src/handlers/xdg_shell.rs b/src/handlers/xdg_shell.rs
+index f4252c9..d8f3372 100644
+--- a/src/handlers/xdg_shell.rs
++++ b/src/handlers/xdg_shell.rs
+@@ -1082,6 +1082,7 @@ impl State {
+             wants_fullscreen
+                 .as_ref()
+                 .and_then(|x| x.as_ref())
++                .filter(|o| self.niri.layout.accepts_new_windows(o))
+                 // The monitor might not exist if the output was disconnected.
+                 .and_then(|o| self.niri.layout.monitor_for_output(o))
+         });
+@@ -1092,6 +1093,7 @@ impl State {
+                 .parent()
+                 .and_then(|parent| self.niri.layout.find_window_and_output(&parent))
+                 .and_then(|(_win, output)| output)
++                .filter(|o| self.niri.layout.accepts_new_windows(o))
+                 .and_then(|o| self.niri.layout.monitor_for_output(o))
+                 .map(|mon| (mon, true))
+         });
+@@ -1100,7 +1102,7 @@ impl State {
+         let mon = mon.or_else(|| {
+             self.niri
+                 .layout
+-                .active_monitor_ref()
++                .monitor_for_new_window()
+                 .map(|mon| (mon, false))
+         });
+ 
+diff --git a/src/layout/mod.rs b/src/layout/mod.rs
+index 1caac0e..8b6ef16 100644
+--- a/src/layout/mod.rs
++++ b/src/layout/mod.rs
+@@ -398,6 +398,7 @@ pub struct Options {
+     pub gestures: niri_config::Gestures,
+     pub overview: niri_config::Overview,
+     pub blur: niri_config::Blur,
++    pub keyboard_output: Option<String>,
+     // Debug flags.
+     pub disable_resize_throttling: bool,
+     pub disable_transactions: bool,
+@@ -659,12 +660,19 @@ impl Options {
+             gestures: config.gestures,
+             overview: config.overview,
+             blur: config.blur,
++            keyboard_output: config.keyboard_output.0.clone(),
+             disable_resize_throttling: config.debug.disable_resize_throttling,
+             disable_transactions: config.debug.disable_transactions,
+             deactivate_unfocused_windows: config.debug.deactivate_unfocused_windows,
+         }
+     }
+ 
++    fn is_keyboard_output(&self, output: &Output) -> bool {
++        self.keyboard_output
++            .as_deref()
++            .is_some_and(|name| output_matches_name(output, name))
++    }
++
+     fn with_merged_layout(mut self, part: Option<&niri_config::LayoutPart>) -> Self {
+         if let Some(part) = part {
+             self.layout.merge_with(part);
+@@ -814,6 +822,16 @@ impl<W: LayoutElement> Layout<W> {
+                 );
+                 monitor.overview_open = self.overview_open;
+                 monitor.set_overview_progress(self.overview_progress.as_ref());
++
++                // The first output to connect can be the one with the keyboard. Windows of
++                // outputs that disconnect must not end up there.
++                let mut primary_idx = primary_idx;
++                if self
++                    .options
++                    .is_keyboard_output(&monitors[primary_idx].output)
++                {
++                    primary_idx = monitors.len();
++                }
+                 monitors.push(monitor);
+ 
+                 MonitorSet::Normal {
+@@ -856,6 +874,7 @@ impl<W: LayoutElement> Layout<W> {
+                     .iter()
+                     .position(|mon| &mon.output == output)
+                     .expect("trying to remove non-existing output");
++                let was_active = active_monitor_idx == idx;
+                 let monitor = monitors.remove(idx);
+ 
+                 self.last_active_workspace_id.insert(
+@@ -887,6 +906,19 @@ impl<W: LayoutElement> Layout<W> {
+                         active_monitor_idx = active_monitor_idx.saturating_sub(1);
+                     }
+ 
++                    // The one with the keyboard is only right if it is the last one, or if it was
++                    // active before.
++                    let has_keyboard =
++                        |mon: &Monitor<W>| self.options.is_keyboard_output(&mon.output);
++                    if has_keyboard(&monitors[primary_idx]) {
++                        if let Some(idx) = monitors.iter().position(|mon| !has_keyboard(mon)) {
++                            primary_idx = idx;
++                        }
++                    }
++                    if was_active && has_keyboard(&monitors[active_monitor_idx]) {
++                        active_monitor_idx = primary_idx;
++                    }
++
+                     let primary = &mut monitors[primary_idx];
+                     primary.append_workspaces(workspaces);
+ 
+@@ -1751,6 +1783,30 @@ impl<W: LayoutElement> Layout<W> {
+         Some(&monitors[*active_monitor_idx])
+     }
+ 
++    /// The monitor for a new window: the active one, unless that one has the keyboard.
++    pub fn monitor_for_new_window(&self) -> Option<&Monitor<W>> {
++        let MonitorSet::Normal {
++            monitors,
++            primary_idx,
++            active_monitor_idx,
++        } = &self.monitor_set
++        else {
++            return None;
++        };
++
++        let active = &monitors[*active_monitor_idx];
++        if self.options.is_keyboard_output(&active.output) {
++            // Only has the keyboard itself if there is no other.
++            return Some(&monitors[*primary_idx]);
++        }
++        Some(active)
++    }
++
++    /// Whether windows may open on this output by themselves.
++    pub fn accepts_new_windows(&self, output: &Output) -> bool {
++        !self.options.is_keyboard_output(output) || self.monitors().count() < 2
++    }
++
+     pub fn monitors(&self) -> impl Iterator<Item = &Monitor<W>> + '_ {
+         let monitors = if let MonitorSet::Normal { monitors, .. } = &self.monitor_set {
+             &monitors[..]
+diff --git a/src/tests/keyboard_output.rs b/src/tests/keyboard_output.rs
+new file mode 100644
+index 0000000..0da9168
+--- /dev/null
++++ b/src/tests/keyboard_output.rs
+@@ -0,0 +1,131 @@
++use niri_config::{Config, KeyboardOutput};
++use smithay::output::Output;
++
++use super::client::ClientId;
++use super::*;
++
++fn set_up() -> Fixture {
++    let mut config = Config::default();
++    config.keyboard_output = KeyboardOutput(Some(String::from("headless-1")));
++    Fixture::with_config(config)
++}
++
++fn output(f: &mut Fixture, n: u8) -> Output {
++    let name = format!("headless-{n}");
++    let outputs = f.niri().global_space.outputs();
++    outputs.cloned().find(|o| o.name() == name).unwrap()
++}
++
++fn open_window(f: &mut Fixture, id: ClientId) {
++    open_window_with(f, id, |_| ());
++}
++
++fn open_window_with(f: &mut Fixture, id: ClientId, prepare: impl FnOnce(&mut client::Window)) {
++    let window = f.client(id).create_window();
++    let surface = window.surface.clone();
++    prepare(window);
++    window.commit();
++    f.roundtrip(id);
++
++    let window = f.client(id).window(&surface);
++    window.attach_new_buffer();
++    window.set_size(100, 100);
++    window.ack_last_and_commit();
++    f.double_roundtrip(id);
++}
++
++fn windows_on(f: &mut Fixture, n: u8) -> usize {
++    let output = output(f, n);
++    let layout = &f.niri().layout;
++    layout
++        .windows()
++        .filter(|(mon, _)| mon.is_some_and(|mon| *mon.output() == output))
++        .count()
++}
++
++#[test]
++fn windows_open_on_the_active_output() {
++    let mut f = set_up();
++    for n in 1..=3 {
++        f.add_output(n, (1280, 720));
++    }
++    let id = f.add_client();
++
++    let output = output(&mut f, 3);
++    f.niri().layout.focus_output(&output);
++    open_window(&mut f, id);
++    assert_eq!([1, 2, 3].map(|n| windows_on(&mut f, n)), [0, 0, 1]);
++}
++
++#[test]
++fn windows_do_not_open_beside_the_keyboard() {
++    let mut f = set_up();
++    for n in 1..=3 {
++        f.add_output(n, (1280, 720));
++    }
++    let id = f.add_client();
++
++    let keyboard = output(&mut f, 1);
++    f.niri().layout.focus_output(&keyboard);
++    open_window(&mut f, id);
++    assert_eq!([1, 2, 3].map(|n| windows_on(&mut f, n)), [0, 1, 0]);
++
++    // Not even when they ask for it.
++    let wl_output = f.client(id).output("headless-1");
++    open_window_with(&mut f, id, |window| window.set_fullscreen(Some(&wl_output)));
++    assert_eq!([1, 2, 3].map(|n| windows_on(&mut f, n)), [0, 2, 0]);
++}
++
++#[test]
++fn windows_open_beside_the_keyboard_without_another_output() {
++    let mut f = set_up();
++    f.add_output(1, (1280, 720));
++    let id = f.add_client();
++    open_window(&mut f, id);
++    assert_eq!(windows_on(&mut f, 1), 1);
++}
++
++#[test]
++fn windows_of_a_removed_output_avoid_the_keyboard() {
++    let mut f = set_up();
++    for n in 1..=3 {
++        f.add_output(n, (1280, 720));
++    }
++    let id = f.add_client();
++
++    let docked = output(&mut f, 3);
++    f.niri().layout.focus_output(&docked);
++    open_window(&mut f, id);
++
++    f.niri().remove_output(&docked);
++    assert_eq!([1, 2].map(|n| windows_on(&mut f, n)), [0, 1]);
++    let active = f.niri().layout.active_output().unwrap().name();
++    assert_eq!(active, "headless-2");
++
++    // And back again.
++    f.add_output(3, (1280, 720));
++    assert_eq!([1, 2, 3].map(|n| windows_on(&mut f, n)), [0, 0, 1]);
++}
++
++#[test]
++fn closing_the_lid_moves_windows_to_the_docked_output() {
++    let mut f = set_up();
++    for n in 1..=3 {
++        f.add_output(n, (1280, 720));
++    }
++    let id = f.add_client();
++
++    let top = output(&mut f, 2);
++    f.niri().layout.focus_output(&top);
++    open_window(&mut f, id);
++
++    let keyboard = output(&mut f, 1);
++    f.niri().remove_output(&top);
++    assert_eq!([1, 3].map(|n| windows_on(&mut f, n)), [0, 1]);
++    f.niri().remove_output(&keyboard);
++    assert_eq!(windows_on(&mut f, 3), 1);
++
++    f.add_output(1, (1280, 720));
++    f.add_output(2, (1280, 720));
++    assert_eq!([1, 2, 3].map(|n| windows_on(&mut f, n)), [0, 1, 0]);
++}
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+index 92a4056..08d852a 100644
+--- a/src/tests/mod.rs
++++ b/src/tests/mod.rs
+@@ -7,6 +7,7 @@ mod server;
+ mod animations;
+ mod floating;
+ mod fullscreen;
++mod keyboard_output;
+ mod layer_shell;
+ mod remove_output;
+ mod transactions;

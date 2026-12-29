@@ -19,6 +19,7 @@ CONFIG = HOME / ".config/niri"
 CHOICES = HOME / ".config/pond-interface/bottom-screen.json"
 ENV = dict(line.split("=", 1) for line in pathlib.Path("/run/test.env").read_text().split("\n") if line)
 TOP, BOTTOM = ENV["TEST_TOP"], ENV["TEST_BOTTOM"]
+SCREENS = [TOP, BOTTOM]
 failures = []
 
 
@@ -54,7 +55,7 @@ def explain(seconds):
         if float(when) > since:
             print(f"      {float(when) - time.time():.2f} {event[:260]}", flush=True)
     subprocess.run(["journalctl", "--user", "-t", "pond-shell", "--since", f"@{since:.0f}", "--no-pager", "-o", "cat"], check=False)
-    for output in (TOP, BOTTOM):
+    for output in SCREENS:
         shot = subprocess.run(["grim", "-c", "-s", "0.6", "-t", "jpeg", "-q", "40", "-o", output, "-"], capture_output=True, check=False)
         # Nothing once the desktop is gone.
         print(f"PICTURE {output} {base64.b64encode(shot.stdout).decode()}", flush=True)
@@ -369,15 +370,23 @@ def game_keyboard():
     wait("nothing was lost", lambda: " dropped " not in seen.read_text(), 1)
 
 
-def main():
-    prepare()
+def connect():
+    """Start the desktop, and talk to it from here on."""
     session = start()
     runtime = pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
     socket = wait("niri starts", lambda: next(iter(runtime.glob("niri.*.sock")), None))
     if not socket:
-        return
+        return None
     os.environ["NIRI_SOCKET"] = str(socket)
     os.environ["WAYLAND_DISPLAY"] = socket.name.split(".")[1]
+    return session
+
+
+def main():
+    prepare()
+    session = connect()
+    if not session:
+        return
 
     with open(RESULTS / "events", "w", encoding="utf-8") as events:
         subprocess.Popen(["sh", "-c", "niri msg -j event-stream | while read -r line; do echo \"$(date +%s.%N) $line\"; done"], stdout=events)
@@ -749,6 +758,8 @@ def main():
     wait("and the keyboard makes room for them", lambda: "pond-deck" not in layers(BOTTOM))
     subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty", "sleep", "1000"], check=False)
     wait("an app can start there", lambda: len(on_bottom()) == 5, 30)
+    time.sleep(3)
+    touch("bottom", 0.6, 0.3)
     wait("it gets a keyboard that opens for text", lambda: "osk" in layers(BOTTOM))
     picture("4-one-screen")
     subprocess.run(["niri", "msg", "output", TOP, "on"], check=False)
@@ -795,6 +806,26 @@ def main():
     wait("touching the one that is off wakes nothing", lambda: not lit(TOP) and not lit(BOTTOM), 1)
     touch("top", 0.6, 0.5)
     wait("only the other one comes back", lambda: lit(TOP) and not lit(BOTTOM), 3)
+    # Wheekboard, which stands in for our keyboard. A terminal always has a text field in use.
+    subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
+    time.sleep(3)
+    wait("no keyboard covers the top screen by itself", lambda: "osk" not in layers(TOP), 1)
+    touch("top", 0.6, 0.2, 0.6, 0.4)
+    time.sleep(1)
+    wait("nor after a swipe", lambda: "osk" not in layers(TOP), 1)
+    touch("top", 0.6, 0.3)
+    wait("a tap in a text field brings it", lambda: "osk" in layers(TOP), 5)
+    time.sleep(2)
+    wait("and it stays", lambda: "osk" in layers(TOP), 1)
+    picture("4-top-keyboard")
+    before = len(log.read_bytes())
+    touch("top", 0.5, 0.8)
+    wait("its keys type", lambda: len(log.read_bytes()) > before, 5)
+    # It takes 30 percent of the screen, and the button is right above it.
+    touch("top", 1 - 28 / 853, 0.7 - 28 / 480)
+    wait("its button puts it away", lambda: "osk" not in layers(TOP), 5)
+    time.sleep(2)
+    wait("and it stays away", lambda: "osk" not in layers(TOP), 1)
     # The last row below the open apps, in the sidebar.
     touch("top", 0.09, 0.285)
     wait("apps open over the top screen without the bottom one", lambda: "pond-palette" in layers(TOP), 5)

@@ -1,0 +1,335 @@
+diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
+index f2a0f9f..7a0b7ce 100644
+--- a/niri-ipc/src/lib.rs
++++ b/niri-ipc/src/lib.rs
+@@ -1702,6 +1702,21 @@ pub enum Event {
+         /// be converted to a `String` (e.g. contained invalid UTF-8 bytes).
+         path: Option<String>,
+     },
++    /// A finger tapped the window or layer-shell surface that has the keyboard focus.
++    ///
++    /// Swipes, long presses and touches with several fingers don't count.
++    FocusTapped {
++        /// Name of the output that was tapped.
++        output: String,
++    },
++    /// The focused window started or stopped using a text field.
++    ///
++    /// You will always receive this event when connecting to the event stream. Without an input
++    /// method, like an on-screen keyboard, no window uses one.
++    TextFieldChanged {
++        /// Whether a text field is in use.
++        in_use: bool,
++    },
+     /// The screencasts have changed.
+     CastsChanged {
+         /// The new screencast information.
+diff --git a/niri-ipc/src/state.rs b/niri-ipc/src/state.rs
+index b603dfc..bfc3634 100644
+--- a/niri-ipc/src/state.rs
++++ b/niri-ipc/src/state.rs
+@@ -44,6 +44,9 @@ pub struct EventStreamState {
+     /// State of the overview.
+     pub overview: OverviewState,
+ 
++    /// Whether a text field is in use.
++    pub text_field: TextFieldState,
++
+     /// State of the config.
+     pub config: ConfigState,
+ 
+@@ -79,6 +82,13 @@ pub struct OverviewState {
+     pub is_open: bool,
+ }
+ 
++/// The text field state communicated over the event stream.
++#[derive(Debug, Default)]
++pub struct TextFieldState {
++    /// Whether the focused window uses a text field.
++    pub in_use: bool,
++}
++
+ /// The config state communicated over the event stream.
+ #[derive(Debug, Default)]
+ pub struct ConfigState {
+@@ -100,6 +110,7 @@ impl EventStreamStatePart for EventStreamState {
+         events.extend(self.windows.replicate());
+         events.extend(self.keyboard_layouts.replicate());
+         events.extend(self.overview.replicate());
++        events.extend(self.text_field.replicate());
+         events.extend(self.config.replicate());
+         events.extend(self.casts.replicate());
+         events
+@@ -110,6 +121,7 @@ impl EventStreamStatePart for EventStreamState {
+         let event = self.windows.apply(event)?;
+         let event = self.keyboard_layouts.apply(event)?;
+         let event = self.overview.apply(event)?;
++        let event = self.text_field.apply(event)?;
+         let event = self.config.apply(event)?;
+         let event = self.casts.apply(event)?;
+         Some(event)
+@@ -280,6 +292,24 @@ impl EventStreamStatePart for OverviewState {
+     }
+ }
+ 
++impl EventStreamStatePart for TextFieldState {
++    fn replicate(&self) -> Vec<Event> {
++        vec![Event::TextFieldChanged {
++            in_use: self.in_use,
++        }]
++    }
++
++    fn apply(&mut self, event: Event) -> Option<Event> {
++        match event {
++            Event::TextFieldChanged { in_use } => {
++                self.in_use = in_use;
++            }
++            event => return Some(event),
++        }
++        None
++    }
++}
++
+ impl EventStreamStatePart for ConfigState {
+     fn replicate(&self) -> Vec<Event> {
+         vec![Event::ConfigLoaded {
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index aef45b2..d9ff074 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -52,7 +52,7 @@ use self::spatial_movement_grab::SpatialMovementGrab;
+ use crate::dbus::freedesktop_a11y::KbMonBlock;
+ use crate::layout::scrolling::ScrollDirection;
+ use crate::layout::{ActivateWindow, LayoutElement as _};
+-use crate::niri::{CastTarget, CenterCoords, PointerVisibility, State};
++use crate::niri::{CastTarget, CenterCoords, PointerVisibility, State, TouchTap};
+ use crate::ui::mru::{WindowMru, WindowMruUi};
+ use crate::ui::screenshot_ui::ScreenshotUi;
+ use crate::utils::spawning::{spawn, spawn_sh};
+@@ -75,6 +75,10 @@ use backend_ext::{NiriInputBackend as InputBackend, NiriInputDevice as _};
+ 
+ pub const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(400);
+ 
++/// A finger that stays longer or moves further isn't tapping.
++const TAP_TIME_MSEC: u32 = 500;
++const TAP_DISTANCE: f64 = 16.;
++
+ #[derive(Debug, Clone, Copy, PartialEq)]
+ pub struct TabletData {
+     pub aspect_ratio: f64,
+@@ -138,6 +142,8 @@ impl State {
+         // Make sure some logic like workspace clean-up has a chance to run before doing actions.
+         self.niri.advance_animations();
+ 
++        let was_dark = !self.niri.monitors_active;
++
+         if self.is_touch_on_powered_off_output(&event) {
+             // Something brushing against a dark screen doesn't keep the others on.
+         } else if self.niri.monitors_active {
+@@ -197,6 +203,11 @@ impl State {
+             Special(_) => (),
+         }
+ 
++        // Touching a dark screen only wakes it.
++        if was_dark {
++            self.niri.touch_tap = None;
++        }
++
+         // Don't hide overlays if consumed by a11y, so that you can use the screen reader
+         // navigation keys.
+         if consumed_by_a11y {
+@@ -4148,6 +4159,11 @@ impl State {
+         let serial = SERIAL_COUNTER.next_serial();
+ 
+         let under = self.niri.contents_under(pos);
++        let tapped = under
++            .surface
++            .as_ref()
++            .map(|(surface, _)| surface.clone())
++            .zip(under.output.clone());
+ 
+         let mod_key = self.backend.mod_key(&self.niri.config.borrow());
+ 
+@@ -4265,6 +4281,19 @@ impl State {
+             self.niri.focus_layer_surface_if_on_demand(under.layer);
+         };
+ 
++        // A second finger makes it something else.
++        let is_first = self.niri.touch_fingers.is_empty();
++        self.niri.touch_fingers.insert(slot);
++        self.niri.touch_tap = tapped
++            .filter(|_| is_first)
++            .map(|(surface, output)| TouchTap {
++                slot,
++                pos,
++                time: evt.time_msec(),
++                surface,
++                output,
++            });
++
+         handle.down(
+             self,
+             under.surface,
+@@ -4298,7 +4327,21 @@ impl State {
+                 serial,
+                 time: evt.time_msec(),
+             },
+-        )
++        );
++
++        self.niri.touch_fingers.remove(&slot);
++        let tap = self.niri.touch_tap.take();
++        let Some(tap) = tap.filter(|tap| {
++            tap.slot == slot && evt.time_msec().wrapping_sub(tap.time) <= TAP_TIME_MSEC
++        }) else {
++            return;
++        };
++        // The tap itself may have moved the focus.
++        self.update_keyboard_focus();
++        let root = |surface| self.niri.find_root_shell_surface(surface);
++        if self.niri.keyboard_focus.surface().map(root) == Some(root(&tap.surface)) {
++            self.ipc_focus_tapped(tap.output.name());
++        }
+     }
+     fn on_touch_motion<I: InputBackend>(&mut self, evt: I::TouchMotionEvent) {
+         let Some(handle) = self.niri.seat.get_touch() else {
+@@ -4309,6 +4352,11 @@ impl State {
+         };
+         let slot = evt.slot();
+ 
++        self.niri.touch_tap = self.niri.touch_tap.take().filter(|tap| {
++            let moved = pos - tap.pos;
++            tap.slot != slot || moved.x.hypot(moved.y) <= TAP_DISTANCE
++        });
++
+         if let Some(output) = self.niri.screenshot_ui.selection_output().cloned() {
+             let geom = self.niri.global_space.output_geometry(&output).unwrap();
+             let mut point = (pos - geom.loc.to_f64())
+@@ -4357,6 +4405,8 @@ impl State {
+         let Some(handle) = self.niri.seat.get_touch() else {
+             return;
+         };
++        self.niri.touch_fingers.clear();
++        self.niri.touch_tap = None;
+         handle.cancel(self);
+     }
+ 
+diff --git a/src/ipc/client.rs b/src/ipc/client.rs
+index e00c30c..d14ed0f 100644
+--- a/src/ipc/client.rs
++++ b/src/ipc/client.rs
+@@ -497,6 +497,12 @@ pub fn handle_msg(mut msg: Msg, json: bool) -> anyhow::Result<()> {
+                         let description = parts.join(" and ");
+                         println!("Screenshot captured: {description}");
+                     }
++                    Event::TextFieldChanged { in_use } => {
++                        println!("Text field in use: {in_use}");
++                    }
++                    Event::FocusTapped { output } => {
++                        println!("Focus tapped on {output}");
++                    }
+                     Event::CastsChanged { casts } => {
+                         println!("Casts changed: {casts:?}");
+                     }
+diff --git a/src/ipc/server.rs b/src/ipc/server.rs
+index cbc482e..d9aab6d 100644
+--- a/src/ipc/server.rs
++++ b/src/ipc/server.rs
+@@ -29,6 +29,7 @@ use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
+ use smithay::reexports::rustix::fs::unlink;
+ use smithay::utils::SERIAL_COUNTER;
+ use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
++use smithay::wayland::text_input::TextInputSeat as _;
+ 
+ use crate::backend::IpcOutputMap;
+ use crate::input::pick_window_grab::PickWindowGrab;
+@@ -590,6 +591,7 @@ impl State {
+         self.ipc_refresh_workspaces();
+         self.ipc_refresh_windows();
+         self.ipc_refresh_overview();
++        self.ipc_refresh_text_field();
+     }
+ 
+     fn ipc_refresh_workspaces(&mut self) {
+@@ -951,4 +953,32 @@ impl State {
+         state.apply(event.clone());
+         server.send_event(event);
+     }
++
++    fn ipc_refresh_text_field(&mut self) {
++        let Some(server) = &self.niri.ipc_server else {
++            return;
++        };
++
++        let mut state = server.event_stream_state.borrow_mut();
++        let state = &mut state.text_field;
++        let mut in_use = false;
++        let text_input = self.niri.seat.text_input();
++        text_input.with_active_text_input(|_, _| in_use = true);
++
++        if state.in_use == in_use {
++            return;
++        }
++
++        let event = Event::TextFieldChanged { in_use };
++        state.apply(event.clone());
++        server.send_event(event);
++    }
++
++    pub fn ipc_focus_tapped(&mut self, output: String) {
++        let Some(server) = &self.niri.ipc_server else {
++            return;
++        };
++
++        server.send_event(Event::FocusTapped { output });
++    }
+ }
+diff --git a/src/niri.rs b/src/niri.rs
+index 4c1a18c..b2d7833 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -19,7 +19,7 @@ use niri_config::{
+     WorkspaceReference, Xkb,
+ };
+ use smithay::backend::allocator::Fourcc;
+-use smithay::backend::input::Keycode;
++use smithay::backend::input::{Keycode, TouchSlot};
+ use smithay::backend::renderer::damage::OutputDamageTracker;
+ use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
+ use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
+@@ -361,6 +361,10 @@ pub struct Niri {
+     /// which passes it down through grabs, which decide what to do with it as they see fit.
+     pub pointer_contents: PointContents,
+     pub pointer_visibility: PointerVisibility,
++
++    /// The one finger that is down, while it can still become a tap.
++    pub touch_tap: Option<TouchTap>,
++    pub touch_fingers: HashSet<TouchSlot>,
+     pub pointer_inactivity_timer: Option<RegistrationToken>,
+     /// Whether the pointer inactivity timer got reset this event loop iteration.
+     ///
+@@ -437,6 +441,15 @@ pub enum PointerVisibility {
+     Disabled,
+ }
+ 
++/// A finger that may be tapping.
++pub struct TouchTap {
++    pub slot: TouchSlot,
++    pub pos: Point<f64, Logical>,
++    pub time: u32,
++    pub surface: WlSurface,
++    pub output: Output,
++}
++
+ impl PointerVisibility {
+     pub fn is_visible(&self) -> bool {
+         matches!(self, Self::Visible)
+@@ -2613,6 +2626,8 @@ impl Niri {
+             dnd_icon: None,
+             pointer_contents: PointContents::default(),
+             pointer_visibility: PointerVisibility::Visible,
++            touch_tap: None,
++            touch_fingers: HashSet::new(),
+             pointer_inactivity_timer: None,
+             pointer_inactivity_timer_got_reset: false,
+             notified_activity_this_iteration: false,

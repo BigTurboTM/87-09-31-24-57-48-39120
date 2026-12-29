@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Teach Armada's own switches about the Pond desktop, make it the default, and start with it.
+The desktop may also set the bottom screen's brightness.
 
 Armada knows two desktops by name, and starts in Game Mode. Each edit has to find exactly the text it
 expects, so a release that changes one of these files stops the build.
@@ -34,6 +35,17 @@ EDITS = {
         '''        if session == mode_session:
             return mode
     return "pond"
+''',
+    ), (
+        # It keeps the bottom screen at the level it stored, so the desktop's slider has
+        # to go through it. Only root could.
+        '''    if action == "reapply_perf":
+        return PERF.reapply()
+''',
+        '''    if action == "reapply_perf":
+        return PERF.reapply()
+    if action == "set_bottom_screen_brightness":
+        return action_set_bottom_screen_brightness(request)
 ''',
     )],
     # Its page in Game Mode, which lists them.
@@ -156,6 +168,13 @@ esac
     thor-pond.desktop|armada-plasma-mobile.desktop) ;;
     *) "${steamosctl}" set-default-desktop-session "${default_session}" ;;
 esac
+# In Game Mode, the bottom screen has our keyboard and the action center, so it starts
+# out on. Armada has it off. After this first time, Armada Control's switch decides.
+if [[ ! -e "${pond_offered}" ]] &&
+    (eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}")" && [[ -n "${ARMADA_SECONDARY_CONNECTOR:-}" ]]); then
+    "${ARMADA_SYSTEMCTL:-/usr/bin/systemctl}" --user enable armada-bottom-screen.service ||
+        echo "the bottom screen stays off in Game Mode" >&2
+fi
 mkdir -p "${pond_offered%/*}"
 : >"${pond_offered}"
 

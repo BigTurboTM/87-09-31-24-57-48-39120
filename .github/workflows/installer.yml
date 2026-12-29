@@ -1,0 +1,96 @@
+name: Installer
+
+on:
+  push:
+    branches: [main]
+    paths: ["installer/**", "tests/test_install*.py", ".github/workflows/installer.yml"]
+  pull_request:
+    paths: ["installer/**", "tests/test_install*.py", ".github/workflows/installer.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check and install on a real F2FS
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -yq f2fs-tools gdisk >/dev/null
+          # Some runner kernels keep F2FS in a package of its own.
+          sudo modprobe f2fs || { sudo apt-get install -yq "linux-modules-extra-$(uname -r)" >/dev/null && sudo modprobe f2fs; }
+          sudo installer/test/real-f2fs.sh
+
+  shrink:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Shrink again and again
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -yq f2fs-tools gdisk >/dev/null
+          sudo modprobe f2fs || { sudo apt-get install -yq "linux-modules-extra-$(uname -r)" >/dev/null && sudo modprobe f2fs; }
+          cc -O2 -o install installer/helper/install.c
+          truncate -s 8G disk
+          loop=$(sudo losetup -f --show -b 4096 disk)
+          sudo sgdisk -n1:0:0 -c1:userdata "$loop" >/dev/null
+          sudo losetup -d "$loop"
+          loop=$(sudo losetup -fP --show -b 4096 disk)
+          sudo mkdir -p /dev/block/by-name /data
+          sudo ln -s "$loop" "/dev/block/${loop##*/}"
+          sudo ln -s "${loop}p1" /dev/block/by-name/userdata
+          sudo sh installer/test/shrink-again.sh "$PWD/install" 6 60 5000
+
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        emulator: [app, shrink]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test
+        if: matrix.emulator == 'app'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq f2fs-tools >/dev/null
+          python3 -m unittest tests.test_installer tests.test_install_steps tests.test_install_app tests.test_install_f2fs
+
+      # For the emulator, and signed with a key that is thrown away.
+      - name: Build the app
+        env:
+          KEYSTORE_PASSWORD: throwaway
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;35.0.0" >/dev/null
+          pip install -q --user --break-system-packages ziglang==0.17.1
+          keytool -genkeypair -keystore "$RUNNER_TEMP/key" -storepass "$KEYSTORE_PASSWORD" -alias app -keyalg RSA \
+              -validity 1 -dname CN=test
+          X86=1 SOURCE=test/source.json HANDHELD=test/emulator.json installer/build.sh "$RUNNER_TEMP/key" "$RUNNER_TEMP/installer.apk"
+
+      - name: Try the app in an emulator
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          sudo chmod 666 /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator "system-images;android-33;google_apis;x86_64" >/dev/null
+          installer/test/emulator.sh "$RUNNER_TEMP/installer.apk" "$RUNNER_TEMP/pictures" ${{ matrix.emulator }}
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-pictures-${{ matrix.emulator }}
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 14

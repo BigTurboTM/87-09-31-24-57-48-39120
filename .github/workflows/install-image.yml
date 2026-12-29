@@ -1,0 +1,133 @@
+# An image of our OS that can be put on a disk, made from each release. It is a
+# run of its own, so a failure or delay here never affects the release.
+name: Install image
+
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+    branches: [main]
+  # Only tries it, with the newest release.
+  pull_request:
+    paths: ["install-image/**", ".github/workflows/install-image.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-image-${{ github.event_name }}-${{ github.ref }}
+
+env:
+  CRANE_VERSION: v0.22.1
+  CRANE_SHA256: 898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110
+
+jobs:
+  install-image:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Look for a release without an install image
+        id: release
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/crane.tgz" "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_arm64.tar.gz"
+          echo "${CRANE_SHA256}  $RUNNER_TEMP/crane.tgz" | sha256sum -c
+          sudo tar -xzf "$RUNNER_TEMP/crane.tgz" -C /usr/local/bin crane
+          image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/armada
+          digest=$(crane digest "$image:stable")
+          version=$(crane config "$image@$digest" | jq -er '.config.Labels["org.opencontainers.image.version"]')
+          [[ $version =~ ^[A-Za-z0-9._-]+$ ]]
+          make=true
+          if [[ $GITHUB_EVENT_NAME == workflow_run ]] && crane ls "$image" | grep -qxF "install-$version"; then
+              echo "$version already has one."
+              make=false
+          fi
+          printf '%s\n' "make=$make" "image=$image" "digest=$digest" "version=$version" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Install tools
+        if: steps.release.outputs.make == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends podman btrfs-progs dosfstools qemu-system-arm
+
+      # Our image doesn't have it: it is for installing from an SD card.
+      - name: Fetch Armada's installer
+        if: steps.release.outputs.make == 'true'
+        run: |
+          set -euo pipefail
+          revision=$(sed -n 's/^revision=//p' armada.lock)
+          [[ $revision =~ ^[0-9a-f]{40}$ ]]
+          curl -fsSL -o "$RUNNER_TEMP/armada-installer" \
+              "https://raw.githubusercontent.com/armada-os/armada/$revision/system_files/usr/libexec/armada/armada-installer"
+
+      - name: Install the release on empty partitions
+        if: steps.release.outputs.make == 'true'
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}
+          DIGEST: ${{ steps.release.outputs.digest }}
+        run: |
+          set -euo pipefail
+          sudo mkdir "$RUNNER_TEMP/work" "$RUNNER_TEMP/parts"
+          loops=()
+          # The sizes of Armada's installer. The root grows on the device.
+          for part in ARMADA=512M ARMADA_BOOT=1G ARMADA_ROOT=20G; do
+              sudo truncate -s "${part#*=}" "$RUNNER_TEMP/parts/${part%=*}"
+              loops+=("$(sudo losetup --sector-size 4096 -f --show "$RUNNER_TEMP/parts/${part%=*}")")
+          done
+          sudo podman run --rm --privileged --entrypoint /repo/install-image/make.py \
+              -v /dev:/dev -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/work:/work" \
+              -v "$RUNNER_TEMP/armada-installer:/armada-installer:ro" \
+              "$IMAGE@$DIGEST" /armada-installer "$IMAGE" "$DIGEST" "${loops[@]}" /work
+          sudo losetup -d "${loops[@]}"
+          sudo rm -rf "$RUNNER_TEMP/work"
+          df -h / | tail -1
+
+      - name: Pack it
+        if: steps.release.outputs.make == 'true'
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}
+          DIGEST: ${{ steps.release.outputs.digest }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          sudo chown -R "$USER" "$RUNNER_TEMP/parts"
+          files=()
+          for name in ARMADA ARMADA_BOOT ARMADA_ROOT; do files+=("$name=$RUNNER_TEMP/parts/$name"); done
+          install-image/pack.py pack "$VERSION" "$IMAGE@$DIGEST" "$RUNNER_TEMP/packed" "${files[@]}"
+          rm -rf "$RUNNER_TEMP/parts"
+
+      - name: Start it on a simulated disk
+        if: steps.release.outputs.make == 'true'
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}
+        run: sudo TMPDIR="$RUNNER_TEMP" install-image/try.sh "$RUNNER_TEMP/packed" "$IMAGE" "$RUNNER_TEMP/try"
+
+      - name: Keep the logs
+        if: always() && steps.release.outputs.make == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: install-image-test
+          path: ${{ runner.temp }}/try
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Publish
+        if: steps.release.outputs.make == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}
+          VERSION: ${{ steps.release.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          crane push "$RUNNER_TEMP/packed" "$IMAGE:install-$VERSION"
+          crane tag "$IMAGE:install-$VERSION" install
+          crane digest "$IMAGE:install"
