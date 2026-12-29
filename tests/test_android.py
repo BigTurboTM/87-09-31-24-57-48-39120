@@ -206,7 +206,8 @@ dumpsys() {{
     case $1 in
         lock_settings) echo "    CredentialType: $([[ -s lock ]] && echo Pin || echo None)" ;;
         trust) echo ' User "Owner" (id=0, flags=0xc13) (current): trusted=0, deviceLocked='$([[ -e locked ]] && echo 1 || echo 0) ;;
-        window) [[ ! -e front ]] || echo "  mCurrentFocus=Window{{c5ade7f u0 NotificationShade}}" ;;
+        mount) echo "  VolumeInfo{{emulated;0}}:"; [[ -e storage ]] && echo "    mountUserId=0 state=MOUNTED " || {{ touch storage; echo "    mountUserId=0 state=CHECKING "; }} ;;
+        window) [[ -e storage ]] || echo early >>wrong; [[ ! -e front ]] || echo "  mCurrentFocus=Window{{c5ade7f u0 NotificationShade}}" ;;
     esac
 }}
 locksettings() {{

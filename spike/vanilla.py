@@ -78,7 +78,7 @@ def stacks(name):
 def main():
     begin()
     pin("1357", "armada")
-    for n in range(4):
+    for n in range(6):
         print(f"\n#### PIN {n}", flush=True)
         boot("with a PIN")
         ready = time.time()
@@ -92,7 +92,7 @@ def main():
                 dumped = True; stacks("while it hangs")
             time.sleep(0.2)
         print(f"opened {d_open} s after the start", flush=True)
-        if n < 3:
+        if d_open is None or d_open > 6:
             sh("sudo waydroid shell -- logcat -d -v threadtime | grep -E 'Start proc|sys.boot_completed|START u0|Displayed|Killing|Timeout|timeout|KeyguardViewMediator|KeyguardUnlock|onUserUnlock|StorageManager|vold|ActivityManager: (Slow|Finish|Unlock|User)|Fuse|MediaProvider' | grep -v omx | cut -c7-220 | tail -150")
 
 

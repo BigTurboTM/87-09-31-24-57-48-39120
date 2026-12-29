@@ -25,9 +25,17 @@ OWN = RUN / "own-lock"
 # Android turns its screen off a minute after its last window has closed, and would lock then.
 STAY_OPEN = "cmd settings put secure lock_screen_lock_after_timeout 2147483647"
 LOCKED = "dumpsys trust | grep -q 'current.*deviceLocked=1'"
+# Opening the lock while Android still sets up its shared storage blocks both for 20 seconds,
+# and no app starts until then. It normally takes a second or two.
+STORAGE = "dumpsys mount | grep -A 4 'VolumeInfo{emulated;0}' | grep -q state=MOUNTED"
 # Android waits longer after each wrong PIN from the fifth on, so there are three tries at most.
 # The PIN is only typed while the lock screen is in front. It could be half full from the last try.
 OPEN = f"""
+i=0
+while [ $i -lt 60 ] && ! {STORAGE}; do
+    sleep 0.5
+    i=$((i + 1))
+done
 for i in 1 2 3; do
     {LOCKED} || break
     cmd window dismiss-keyguard
