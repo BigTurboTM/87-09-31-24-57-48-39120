@@ -57,21 +57,21 @@ def script(code):
 def window():
     return next((w for w in d.windows() if w["app_id"].startswith("waydroid."+PKG)), None)
 
-def phone(name):
-    """Scan the QR code on the screen, as a phone would."""
-    for attempt in range(6):
-        for o in (d.TOP, d.BOTTOM):
-            subprocess.run(["grim", "-o", o, f"/tmp/qr-{o}.png"], check=False)
-            p = subprocess.Popen(["/way/phone/cable_tunnel", "--stdout", "--softtoken-path", "/tmp/token", "--qr-image", f"/tmp/qr-{o}.png"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, "RUST_LOG": "info", "RUST_BACKTRACE": "0"})
-            lines = []
-            def read():
-                for line in p.stdout:
-                    lines.append(line); print("PHONE", line.rstrip()[:600], flush=True)
-                    if m := re.search(r"payload: ([0-9a-f]+)", line): sh(f"echo {m[1]} | sudo tee /run/phone")
-            threading.Thread(target=read, daemon=True).start()
-            time.sleep(4)
-            if p.poll() is None or any("payload" in l for l in lines): return p
-        time.sleep(2)
+def phone():
+    """Scan the QR code on the screen, if there is one, as a phone would."""
+    for o in (d.TOP, d.BOTTOM):
+        subprocess.run(["grim", "-o", o, f"/tmp/qr-{o}.png"], check=False)
+        p = subprocess.Popen(["/way/phone/cable_tunnel", "--stdout", "--softtoken-path", "/tmp/token", "--qr-image", f"/tmp/qr-{o}.png"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, "RUST_LOG": "info", "RUST_BACKTRACE": "0"})
+        lines = []
+        def read(p=p, lines=lines):
+            for line in p.stdout:
+                lines.append(line)
+                if "panicked" in line or "RUST_BACKTRACE" in line or not line.strip(): continue
+                print("PHONE", line.rstrip()[:600], flush=True)
+                if m := re.search(r"payload: ([0-9a-f]+)", line): sh(f"echo {m[1]} | sudo tee /run/phone")
+        threading.Thread(target=read, daemon=True).start()
+        time.sleep(4)
+        if p.poll() is None or any("payload" in l for l in lines): return p
     return None
 
 def main():
@@ -120,23 +120,32 @@ cat $d/shared_prefs/{PKG}_preferences.xml"""
     except Exception as e: print(repr(e))
     if "webauthn" not in script("document.title + ' ' + location.href + ' ' + document.visibilityState + ' ' + document.hasFocus() + ' ' + !!window.PublicKeyCredential"): return
     script("PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(a => window.uv = a)"); time.sleep(3); script("'platform: ' + window.uv")
-    script("""window.result = 'waiting'; h = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); navigator.credentials.get({publicKey: {rpId: 'webauthn.io', challenge: crypto.getRandomValues(new Uint8Array(32)), timeout: 290000, userVerification: 'preferred', allowCredentials: [{type: 'public-key', id: Uint8Array.from('KEY'.match(/../g), x => parseInt(x, 16)), transports: ['hybrid', 'internal']}]}}).then(c => window.result = 'PASSKEY ' + c.id + ' ' + c.authenticatorAttachment + ' ' + h(c.response.authenticatorData) + ' ' + h(c.response.clientDataJSON) + ' ' + h(c.response.signature), e => window.result = 'ERROR ' + e); 1""".replace("KEY", key))
-    done = set()
-    for n in range(9):
-        time.sleep(5); script("window.result"); texts = ui(); picture(f"choose-{n}")
-        android("dumpsys activity activities | grep -E 'topResumedActivity|mFocusedApp'")
-        if any(re.search("scan.*(code|qr)|QR code.*(phone|scan|camera)", t, re.I) for t, *_ in texts) and any("qr" in t.lower() for t in done): break
+    for label, allow in (("any", "[]"), ("known", "[{type: 'public-key', id: Uint8Array.from('KEY'.match(/../g), x => parseInt(x, 16)), transports: ['hybrid', 'internal']}]")):
+        if sign_in(label, allow.replace("KEY", key)): break
+        raw("input keyevent BACK; input keyevent BACK"); time.sleep(3)
+    sh("journalctl -u thor-android-bluetooth -u fake-bluez -o cat --no-pager | tail -40")
+    android("logcat -d -v time | grep -iE 'fido|cable|hybrid|passkey|bt_btm|le_scan|GattService|ScanManager' | grep -v 'BoundBrokerSvc\\|Phenotype' | tail -100")
+
+def sign_in(label, allow):
+    script("""window.result = 'waiting'; h = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); navigator.credentials.get({publicKey: {rpId: 'webauthn.io', challenge: crypto.getRandomValues(new Uint8Array(32)), timeout: 290000, userVerification: 'preferred', allowCredentials: ALLOW}}).then(c => window.result = 'PASSKEY ' + c.id + ' ' + c.authenticatorAttachment + ' ' + h(c.response.authenticatorData) + ' ' + h(c.response.clientDataJSON) + ' ' + h(c.response.signature), e => window.result = 'ERROR ' + e); 1""".replace("ALLOW", allow))
+    done = set(); p = None; time.sleep(5)
+    for n in range(8):
+        time.sleep(3); texts = ui(); picture(f"{label}-{n}")
+        if "waiting" not in script("window.result"): break
+        if p := phone(): break
         for wish in ("different device|another device|other device|phone or tablet|different phone|use a phone|passkey from|QR", "more options|other options|save another way|try another way|use another", "^(continue|next|get started|ok|allow|turn on|use passkey|create)$"):
             hit = next((f for f in texts if re.search(wish, f[0], re.I) and f[0].lower() not in done), None)
             if hit:
                 t, x, y, r, b, _ = hit; done.add(t.lower()); print("TAP", t, flush=True); d.touch("top", (x + r) / 2 / 1920, (y + b) / 2 / 1080); break
         else:
-            if n > 3: break
-    android("logcat -d -v time | grep -iE 'fido|cable|hybrid|passkey|credential' | tail -60")
-    p = phone("register")
-    for n in range(4): time.sleep(5); picture(f"after-{n}"); script("window.result")
-    ui()
-    sh("journalctl -u thor-android-bluetooth -u fake-bluez -o cat --no-pager | tail -40")
-    android("logcat -d -v time | grep -iE 'fido|cable|hybrid|passkey|bt_btm|le_scan|GattService|ScanManager' | tail -100")
+            if any("Use your security key" in t for t, *_ in texts) and "start" not in done:
+                done.add("start"); print("TAP get started", flush=True); d.touch("top", 1705 / 1920, 556 / 1080)
+            elif n > 3: break
+    if not p: return False
+    for n in range(8):
+        time.sleep(4); picture(f"{label}-phone-{n}")
+        if n == 2: ui()
+        if "waiting" not in (r := script("window.result")): return "PASSKEY" in r
+    return False
 
 main()

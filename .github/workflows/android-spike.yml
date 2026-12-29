@@ -13,17 +13,18 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: phone
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/phone
-          key: phone-1
+          key: phone-2
       - if: steps.phone.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           sudo apt-get update -q; sudo apt-get install -yq libudev-dev libdbus-1-dev libssl-dev pkg-config libpcsclite-dev
           git clone -q https://github.com/kanidm/webauthn-rs; cd webauthn-rs; git checkout -q cbceffac3226bef1099fb9b1b0862677c99c30b2
-          cd webauthn-authenticator-rs; cargo build -q --example cable_tunnel --example softtoken --features cable,ui-cli,softtoken
+          cd webauthn-authenticator-rs; python3 "$GITHUB_WORKSPACE/spike/phone.py" .; cargo build -q --example cable_tunnel --example softtoken --features cable,ui-cli,softtoken
           mkdir "$RUNNER_TEMP/phone"; cp ../target/debug/examples/{cable_tunnel,softtoken} "$RUNNER_TEMP/phone/"; strip "$RUNNER_TEMP"/phone/*; ldd "$RUNNER_TEMP/phone/cable_tunnel"
   try:
     needs: phone
@@ -39,7 +40,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/phone
-          key: phone-1
+          key: phone-2
           fail-on-cache-miss: true
       - name: Look at the kernel
         run: |
