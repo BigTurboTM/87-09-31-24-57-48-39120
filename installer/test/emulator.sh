@@ -21,6 +21,8 @@ truncate -s 40G "$work/disk.img"
 sgdisk -n1:2048:+8M -c1:misc -n2:0:+8M -c2:abl_a -n3:0:+8M -c3:abl_b -n4:0:0 -c4:userdata "$work/disk.img" >/dev/null
 [[ $what == shrink ]] || sgdisk -d4 -n4:0:+3G -c4:userdata -n5:0:+16M -c5:ARMADA -n6:0:+64M -c6:ARMADA_BOOT -n7:0:0 \
     -c7:ARMADA_ROOT "$work/disk.img" >/dev/null
+# Slow enough to try things during a download.
+touch "$work/slow"
 python3 "$here/serve.py" 8099 "$work" &
 server=$!
 emulator -avd check -sdcard "$work/disk.img" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -show-kernel \
@@ -160,6 +162,7 @@ press "Hold to Continue" 2500
 shown "Downloading"
 press "Hold to Stop" 2500
 shown "Install Stopped"
+rm "$work/slow"
 # As after the helper restarted Android to make room: the install goes on without the app being opened.
 adb shell "echo restart=yes >>/data/data/$app/files/install/install.properties; stop; setprop sys.boot_completed 0; start"
 timeout 300 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 1; done'
