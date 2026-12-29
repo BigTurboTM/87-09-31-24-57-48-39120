@@ -63,15 +63,41 @@ def flow(screen):
     print(quiet("logcat -d -s thorcheck AndroidRuntime:E ActivityManager:E | cut -c1-300 | tail -40; logcat -d -b events | grep -E 'am_anr|am_crash'"), flush=True)
 
 
+def state(name):
+    show(); picture(name)
+    print(quiet("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys window windows | grep -E 'Window #|mAttrs|ty=|mFrame|isVisible|mDisplayId' | head -90; dumpsys SurfaceFlinger --list | tail -60; logcat -d -b events | grep input_focus | tail -8"), flush=True)
+
+
+def save(name):
+    """Name and password, then the prompt that asks whether to save them."""
+    print(f"# {name}", flush=True)
+    for one in d.windows(): subprocess.run(["niri", "msg", "action", "close-window", "--id", str(one["id"])], check=False)
+    time.sleep(1); quiet("am force-stop thor.check; logcat -b all -c")
+    quiet("settings put secure autofill_service thor.check/.Fill; settings put global thorscreen Login")
+    subprocess.Popen(["thor-android", "open", "thor.check"])
+    if not d.wait("its window opens", ours, 20): return
+    time.sleep(3)
+    d.touch("top", 0.6, 0.62); time.sleep(4)
+    # The name's field, for the list of what can be filled in.
+    d.touch("top", 0.6, 0.12); time.sleep(3); state("fill-list")
+    quiet("input text someone; sleep 0.5; input keyevent 61; sleep 0.5; input text secret"); time.sleep(1)
+    picture("typed")
+    d.touch("top", 0.6, 0.62); time.sleep(4)
+    state("prompt")
+
+
 def main():
     begin()
     if not d.wait("Android is ready", READY.exists, 120):
         android("logcat -d -b all -t 4000 | grep -E ' [EF] |FATAL|died|exited|crash' | tail -80")
     time.sleep(20)
     sh("waydroid app install /way/check.apk"); time.sleep(5)
-    for screen in SCREENS:
-        try: flow(screen)
-        except Exception as error: print("ERROR", screen, repr(error), flush=True)
+    save("save prompt")
+    react("with the prompt"); react("with the prompt again")
+    d.touch("bottom", *d.KEYS["a"]); time.sleep(1)
+    print(quiet("input keyevent 4"), flush=True); time.sleep(2)
+    react("after Back"); state("after")
+    print(quiet("logcat -d -s thorcheck AutofillUI AutofillManagerService AutofillSession SaveUi | tail -60; cat /data/waydroid_hwc_wayland_error.txt"), flush=True)
 
 
 main()

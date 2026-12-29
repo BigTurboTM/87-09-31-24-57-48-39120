@@ -3,6 +3,8 @@
   <uses-permission android:name="android.permission.INTERNET"/>
   <application android:label="Check" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.DeviceDefault.Light">
     <activity android:name=".Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+    <activity android:name=".Login"/>
+    <service android:name=".Fill" android:exported="true" android:label="Check fill" android:permission="android.permission.BIND_AUTOFILL_SERVICE"><intent-filter><action android:name="android.service.autofill.AutofillService"/></intent-filter></service>
     <activity android:name=".Code"/>
     <activity android:name=".Portrait" android:screenOrientation="portrait"/>
     <activity android:name=".Fixed" android:resizeableActivity="false" android:screenOrientation="portrait"/>
