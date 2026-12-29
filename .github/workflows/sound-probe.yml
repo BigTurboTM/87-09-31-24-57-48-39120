@@ -1,22 +1,31 @@
+# Throwaway, never to be merged: how loud is Android's sound?
 name: Sound probe
 on:
   push:
     branches: [claude/project-thread-n4tjvp]
 permissions:
   contents: read
+concurrency: {group: sound-probe, cancel-in-progress: true}
 jobs:
   probe:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Look at Armada's sound
+      - name: Fetch our image and Android
         run: |
           set -euo pipefail
-          . ./armada.lock
-          mkdir out
-          git init -q a; git -C a fetch -q --depth 1 https://github.com/armada-os/armada "$revision"; git -C a checkout -q FETCH_HEAD
-          (cd a && grep -rniIE 'pipewire|wireplumber|bluez|a2dp|volume|ucm|audio' . --exclude-dir=.git | cut -c1-240 | head -300) >out/armada-grep.txt || true
-          sudo podman run --rm -v "$PWD:/r" --entrypoint bash "ghcr.io/armada-os/armada@$digest" /r/spike/probe.sh >out/probe.txt 2>&1 || true
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: {name: sound-probe, path: out}
+          sudo modprobe binder_linux || { sudo apt-get update -q; sudo apt-get install -yq "linux-modules-extra-$(uname -r)"; sudo modprobe binder_linux; }
+          mkdir -p "$RUNNER_TEMP/way/images"
+          sudo podman pull -q ghcr.io/bigturbotm/armada:stable &
+          cd "$RUNNER_TEMP/way"
+          for part in system/lineage/waydroid_arm64_only/VANILLA vendor/waydroid_arm64_only/MAINLINE; do
+            curl -fsSL --retry 5 --retry-all-errors -o part.zip "$(curl -fsSL "https://ota.waydro.id/$part.json" | jq -r '.response[0].url')"
+            unzip -q -o part.zip -d images; rm part.zip
+          done
+          wait
+      - name: Try it
+        run: sudo timeout 900 spike/run.sh ghcr.io/bigturbotm/armada:stable "$RUNNER_TEMP/way" "$RUNNER_TEMP/results"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: sound, path: "${{ runner.temp }}/results", if-no-files-found: ignore}
