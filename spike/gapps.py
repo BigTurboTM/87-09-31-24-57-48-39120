@@ -98,13 +98,13 @@ def main():
     # Skip the welcome pages: tell the browser that they were seen.
     names = ("first_run_flow", "first_run_tos_accepted", "Chrome.FirstRun.FlowComplete")
     prefs = "<map>" + "".join(f'<boolean name="{n}" value="true" />' for n in names) + "</map>"
-    script = f"""d=/data/data/{PKG}; u=$(stat -c %u $d); mkdir -p $d/shared_prefs
+    skip = f"""d=/data/data/{PKG}; u=$(stat -c %u $d); mkdir -p $d/shared_prefs
 echo '{prefs}' > $d/shared_prefs/{PKG}_preferences.xml
 chown -R $u:$u $d/shared_prefs; chmod 771 $d/shared_prefs; chmod 660 $d/shared_prefs/*
 echo "_ --disable-fre --no-first-run --no-default-browser-check --remote-debugging-socket-name=chrome_devtools_remote" > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line
 settings put global adb_enabled 1; settings put global debug_app {PKG}
 cat $d/shared_prefs/{PKG}_preferences.xml"""
-    print(subprocess.run(["sudo", "waydroid", "shell", "--", "sh", "-c", script], capture_output=True, text=True, timeout=60, check=False))
+    print(subprocess.run(["sudo", "waydroid", "shell", "--", "sh", "-c", skip], capture_output=True, text=True, timeout=60, check=False))
     subprocess.Popen(["thor-android", "open", PKG]); d.wait("it opens", window, 25) if False else None
     for n in range(4):
         time.sleep(15)
