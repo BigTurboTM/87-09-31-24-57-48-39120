@@ -1,0 +1,6 @@
+[Unit]
+Description=Bring the top screen back if it got stuck while waking
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/thor/screen-check

@@ -943,6 +943,8 @@ def main():
     picture("4-top-off")
     touch("bottom", *top_tile)
     wait("it can be turned on again", lambda: lit(TOP), 5)
+    wait("a stuck one can be turned off and on", lambda: screen("fix", "auto"), 1)
+    wait("both are lit after that", lambda: lit(TOP) and lit(BOTTOM), 5)
     screen("top", "off")
     subprocess.run(["pkill", "-STOP", "-x", "qs|quickshell"], check=False)
     ayn()

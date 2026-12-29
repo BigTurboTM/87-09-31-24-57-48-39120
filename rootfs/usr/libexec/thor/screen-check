@@ -1,0 +1,30 @@
+#!/usr/bin/bash
+# Bring the top screen back if it got stuck while waking. Runs after each sleep, needs root.
+#
+# The first picture after waking sometimes never finishes. The connection to the panel then keeps
+# half of it, every later picture arrives shifted, and as pictures are sent compressed, the
+# panel shows noise. The kernel notices the first one, but does nothing about the rest.
+set -uo pipefail
+
+# The kernel's messages from waking come before this starts.
+since=$(($(date +%s) - 5))
+
+stuck() {
+    # Only the top panel gets its pictures this way.
+    journalctl -k -q -o cat --since="@$since" | grep 'phys_cmd_handle_ppdone_timeout.*kickoff timeout' >/dev/null
+}
+
+for wait in ${THOR_SCREEN_WAITS:-1 2 3 5}; do
+    sleep "$wait"
+    stuck || continue
+    echo "The top screen got stuck while waking, turning it off and on"
+    "${THOR_DISPLAY_STATE_COMMAND:-/usr/libexec/thor/display-state}"
+    for dir in "${THOR_USERS_DIR:-/run/user}"/*/; do
+        name=$(id -nu "$(basename "$dir")" 2>/dev/null) || continue
+        [[ -S $dir/bus ]] || continue
+        runuser -u "$name" -- env XDG_RUNTIME_DIR="${dir%/}" \
+            systemctl --user --no-block start thor-screen-fix.service || true
+    done
+    exit 0
+done
+exit 0

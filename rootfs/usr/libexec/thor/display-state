@@ -1,17 +1,19 @@
 #!/usr/bin/bash
-# Write down what the display hardware is set to, for `thor-screen fix`. Needs root.
+# Write down what the display hardware is set to, for `thor-screen fix`
+# and screen-check. Needs root.
 #
 # The top panel gets its picture compressed (DSC). When the panel and the chip disagree about
 # how, it shows noise while everything above the kernel is fine, screenshots included. The
 # registers tell which of the two is wrong.
 set -uo pipefail
 
-out=${THOR_DISPLAY_STATE:-/run/thor-display-state.txt}
+out=${THOR_DISPLAY_STATE:-/var/lib/thor/display-state.txt}
 dri=${THOR_DRI:-/sys/kernel/debug/dri}
 
 part() { printf '\n===== %s =====\n' "$1"; }
 
 # A new file, so that nobody reads the one from before.
+mkdir -p "${out%/*}"
 rm -f "$out"
 {
     date

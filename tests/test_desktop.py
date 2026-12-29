@@ -3,6 +3,7 @@
 import json
 import os
 import runpy
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SESSION = REPO / "rootfs/usr/libexec/thor/pond-session"
 SCREEN = REPO / "rootfs/usr/bin/thor-screen"
+SCREEN_CHECK = REPO / "rootfs/usr/libexec/thor/screen-check"
 DISPLAY_STATE = REPO / "rootfs/usr/libexec/thor/display-state"
 PAD = REPO / "rootfs/usr/libexec/thor/desktop-pad"
 AYN = REPO / "rootfs/usr/libexec/thor/ayn-button"
@@ -246,30 +248,68 @@ class ScreenTest(Case):
             self.assertNotEqual(self.screen(*args).returncode, 0)
         self.assertFalse((self.root / "log").exists())
 
-    def fix(self, start):
+    def fix(self, *args, start=""):
         self.script("bin/systemctl", f'echo "$*" >>{self.root}/log; {start}')
         self.script("bin/xdg-user-dir", f"echo {self.root}/Documents")
+        self.script("bin/sleep", "")
         self.env["THOR_DISPLAY_STATE"] = str(self.root / "state.txt")
-        self.screen("bottom", "off")
-        (self.root / "log").unlink()
-        done = self.screen("fix")
-        self.assertEqual(self.saved(), {"top": True, "bottom": True})
-        changes = [line for line in (self.root / "log").read_text().splitlines() if "start" in line or "power" in line]
-        self.assertEqual(changes, ["start thor-display-state.service", "msg output DSI-1 power-on",
-                                   "msg output DSI-2 power-off", "msg output DSI-2 power-on"])
-        return done
+        self.env["THOR_GAME_TOP_SCREEN"] = str(self.script("game-top", f'echo "game $*" >>{self.root}/log'))
+        (self.root / "log").unlink(missing_ok=True)
+        done = self.screen("fix", *args)
+        log = (self.root / "log").read_text().splitlines()
+        return done, [line for line in log if line.startswith(("start", "game")) or "power" in line]
+
+    TWICE = ["msg output DSI-2 power-off", "msg output DSI-2 power-on"] * 2
 
     def test_fix(self):
-        done = self.fix(f"echo registers >{self.root}/state.txt")
+        done, changes = self.fix(start=f"echo registers >{self.root}/state.txt")
         self.assertEqual(done.returncode, 0)
+        self.assertEqual(changes, ["start thor-display-state.service", *self.TWICE])
         report, = (self.root / "Documents").iterdir()
         self.assertEqual(report.read_text(), "registers\n")
         self.assertEqual(done.stdout, f"Report: {report}\n")
 
     def test_fix_without_a_report(self):
-        done = self.fix("exit 1")
-        self.assertEqual(done.returncode, 0)
+        done, changes = self.fix(start="exit 1")
+        self.assertEqual((done.returncode, changes[1:]), (0, self.TWICE))
         self.assertIn("could not save", done.stderr)
+
+    def test_fix_leaves_the_bottom_screen_as_it_was(self):
+        self.screen("bottom", "off")
+        done, changes = self.fix("auto")
+        self.assertEqual(done.returncode, 0)
+        self.assertEqual(changes, ["msg output DSI-1 power-on", *self.TWICE, "msg output DSI-1 power-off"])
+        self.assertEqual(self.saved(), {"top": True, "bottom": False})
+
+    def test_fix_in_game_mode(self):
+        self.script("bin/niri", "exit 1")
+        self.assertEqual(self.fix("auto")[1], ["game off", "game on"] * 2)
+
+    def check(self, *kernel):
+        """After waking, with these lines in the kernel's log. Returns what was started, and by whom."""
+        (self.root / "log").write_text("")
+        self.put("kernel", "\n".join(kernel) + "\n")
+        self.script("bin/journalctl", f"cat {self.root}/kernel")
+        self.script("bin/runuser", f'echo "$*" >>{self.root}/log')
+        self.script("bin/id", '[[ $2 == 1000 ]] && echo armada')
+        for user in (1000, 1001):
+            (self.root / f"users/{user}").mkdir(parents=True, exist_ok=True)
+        with socket.socket(socket.AF_UNIX) as bus:
+            (self.root / "users/1000/bus").unlink(missing_ok=True)
+            bus.bind(str(self.root / "users/1000/bus"))
+            env = self.env | {"THOR_SCREEN_WAITS": "0 0", "THOR_USERS_DIR": str(self.root / "users"),
+                              "THOR_DISPLAY_STATE_COMMAND": str(self.script("state", f"echo state >>{self.root}/log"))}
+            subprocess.run([SCREEN_CHECK], env=env, check=True, capture_output=True)
+        return (self.root / "log").read_text().splitlines()
+
+    def test_check_after_waking(self):
+        # From a real Thor's log.
+        stuck = ("[drm:_dpu_encoder_phys_cmd_handle_ppdone_timeout.isra.0] *ERROR* "
+                 "id:38 pp:0 kickoff timeout 0 cnt 1 koff_cnt 1")
+        self.assertEqual(self.check("PM: suspend exit"), [])
+        self.assertEqual(self.check("PM: suspend exit", stuck),
+                         ["state", f"-u armada -- env XDG_RUNTIME_DIR={self.root}/users/1000 "
+                                   "systemctl --user --no-block start thor-screen-fix.service"])
 
     def test_display_state(self):
         self.script("bin/journalctl", 'echo "dsi_err_worker: status=4"; echo "wlan0: a network"')
