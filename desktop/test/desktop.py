@@ -640,6 +640,8 @@ def main():
     down()
     picture("4-gamepad-settings")
     enter()
+    # Enter takes the way through niri and Back doesn't, so while the machine is busy, Back can be first.
+    time.sleep(1)
     back()
     time.sleep(1)
     wait("the d-pad and Enter went to a page in them, and Back only left that", settings, 1)
