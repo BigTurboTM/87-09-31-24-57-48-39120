@@ -1,0 +1,7 @@
+Bluetooth.apk is the Bluetooth app of Android 13, built by the LineageOS project
+(lineage-20.0-20251021-UNOFFICIAL-arm64_bvN.img.gz, from andyyan-gsi on SourceForge,
+sha256 7b2b92393efe83e21c35c6063c33006257947e791455a44681edc22852599408).
+There it is app/Bluetooth@TQ3A.230901.001/Bluetooth.apk in com.android.btservices.apex.
+
+Source: https://github.com/LineageOS/android_packages_modules_Bluetooth, branch lineage-20.0
+License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0

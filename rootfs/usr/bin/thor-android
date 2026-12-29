@@ -23,12 +23,13 @@ register=https://www.google.com/android/uncertified
 
 usage() {
     cat >&2 <<END
-usage: thor-android [setup|register|on|off|id|update|remove]
+usage: thor-android [setup|register|passkeys|on|off|id|update|remove]
 
   thor-android          whether Android is set up and running
   thor-android setup    set Android up now. The Thor also does it by itself, unless
                         Android was removed.
   thor-android register tell Google about this Thor, which the Play Store needs once
+  thor-android passkeys get what apps need to use your phone's passkeys
   thor-android off      start Android only when one of its apps is opened. Nothing
                         arrives from its apps until then.
   thor-android on       start Android with the desktop again
@@ -192,6 +193,28 @@ END
     wait_until_ready
     echo "Done. The Play Store is in the app list. If it still says that the device isn't"
     echo "certified, give Google half an hour, then restart the Thor."
+    echo "To use your phone's passkeys in Android apps, sign in there, then run: thor-android passkeys"
+}
+
+# The Google Play services that come with Waydroid's Android (23.10) can't ask a phone.
+# 24.23 can. Only the Play Store may update them, once someone is signed in.
+passkeys() {
+    need_android
+    need_desktop
+    start
+    timeout 20 waydroid app intent android.intent.action.VIEW \
+        "market://details?id=com.google.android.gms" || true
+    cat <<END
+To use a passkey from your phone in an Android app:
+
+  1. Once: update Google Play services on the page that opens now. Sign in to the
+     Play Store first if it asks. No Update button means that they are up to date.
+  2. Keep Bluetooth on, here and on the phone.
+  3. In the app, choose to use a different device, then a different phone or tablet.
+     Scroll down if the QR code is cut off, and scan it with the phone's camera.
+
+Android also needs a PIN for this.
+END
 }
 
 # After the setup in the background: what only the user can do. Says each thing once.
@@ -270,6 +293,7 @@ case "${1:-}" in
         ;;
     setup) setup ;;
     register) register ;;
+    passkeys) passkeys ;;
     on)
         need_android
         rm -f -- "$off"

@@ -1,0 +1,14 @@
+[Unit]
+Description=Let Android apps find a phone for its passkeys
+# thor-android-windows.service starts and stops this one. Android runs without it too.
+PartOf=thor-android-windows.service
+# Android looks for these files when it starts.
+Before=waydroid-container.service
+
+[Service]
+Type=exec
+# This skips the service if the Android is one that we don't know.
+ExecCondition=/usr/libexec/thor/android-bluetooth prepare
+ExecStart=/usr/libexec/thor/android-bluetooth
+Restart=on-failure
+RestartSec=2
