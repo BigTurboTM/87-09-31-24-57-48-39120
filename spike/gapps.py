@@ -93,6 +93,8 @@ def main():
     sh("cp /way/browser.apk /var/home/armada/; waydroid app install /var/home/armada/browser.apk", 180)
     d.wait("Firefox is there", lambda: PKG in raw("pm list packages"), 90)
     sh("cd /tmp; /way/phone/softtoken create /tmp/token")
+    made = subprocess.run(["/usr/bin/python3", "-I", "/spike/key.py", "/tmp/token"], capture_output=True, text=True, check=False)
+    print("KEY", made.stdout, made.stderr[-500:], flush=True); key = made.stdout.split()[0]
     if setup.poll() is None: setup.kill()
     print(raw(f"cmd role add-role-holder android.app.role.BROWSER {PKG} 2>&1; pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>&1"))
     # Skip the welcome pages: tell the browser that they were seen.
@@ -118,13 +120,13 @@ cat $d/shared_prefs/{PKG}_preferences.xml"""
     except Exception as e: print(repr(e))
     if "webauthn" not in script("document.title + ' ' + location.href + ' ' + document.visibilityState + ' ' + document.hasFocus() + ' ' + !!window.PublicKeyCredential"): return
     script("PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(a => window.uv = a)"); time.sleep(3); script("'platform: ' + window.uv")
-    script("""window.result = 'waiting'; navigator.credentials.create({publicKey: {rp: {id: 'webauthn.io', name: 'test'}, user: {id: crypto.getRandomValues(new Uint8Array(16)), name: 'thor', displayName: 'thor'}, challenge: crypto.getRandomValues(new Uint8Array(32)), pubKeyCredParams: [{type: 'public-key', alg: -7}], timeout: 290000, authenticatorSelection: {authenticatorAttachment: 'cross-platform', residentKey: 'preferred', userVerification: 'preferred'}}}).then(c => window.result = 'PASSKEY ' + c.id + ' ' + c.authenticatorAttachment + ' ' + c.response.getTransports(), e => window.result = 'ERROR ' + e); 1""")
+    script("""window.result = 'waiting'; h = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); navigator.credentials.get({publicKey: {rpId: 'webauthn.io', challenge: crypto.getRandomValues(new Uint8Array(32)), timeout: 290000, userVerification: 'preferred', allowCredentials: [{type: 'public-key', id: Uint8Array.from('KEY'.match(/../g), x => parseInt(x, 16)), transports: ['hybrid', 'internal']}]}}).then(c => window.result = 'PASSKEY ' + c.id + ' ' + c.authenticatorAttachment + ' ' + h(c.response.authenticatorData) + ' ' + h(c.response.clientDataJSON) + ' ' + h(c.response.signature), e => window.result = 'ERROR ' + e); 1""".replace("KEY", key))
     done = set()
     for n in range(9):
         time.sleep(5); script("window.result"); texts = ui(); picture(f"choose-{n}")
         android("dumpsys activity activities | grep -E 'topResumedActivity|mFocusedApp'")
         if any(re.search("scan.*(code|qr)|QR code.*(phone|scan|camera)", t, re.I) for t, *_ in texts) and any("qr" in t.lower() for t in done): break
-        for wish in ("different device|another device|other device|phone or tablet|different phone|use a phone|QR", "more options|other options|save another way|try another way|use another", "^(continue|next|get started|ok|allow|turn on|use passkey|create)$"):
+        for wish in ("different device|another device|other device|phone or tablet|different phone|use a phone|passkey from|QR", "more options|other options|save another way|try another way|use another", "^(continue|next|get started|ok|allow|turn on|use passkey|create)$"):
             hit = next((f for f in texts if re.search(wish, f[0], re.I) and f[0].lower() not in done), None)
             if hit:
                 t, x, y, r, b, _ = hit; done.add(t.lower()); print("TAP", t, flush=True); d.touch("top", (x + r) / 2 / 1920, (y + b) / 2 / 1080); break
