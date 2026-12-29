@@ -14,6 +14,7 @@ import select
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 RUN = pathlib.Path(os.environ.get("THOR_ANDROID_DIR", "/run/thor-android"))
@@ -180,6 +181,47 @@ class Clipboard:
             self.android.run(self.DESCRIBE)
 
 
+class TextFields(threading.Thread):
+    """Android tells the desktop nothing about its text fields. While a program listens to this
+    socket, it gets a line whenever one is used or no longer, "true" or "false". The desktop's
+    shell does while the action center is open, see desktop/deck/State.qml."""
+
+    # How often it asks Android, and from when on it takes its time.
+    PAUSE, LATER, LATER_PAUSE = 0.4, 60, 2
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.android = Android()
+        path = RUN / "text-fields"
+        path.unlink(missing_ok=True)
+        self.server = socket.socket(socket.AF_UNIX)
+        self.server.bind(str(path))
+        path.chmod(0o666)
+        self.server.listen()
+
+    def run(self):
+        while True:
+            listener = self.server.accept()[0]
+            with listener:
+                try:
+                    self.tell(listener)
+                except OSError:
+                    pass
+
+    def tell(self, listener):
+        start = time.monotonic()
+        told = None
+        while True:
+            used = "mInputShown=true" in self.android.run("(dumpsys input_method | grep mInputShown)")
+            if used != told:
+                listener.sendall(b"true\n" if used else b"false\n")
+                told = used
+            pause = self.PAUSE if time.monotonic() - start < self.LATER else self.LATER_PAUSE
+            # It says nothing, so this is the end.
+            if select.select([listener], [], [], pause)[0]:
+                return
+
+
 class Windows:
     def __init__(self, android):
         self.android = android
@@ -301,6 +343,7 @@ def main():
     events = desktop("EventStream")
     windows = Windows(android)
     windows.clipboard.describe()
+    TextFields().start()
     (RUN / "ready").touch()
 
     buffer = b""

@@ -101,6 +101,9 @@ class WindowsTest(Case):
         self.tasks = self.put("tasks", "  taskId=7: com.example.app/com.example.app.Main bounds=[0,0][9,9]\n"
                                        "  taskId=8: com.example.app2/com.example.app2.Main bounds=[0,0][9,9]\n")
         attach = self.put("attach", f"""#!/bin/bash
+dumpsys() {{
+    [[ -e {self.root}/typing ]] && echo '  mInputShown=true' || echo '  mInputShown=false'
+}}
 getprop() {{ [[ $1 == sys.boot_completed ]] && echo 1 || echo 2.25; }}
 setprop() {{ echo "$*" >>{self.log}; }}
 service() {{
@@ -181,6 +184,19 @@ esac
     def test_saves_the_id_for_google_once_there_is_one(self):
         self.wait((self.root / "run/id").exists)
         self.assertEqual((self.root / "run/id").read_text(), "1234567890123456789\n")
+
+    def test_tells_whether_a_text_field_is_in_use(self):
+        self.wait((self.root / "run/ready").exists)
+        # One after the other, as the action center opens again and again.
+        for _ in range(2):
+            with socket.socket(socket.AF_UNIX) as fields:
+                fields.settimeout(10)
+                fields.connect(str(self.root / "run/text-fields"))
+                self.assertEqual(fields.recv(100), b"false\n")
+                self.put("typing", "")
+                self.assertEqual(fields.recv(100), b"true\n")
+                (self.root / "typing").unlink()
+                self.assertEqual(fields.recv(100), b"false\n")
 
     def test_the_clipboard_is_never_without_a_description(self):
         def described():

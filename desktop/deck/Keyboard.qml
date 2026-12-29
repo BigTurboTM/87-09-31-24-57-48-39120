@@ -21,6 +21,8 @@ Singleton {
   property real height: 0
 
   function tapped(output) {
+    // It may have been in use before.
+    if (textField || Deck.State.androidField) Deck.State.typeNow();
     if (!running || output !== Deck.State.targetName || closing.running) return;
     wanted = true;
     grace.restart();
@@ -39,6 +41,7 @@ Singleton {
   }
   // Going from one field to the next leaves the first one before.
   onTextFieldChanged: {
+    if (textField) Deck.State.textFieldUsed();
     if (textField) settling.stop();
     else if (wanted) settling.restart();
   }
@@ -80,8 +83,17 @@ Singleton {
     // One after the other, so that the last one counts.
     onExited: if (told !== root.shown) Qt.callLater(root.write)
   }
+  // niri tells one on-screen keyboard about text fields, and doesn't say so to a second
+  // one. So ours has to wait until Wheekboard is gone.
+  readonly property bool inTheWay: program.running || leaving.running
+  Timer {
+    id: leaving
+    interval: 500
+  }
   Process {
+    id: program
     running: root.running
+    onExited: leaving.restart()
     command: ["sh", "-c", root.setting + "Hide; exec systemd-cat -t wheekboard /usr/bin/wheekboard"]
     onStarted: {
       writer.told = false;

@@ -107,6 +107,8 @@ signals:
     void pressedChanged();
     void typingChanged();
     void suggestionsChanged();
+    // A text field got the focus.
+    void textFieldEntered();
     // One of the keys that do something here instead of typing.
     void action(const QString &name);
 

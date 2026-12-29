@@ -38,12 +38,13 @@ Item {
     corrects: !root.finding
     topScale: root.topScreen?.devicePixelRatio ?? 1
     words: Quickshell.shellPath("deck/words-en.txt")
-    readsText: Deck.State.hasOwnScreen
+    readsText: Deck.State.hasOwnScreen && !Deck.Keyboard.inTheWay
     lettersHidden: Deck.State.view !== "" && !root.finding
     paneRadius: Shell.Theme.sidebarCardRadius
     litKey: Deck.State.appsOpen ? "Apps" : ""
     fontFamily: Shell.Theme.fontFamily
     picture: view.hasContent ? view : null
+    onTextFieldEntered: Deck.State.textFieldUsed()
     onAction: name => {
       if (name === "Apps") Deck.State.toggleApps();
       else if (name === "Overview") Quickshell.execDetached(["niri", "msg", "action", "toggle-overview"]);
