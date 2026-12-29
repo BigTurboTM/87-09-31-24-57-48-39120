@@ -1,0 +1,18 @@
+diff --git a/shell/Displays.qml b/shell/Displays.qml
+index 77d16b8..4eaf4b5 100644
+--- a/shell/Displays.qml
++++ b/shell/Displays.qml
+@@ -13,8 +13,11 @@ Singleton {
+   readonly property var order: names.filter(name => name === primary).concat(names.filter(name => name !== primary))
+   readonly property var sidebars: {
+     if (!ready) return [];
+-    const enabled = order.filter(name => savedSidebars[name] ?? name === primary);
+-    return enabled.length ? enabled : order.slice(0, 1);
++    // A docked monitor gets its own: the lid may be closed, and the bottom screen has the keyboard.
++    const bottom = Quickshell.env("ARMADA_SECONDARY_CONNECTOR"), top = Quickshell.env("ARMADA_PRIMARY_CONNECTOR");
++    const possible = order.filter(name => name !== bottom);
++    const enabled = possible.filter(name => savedSidebars[name] ?? (name === primary || (!!top && name !== top)));
++    return enabled.length ? enabled : (possible.length ? possible : order).slice(0, 1);
+   }
+ 
+   function label(name) {

@@ -8,10 +8,10 @@ import "../settings" as Settings
 // Without the bottom screen, Wheekboard is the keyboard. By itself it shows whenever
 // a window has a text field in use, and a terminal or a search page always does. So it
 // only shows once a finger taps the window, and goes away with the text field, with
-// another window, or with the button of KeyboardEdge.
+// another window, or with the button of KeyboardEdge. Docked monitors have a real one.
 Singleton {
   id: root
-  readonly property bool running: !Deck.State.hasOwnScreen
+  readonly property bool running: !Deck.State.hasOwnScreen && !Deck.State.docked
   // From niri: whether the focused window uses a text field.
   property bool textField: false
   // Whether a finger asked for the keyboard.

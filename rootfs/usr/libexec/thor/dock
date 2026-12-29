@@ -1,0 +1,27 @@
+#!/bin/bash
+# While a monitor is connected, keep the Thor awake when the lid is closed. Once
+# the last one is gone, go to sleep if the lid is still closed.
+#
+# The system's login service ignores the lid by itself while a monitor shows
+# something. But when monitors go dark because nobody is there, it would sleep.
+# And in Game Mode it leaves the lid to Steam, so without this the Thor would
+# stay awake in a bag after the dock is unplugged.
+set -uo pipefail
+
+docked=${THOR_DOCKED:-/usr/libexec/thor/docked}
+source "${ARMADA_INPUT_LIB:-/usr/lib/armada/input-lib}" || exit 1
+
+if [[ "${1:-}" != hold ]]; then
+    "$docked" || exit 0
+    exec systemd-inhibit --what=handle-lid-switch --who="Dock" --why="A monitor is connected" --mode=block "$0" hold
+fi
+
+while :; do
+    while "$docked"; do sleep 2; done
+    # Monitors go away for a moment when a dock starts or changes its picture.
+    sleep 3
+    "$docked" || break
+done
+armada_lid_closed || exit 0
+echo "The dock is gone and the lid is closed, going to sleep"
+exec systemctl suspend

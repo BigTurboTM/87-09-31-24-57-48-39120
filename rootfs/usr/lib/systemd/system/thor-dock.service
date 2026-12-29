@@ -1,0 +1,6 @@
+[Unit]
+Description=Stay awake with the lid closed while a monitor is connected
+
+# Started by 60-thor-dock.rules too, whenever a monitor comes or goes.
+[Service]
+ExecStart=/usr/libexec/thor/dock

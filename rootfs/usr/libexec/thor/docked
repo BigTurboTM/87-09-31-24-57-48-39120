@@ -1,0 +1,13 @@
+#!/bin/bash
+# Whether a monitor is connected, other than the screens that are built in.
+shopt -s extglob nullglob
+
+for file in "${THOR_DRM:-/sys/class/drm}"/card*-*/status; do
+    connector=${file%/status}
+    connector=${connector##*/card+([0-9])-}
+    case $connector in
+        DSI-* | eDP-* | LVDS-* | Virtual-* | Writeback-*) continue ;;
+    esac
+    [[ $(<"$file") != connected ]] || exit 0
+done
+exit 1

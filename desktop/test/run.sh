@@ -11,7 +11,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$results"
 chmod 0777 "$results"
 
-# One graphics card with two connectors, like the Thor.
+# One graphics card with two screens, like the Thor, and a dock without a monitor.
 modprobe vkms create_default_dev=0
 modprobe uinput
 modprobe uhid
@@ -23,13 +23,14 @@ udevadm control --reload
 card=/sys/kernel/config/vkms/thor
 if [[ ! -d $card ]]; then
     mkdir "$card"
-    for n in 0 1; do
+    for n in 0 1 2; do
         mkdir "$card/planes/$n" "$card/crtcs/$n" "$card/encoders/$n" "$card/connectors/$n"
         echo 1 >"$card/planes/$n/type"
         ln -s "$card/crtcs/$n" "$card/planes/$n/possible_crtcs/"
         ln -s "$card/crtcs/$n" "$card/encoders/$n/possible_crtcs/"
         ln -s "$card/encoders/$n" "$card/connectors/$n/possible_encoders/"
     done
+    echo 2 >"$card/connectors/2/status"
     echo 1 >"$card/enabled"
 fi
 udevadm settle
@@ -38,7 +39,7 @@ if [[ ! -d /sys/module/share_planes ]]; then
     module=$(mktemp -d)
     cp "$here"/share-planes/* "$module"
     make -sC "/lib/modules/$(uname -r)/build" M="$module" modules
-    # Ours is the one with two screens.
+    # Ours is the one with several screens.
     ours=$(basename -a /sys/class/drm/card*-Virtual-* | cut -d- -f1 | uniq -d)
     insmod "$module/share_planes.ko" card="/dev/dri/$ours"
 fi
@@ -56,9 +57,13 @@ pipes=$(mktemp -d)
 chmod 0755 "$pipes"
 "$here/touch.py" "$pipes/touch" >"$results/touch.log" 2>&1 &
 touch=$!
+# 1 plugs the docked monitor in, 2 unplugs it.
+mkfifo -m 0666 "$pipes/dock"
+while read -r state <"$pipes/dock"; do echo "$state" >"$card/connectors/2/status"; done &
+dock=$!
 "$here/watch.py" "$results/game-keyboard" 2>"$results/watch.log" &
 watch=$!
-trap 'kill "$touch" "$watch"; chmod -R a+rX "$results"; podman rm -f thor-test >/dev/null 2>&1 || true' EXIT
+trap 'kill "$touch" "$watch" "$dock"; chmod -R a+rX "$results"; podman rm -f thor-test >/dev/null 2>&1 || true' EXIT
 for _ in {1..50}; do [[ -p $pipes/touch ]] && break; sleep 0.1; done
 udevadm settle
 
