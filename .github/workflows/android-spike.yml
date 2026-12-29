@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: android-spike
+  group: android-back-spike
   cancel-in-progress: true
 jobs:
   try:
