@@ -282,6 +282,7 @@ class ScreenTest(Case):
         self.assertEqual(self.saved(), {"top": True, "bottom": False})
 
     def test_fix_leaves_the_focus_on_the_top_screen(self):
+        self.put("docked", "DP-1\n")
         self.put("focused", "DSI-2\n")
         self.assertEqual(self.fix("auto")[0].returncode, 0)
         self.assertEqual((self.root / "focused").read_text(), "DSI-2\n")

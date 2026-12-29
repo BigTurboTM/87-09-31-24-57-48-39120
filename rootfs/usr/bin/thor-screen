@@ -52,7 +52,7 @@ restart_top() {
         "$0" top "$want"
         sleep 1
     done
-    # Typing goes to the other screen while this one is off.
+    # Typing goes to a docked monitor while this one is off.
     niri msg action focus-monitor "$focused" >/dev/null || true
     [[ "$bottom" == on ]] || "$0" bottom off
 }
