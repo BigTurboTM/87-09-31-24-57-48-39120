@@ -21,6 +21,8 @@ Singleton {
   property real height: 0
 
   function tapped(output) {
+    // It may have been in use before.
+    if (textField) Deck.State.typeNow();
     if (!running || output !== Deck.State.targetName || closing.running) return;
     wanted = true;
     grace.restart();
@@ -39,6 +41,7 @@ Singleton {
   }
   // Going from one field to the next leaves the first one before.
   onTextFieldChanged: {
+    if (textField) Deck.State.textFieldUsed();
     if (textField) settling.stop();
     else if (wanted) settling.restart();
   }

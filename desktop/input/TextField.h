@@ -19,6 +19,7 @@ public:
     ~TextField() override;
 
     void setWatching(bool watching);
+    bool isActive() const { return m_current.active; }
     // False if there is no text field, or the program doesn't tell.
     bool isKnown() const { return m_current.active && !m_current.before.isEmpty(); }
     // The text up to the cursor.

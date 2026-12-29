@@ -29,6 +29,7 @@ Item {
   // Keys were pressed just now.
   readonly property alias typing: area.typing
   signal action(name: string)
+  signal textFieldEntered
   function forgetText() { area.forgetText(); }
 
   // The light on the ground is worked out on the graphics chip, from the picture to the
@@ -113,6 +114,7 @@ Item {
     anchors.fill: parent
     pixelScale: Screen.devicePixelRatio
     onAction: name => root.action(name)
+    onTextFieldEntered: root.textFieldEntered()
 
     Rectangle {
       x: area.trackpad.x

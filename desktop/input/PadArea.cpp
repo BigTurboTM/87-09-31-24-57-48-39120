@@ -111,7 +111,11 @@ void PadArea::componentComplete() {
         return !m_field.isKnown() ? Result::Unknown : m_field.before().endsWith(text) ? Result::Same : Result::Different;
     });
     connect(m_corrections.get(), &Corrections::changed, this, &PadArea::arrangeSuggestions);
-    connect(&m_field, &TextField::entered, this, [this]() { m_corrections->setEnabled(m_corrects && !m_field.isSecret()); });
+    connect(&m_field, &TextField::entered, this, [this]() {
+        m_corrections->setEnabled(m_corrects && !m_field.isSecret());
+        if (m_field.isActive())
+            emit textFieldEntered();
+    });
     m_corrections->setEnabled(m_corrects);
     QQuickItem::componentComplete();
     arrange();

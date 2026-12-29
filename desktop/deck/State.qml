@@ -99,11 +99,30 @@ Singleton {
   // The keyboard's Apps key.
   function toggleApps() { show(appsOpen ? "" : "apps"); }
   // The AYN button. "woke" says that it just turned the bottom screen on.
-  function ayn(woke) { show(woke || view !== "center" ? "center" : ""); }
+  function ayn(woke) {
+    show(woke || view !== "center" ? "center" : "");
+    // The keyboard starts again then, and hears of the text field that was in use before.
+    if (woke) settle(3000);
+  }
+  // Something uses a text field now, so the letters take the place of the action center.
+  function textFieldUsed() { if (!settling.running) typeNow(); }
+  function typeNow() {
+    if (view !== "center" || !hasOwnScreen) return;
+    // They stay over an app that has this screen.
+    lifted = false;
+    show("");
+  }
+  // What the action center does itself can move the focus.
+  function settle(time) {
+    settling.interval = time;
+    settling.restart();
+  }
+  Timer { id: settling }
   function show(next) {
     query = "";
     hit = 0;
     guided = false;
+    if (next === "center") settle(1000);
     paletteName = "";
     view = next;
     // An app that has this screen would cover it.
@@ -378,6 +397,7 @@ Singleton {
   readonly property bool choiceOn: guest !== 0 || uses[choice] === true
   function choose(on) {
     const app = choice;
+    settle(1500);
     changedUses = Object.assign({}, changedUses, {[app]: on});
     file.setText(JSON.stringify(changedUses, null, 2) + "\n");
     accepted = accepted.filter(id => windows.some(w => w.id === id && w.app !== app));

@@ -44,6 +44,7 @@ Item {
     litKey: Deck.State.appsOpen ? "Apps" : ""
     fontFamily: Shell.Theme.fontFamily
     picture: view.hasContent ? view : null
+    onTextFieldEntered: Deck.State.textFieldUsed()
     onAction: name => {
       if (name === "Apps") Deck.State.toggleApps();
       else if (name === "Overview") Quickshell.execDetached(["niri", "msg", "action", "toggle-overview"]);
