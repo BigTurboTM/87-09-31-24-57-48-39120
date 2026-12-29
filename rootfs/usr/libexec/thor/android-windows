@@ -156,6 +156,39 @@ class Clipboard:
             self.android.run(self.DESCRIBE)
 
 
+class Prompts:
+    """Waydroid only shows the windows of apps. Android's own prompts, such as the one that
+    offers to save a password after signing in, can't be seen, but take every tap and key.
+    The app seems frozen then. So they are closed, as with Android's back button."""
+
+    LOG = ("--", "/system/bin/logcat", "-b", "events", "-v", "raw", "-T", "1", "-s", "input_focus")
+    # Android's own windows have no other name, while those of apps have theirs.
+    FOCUSED = re.compile(rb"Focus entering [0-9a-f]+ android \(server\)")
+    # Some close by themselves at once, and the app would get this instead.
+    CLOSE = ("sleep 0.5; if dumpsys window | grep -q 'mCurrentFocus=Window{[0-9a-f]* u0 android}'; "
+             "then input keyevent 4; echo closed; fi")
+
+    def __init__(self, android):
+        self.android = android
+        self.log = None
+        self.follow()
+
+    def follow(self):
+        if self.log is None:
+            self.log = subprocess.Popen([*ATTACH, *self.LOG], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, bufsize=0)
+
+    def read(self):
+        data = self.log.stdout.read(65536)
+        if not data:
+            self.log.kill()
+            self.log.wait()
+            self.log.stdout.close()
+            self.log = None
+        elif self.FOCUSED.search(data) and self.android.run(self.CLOSE):
+            print("closed a prompt of Android that can't be seen", flush=True)
+
+
 class Windows:
     def __init__(self, android):
         self.android = android
@@ -259,6 +292,7 @@ def main():
     events = desktop("EventStream")
     windows = Windows(android)
     windows.clipboard.describe()
+    prompts = Prompts(android)
     (RUN / "ready").touch()
 
     buffer = b""
@@ -270,7 +304,10 @@ def main():
             ask_id = None if save_id() else time.monotonic() + ASK_FOR_ID
         next_time = ask_id if due is None else due
         left = None if next_time is None else max(0, next_time - time.monotonic())
-        if select.select([events], [], [], left)[0]:
+        ready = select.select([events, prompts.log.stdout] if prompts.log else [events], [], [], left)[0]
+        if prompts.log and prompts.log.stdout in ready:
+            prompts.read()
+        if events in ready:
             data = events.recv(65536)
             if not data:
                 # The desktop ended, and stops this too.
@@ -285,6 +322,7 @@ def main():
         windows.share_gamepad()
         # The app that was used last may have cleared it.
         windows.clipboard.describe()
+        prompts.follow()
         due = None
         # A window can be there a moment before its task.
         if not windows.fit() and tries < 10:

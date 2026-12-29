@@ -89,24 +89,41 @@ def save(name):
     state("prompt")
 
 
+def errors(hide):
+    """An app that crashes again and again, and one that hangs. Do other apps still react?"""
+    print(f"# errors, hidden {hide}", flush=True)
+    quiet(f"settings put global hide_error_dialogs {hide}; settings put global thorscreen Plain; am force-stop thor.check; logcat -b all -c")
+    subprocess.Popen(["thor-android", "open", "com.android.settings"]); time.sleep(5)
+    for _ in range(3):
+        subprocess.Popen(["thor-android", "open", "thor.check"]); d.wait("its window opens", ours, 20); time.sleep(3)
+        print(quiet("am crash thor.check"), flush=True); time.sleep(4)
+    state(f"crashed-{hide}")
+    subprocess.Popen(["thor-android", "open", "thor.check"]); time.sleep(5)
+    if ours():
+        d.touch("top", 0.6, 0.62); time.sleep(3)
+        react(f"after crashes, hidden {hide}")
+    print("# it hangs", flush=True)
+    quiet("kill -STOP $(pidof thor.check)")
+    d.touch("top", 0.6, 0.62); time.sleep(1); d.touch("top", 0.6, 0.62); time.sleep(12)
+    state(f"hangs-{hide}")
+    subprocess.Popen(["thor-android", "open", "com.android.settings"]); time.sleep(4)
+    state(f"another-{hide}")
+    quiet("kill -CONT $(pidof thor.check)"); time.sleep(3)
+    print(quiet("dumpsys window | grep mCurrentFocus; logcat -d -b events | grep -E 'am_anr|am_crash|am_kill|input_focus' | tail -40"), flush=True)
+
+
 def main():
     begin()
     if not d.wait("Android is ready", READY.exists, 120):
         android("logcat -d -b all -t 4000 | grep -E ' [EF] |FATAL|died|exited|crash' | tail -80")
     time.sleep(20)
     sh("waydroid app install /way/check.apk"); time.sleep(5)
-    save("save prompt")
-    react("with the prompt"); react("with the prompt again")
-    print(quiet("dumpsys window | grep mCurrentFocus; logcat -d -s thorcheck AutofillUI AutofillManagerService AutofillSession SaveUi | tail -30"), flush=True)
-    save("save prompt, second")
-    quiet("input keyevent 4"); time.sleep(2)
-    react("after Back"); state("after")
-    print(quiet("logcat -d -s thorcheck AutofillUI AutofillManagerService AutofillSession SaveUi | tail -60; cat /data/waydroid_hwc_wayland_error.txt"), flush=True)
-    print("# another app crashes", flush=True)
-    quiet("settings get global hide_error_dialogs; am start com.android.settings/.Settings; sleep 5; am crash com.android.settings"); time.sleep(3)
-    if ours(): subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(ours()[-1]["id"])], check=False)
-    time.sleep(1); state("crash-dialog"); react("with a crash dialog"); react("with a crash dialog again")
-    print(quiet("dumpsys window | grep mCurrentFocus"), flush=True)
+    for name in ("first", "second", "third"):
+        save(f"save prompt {name}")
+        react(f"after the prompt, {name}"); react(f"after the prompt, {name} again")
+        print(quiet("dumpsys window | grep mCurrentFocus; logcat -d -s thorcheck SaveUi | tail -30"), flush=True)
+    errors(0)
+    errors(1)
 
 
 main()

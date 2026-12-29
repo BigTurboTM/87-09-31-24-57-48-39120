@@ -22,6 +22,7 @@ TEST_BOTTOM=${names[0]}
 END
 for n in {0..31}; do [[ -e /dev/loop$n ]] || mknod /dev/loop$n b 7 $n; done
 systemctl stop thor-android-setup.service || true
+install -m 0755 /repo/rootfs/usr/libexec/thor/android-windows /usr/libexec/thor/android-windows
 rm -f /etc/resolv.conf 2>/dev/null || true
 printf 'nameserver 168.63.129.16\nnameserver 1.1.1.1\n' >/etc/resolv.conf || true
 mkdir -p /var/lib/waydroid /etc/waydroid-extra; ln -s /way/images /etc/waydroid-extra/images
