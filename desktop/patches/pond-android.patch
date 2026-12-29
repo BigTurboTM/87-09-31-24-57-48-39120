@@ -12,3 +12,17 @@ index ef74f98..41321b1 100644
      Mod+K                               hotkey-overlay-title="Switch Keyboard Language" { switch-layout "next"; }
      Mod+B                               repeat=false hotkey-overlay-title="Expand/Collapse Sidebar" { spawn "qs" "-c" "pond-shell" "ipc" "call" "sidebar" "toggle"; }
      Mod+Comma                           repeat=false hotkey-overlay-title="Toggle Settings" { spawn "qs" "-c" "pond-shell" "ipc" "call" "settings" "toggle"; }
+diff --git a/shell/NiriMsg.qml b/shell/NiriMsg.qml
+index 9d5f2e3..b3ae690 100644
+--- a/shell/NiriMsg.qml
++++ b/shell/NiriMsg.qml
+@@ -390,7 +390,8 @@ Singleton {
+ 
+     const list = [];
+     for (const id in _windows) {
+-        list.push(_windows[id]);
++        // An Android prompt is only there until it is answered.
++        if (_windows[id].appId !== "waydroid.prompt") list.push(_windows[id]);
+     }
+     list.sort(_compareWindows);
+ 
