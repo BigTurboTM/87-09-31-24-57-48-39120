@@ -219,6 +219,9 @@ locksettings() {{
     fi
     echo "$2" >lock; echo "Pin set to '$2'"
 }}
+cmd() {{
+    case $1 in window) wm ;; lock_settings) locksettings "${{@:2}}" ;; *) "$@" ;; esac
+}}
 input() {{
     [[ $1 == text ]] && printf %s "$2" >>typed
     [[ $* == "keyevent 67 "* ]] && : >typed

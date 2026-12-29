@@ -23,19 +23,19 @@ GIVEN = LIB / "pin-android"
 OWN = RUN / "own-lock"
 
 # Android turns its screen off a minute after its last window has closed, and would lock then.
-STAY_OPEN = "settings put secure lock_screen_lock_after_timeout 2147483647"
+STAY_OPEN = "cmd settings put secure lock_screen_lock_after_timeout 2147483647"
 LOCKED = "dumpsys trust | grep -q 'current.*deviceLocked=1'"
 # Android waits longer after each wrong PIN from the fifth on, so there are three tries at most.
 # The PIN is only typed while the lock screen is in front. It could be half full from the last try.
 OPEN = f"""
 for i in 1 2 3; do
     {LOCKED} || break
-    wm dismiss-keyguard
+    cmd window dismiss-keyguard
     sleep 0.5
     if dumpsys window | grep -q 'mCurrentFocus=.*NotificationShade'; then
-        input keyevent 67 67 67 67 67 67 67 67
-        input text %s
-        input keyevent 66
+        cmd input keyevent 67 67 67 67 67 67 67 67
+        cmd input text %s
+        cmd input keyevent 66
     fi
     for j in 1 2 3 4 5 6 7 8 9 10; do
         {LOCKED} || break
@@ -47,7 +47,8 @@ done
 
 
 def android(script, seconds=20):
-    """What the script printed in Android, or nothing when Android isn't there."""
+    """What the script printed in Android, or nothing when Android isn't there. Programs like
+    locksettings and input need more of Android's environment than `cmd` does."""
     try:
         return subprocess.run([*ATTACH, "--", "/system/bin/sh"], input=f"export PATH=/system/bin\n{{\n{script}\n}} </dev/null 2>&1\n",
                               capture_output=True, text=True, errors="replace", timeout=seconds, check=False).stdout.strip()
@@ -77,12 +78,12 @@ def give(wanted):
     if not kind:
         return None
     if kind[1] == "None":
-        done = "Pin set to" in android(f"locksettings set-pin {wanted}")
+        done = "Pin set to" in android(f"cmd lock_settings set-pin {wanted}")
     else:
         given = pin(GIVEN)
-        done = bool(given) and given != wanted and "Pin set to" in android(f"locksettings set-pin --old {given} {wanted}")
+        done = bool(given) and given != wanted and "Pin set to" in android(f"cmd lock_settings set-pin --old {given} {wanted}")
         # The user may have chosen the same one in Android.
-        done = done or "verified successfully" in android(f"locksettings verify --old {wanted}")
+        done = done or "verified successfully" in android(f"cmd lock_settings verify --old {wanted}")
         if not done:
             return False
     if done:
