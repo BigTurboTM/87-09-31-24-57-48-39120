@@ -27,12 +27,20 @@ def fields():
 fields.seen = 0
 
 
+def layers():
+    print(android("dumpsys SurfaceFlinger --list | grep -iE 'inputmethod|intelligence|settings'"))
+    print(android("dumpsys window InputMethod | grep -E 'Window #|mHasSurface|isOnScreen|isVisible|mViewVisibility|Requested w|Frames'"))
+    print(android("uiautomator dump /data/local/tmp/ui; ls -l /data/local/tmp")[-400:])
+    print(sh("date +%T.%N"), flush=True)
+
+
 def typed():
     return re.findall(r'text="([^"]*)" resource-id="[^"]*(?:search_src_text|edit)', android("uiautomator dump /data/local/tmp/ui >/dev/null; cat /data/local/tmp/ui"))
 
 
 def show(what):
     print(f"-- {what}: niri {fields()}; typed {typed()}; {android('dumpsys input_method | grep -m3 -E mInputShown=\\|mServedView=\\|mCurFocusedWindow=')}", flush=True)
+    layers()
     for output in (d.TOP, d.BOTTOM):
         shot = subprocess.run(["grim", "-s", "0.4", "-t", "jpeg", "-q", "40", "-o", output, "-"], capture_output=True, check=False)
         print(f"PICTURE {what.replace(' ', '-')}-{output} {base64.b64encode(shot.stdout).decode()}", flush=True)

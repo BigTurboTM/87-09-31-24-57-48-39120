@@ -1,0 +1,57 @@
+--- n2/src/niri.rs	2026-12-29 02:16:03.459576880 +0000
++++ niri/src/niri.rs	2026-12-29 02:31:29.986256130 +0000
+@@ -2284,6 +2284,9 @@
+                         == Some("waydroid.InputMethod")
+             })
+         };
++        if !self.unmapped_windows.is_empty() {
++            eprintln!("THORDBG refresh focus {:?} has {} layout {:?}", matches!(self.keyboard_focus, KeyboardFocus::Layout { .. }), has_keyboard(), self.layout.focus().and_then(|m| app_id(m.toplevel())));
++        }
+         matches!(self.keyboard_focus, KeyboardFocus::Layout { .. })
+             && has_keyboard()
+             && self
+--- n2/src/handlers/compositor.rs	2026-12-29 02:16:03.336495843 +0000
++++ niri/src/handlers/compositor.rs	2026-12-29 02:31:29.822026778 +0000
+@@ -85,6 +85,7 @@
+                 let is_android_keyboard = with_toplevel_role(toplevel, |role| {
+                     role.app_id.as_deref() == Some("waydroid.InputMethod")
+                 });
++                eprintln!("THORDBG commit {:?} mapped {} {:?}", with_toplevel_role(entry.get().window.toplevel().unwrap(), |r| r.app_id.clone()), is_mapped(surface), surface.id());
+                 if is_android_keyboard && is_mapped(surface) {
+                     entry.get().window.on_commit();
+                     return;
+--- n2/src/handlers/xdg_shell.rs	2026-12-29 02:16:03.511141863 +0000
++++ niri/src/handlers/xdg_shell.rs	2026-12-29 02:32:10.709218175 +0000
+@@ -825,6 +825,7 @@
+     }
+ 
+     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
++        eprintln!("THORDBG destroyed {:?}", crate::utils::with_toplevel_role(&surface, |r| r.app_id.clone()));
+         if self
+             .niri
+             .unmapped_windows
+@@ -1082,7 +1083,6 @@
+             wants_fullscreen
+                 .as_ref()
+                 .and_then(|x| x.as_ref())
+-                .filter(|o| self.niri.layout.accepts_new_windows(o))
+                 // The monitor might not exist if the output was disconnected.
+                 .and_then(|o| self.niri.layout.monitor_for_output(o))
+         });
+@@ -1093,7 +1093,6 @@
+                 .parent()
+                 .and_then(|parent| self.niri.layout.find_window_and_output(&parent))
+                 .and_then(|(_win, output)| output)
+-                .filter(|o| self.niri.layout.accepts_new_windows(o))
+                 .and_then(|o| self.niri.layout.monitor_for_output(o))
+                 .map(|mon| (mon, true))
+         });
+@@ -1102,7 +1101,7 @@
+         let mon = mon.or_else(|| {
+             self.niri
+                 .layout
+-                .monitor_for_new_window()
++                .active_monitor_ref()
+                 .map(|mon| (mon, false))
+         });
+ 
