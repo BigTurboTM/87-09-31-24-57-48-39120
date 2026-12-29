@@ -1,0 +1,72 @@
+#!/bin/bash
+# Turn the Thor's own screens and stick lights off in a closed lid while it stays awake,
+# and on again as they were. Usage: lid-screens on|off
+set -uo pipefail
+shopt -s nullglob
+
+[[ "${1:-}" =~ ^(on|off)$ ]] || { echo "usage: ${0##*/} on|off" >&2; exit 1; }
+directory=${THOR_HEADPHONES_DIR:-/run/thor-headphones}
+runtimes=${THOR_RUNTIMES:-/run/user}
+# There while they are off. Lists the desktop's screens that were on before.
+dark=$directory/dark
+
+exec 9>"$directory/lock" || exit 1
+flock -w 10 9 || exit 1
+
+desktops() {
+    local socket
+    for socket in "$runtimes"/*/niri.*.sock; do
+        # Old sessions leave theirs behind.
+        NIRI_SOCKET=$socket timeout 3 niri msg -j version >/dev/null 2>&1 && echo "$socket"
+    done
+}
+
+lit() { # <socket>
+    NIRI_SOCKET=$1 timeout 3 niri msg -j outputs |
+        jq -r --arg top "$ARMADA_PRIMARY_CONNECTOR" --arg bottom "${ARMADA_SECONDARY_CONNECTOR:-}" \
+            '.[] | select(.name == $top or .name == $bottom)
+                | select(.logical != null and (.is_powered_off | not)) | .name'
+}
+
+games() { # <1 to sleep, 0 to wake>
+    local socket name
+    for socket in "$runtimes"/*/gamescope-*; do
+        name=${socket##*/}
+        [[ "$name" =~ ^gamescope-[0-9]+$ ]] || continue
+        XDG_RUNTIME_DIR=${socket%/*} GAMESCOPE_WAYLAND_DISPLAY=$name WAYLAND_DISPLAY=$name \
+            timeout 3 gamescopectl drm_sleep_internal_screen "$1" >/dev/null 2>&1
+    done
+}
+
+if [[ $1 == off ]]; then
+    eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}")"
+    : >>"$dark"
+    while read -r socket; do
+        while read -r name; do
+            grep -qxF "$name" "$dark" || echo "$name" >>"$dark"
+            NIRI_SOCKET=$socket timeout 3 niri msg output "$name" power-off >/dev/null
+        done < <(lit "$socket")
+    done < <(desktops)
+    games 1
+    timeout 5 armada-rgb sleep >/dev/null 2>&1
+    exit 0
+fi
+
+[[ -e $dark ]] || exit 0
+eval "$("${ARMADA_DEVICE_ENV:-/usr/libexec/armada/device-env}")"
+games 0
+while read -r socket; do
+    # After a while without input, the desktop turned all of them off itself.
+    NIRI_SOCKET=$socket timeout 3 niri msg action power-on-monitors >/dev/null
+    # On a dock, the desktop takes a moment to use these screens again.
+    for _ in {1..20}; do
+        while read -r name; do
+            NIRI_SOCKET=$socket timeout 3 niri msg output "$name" power-on >/dev/null
+        done <"$dark"
+        [[ -n $(grep -vxFf <(lit "$socket"; echo -) "$dark") ]] || break
+        sleep 0.1
+    done
+done < <(desktops)
+timeout 5 armada-rgb wake >/dev/null 2>&1
+rm -f -- "$dark"
+exit 0

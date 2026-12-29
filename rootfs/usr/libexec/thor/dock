@@ -23,5 +23,9 @@ while :; do
     "$docked" || break
 done
 armada_lid_closed || exit 0
+# A Bluetooth audio device keeps it awake too.
+if [[ -e "${THOR_HEADPHONES_DIR:-/run/thor-headphones}/connected" ]]; then
+    exec "${THOR_LID_SCREENS:-/usr/libexec/thor/lid-screens}" off
+fi
 echo "The dock is gone and the lid is closed, going to sleep"
 exec systemctl suspend
