@@ -174,7 +174,7 @@ class Steps(unittest.TestCase):
         disk = self.disk()
         disk.f2fs(60 * MIB // 4096 + 7)
         start = UD * SECTOR + 61 * MIB
-        for want in 40 * MIB, (LAST + 1) * SECTOR - start:
+        for want in 40 * MIB, (LAST + 1) * SECTOR - start, (LAST + 1 - UD - 60 * MIB // 4096 - 7) * SECTOR:
             self.assertEqual(self.ok("plan", want, ESP, BOOT, 20 * MIB)["start"], str(start))
         # More than that takes room from Android.
         want = (LAST + 1) * SECTOR - start + 5 * MIB

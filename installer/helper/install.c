@@ -1011,7 +1011,8 @@ int main(int argc, char **argv)
 		// An earlier try may have shrunk Android's storage already. It can't grow again, so Linux gets all that is free.
 		if (!l.replaces) {
 			uint64_t free_at = up(l.userdata_at + read_f2fs().blocks * 4096);
-			if (free_at < l.at[ESP])
+			// The place was rounded down, so asking for just that much comes out a little before it.
+			if (free_at <= l.at[ESP] + MIB)
 				l = make_layout(&t, free_at, 0, number(argv[1]), number(argv[2]));
 		}
 		if (l.size[ROOT] < root)
