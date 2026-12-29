@@ -26,6 +26,7 @@ c.write(open(p, "w"))
 END
 ls /var/lib/waydroid; [[ -e /var/lib/waydroid/waydroid_base.prop ]] || echo "no base.prop"
 chown armada: /var/home/armada
+run systemctl --user start thor-desktop-pad.service; sleep 5
 run env PYTHONPATH=/test timeout 1200 /test/android.py || status=$?
 journalctl -b -u thor-android-windows -u waydroid-container --no-pager -o cat | tail -40
 journalctl -b -u inputplumber --no-pager -o cat | grep -i profile | tail
