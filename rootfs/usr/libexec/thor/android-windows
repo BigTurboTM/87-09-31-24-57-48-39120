@@ -38,6 +38,9 @@ SETTINGS = (
     "cmd overlay enable --user 0 com.android.shell:ThorTitleBar",
     # See Clipboard. Android would forget the description after an hour.
     "cmd device_config put clipboard auto_clear_enabled false",
+    # Nor would anyone see these prompts, see Prompts. The back button doesn't close them.
+    # An app that hangs is ended instead, as with their "Close app".
+    "cmd settings put global hide_error_dialogs 1",
 )
 PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+")
 TASK = re.compile(r"taskId=(\d+): ([^\s/]+)/")

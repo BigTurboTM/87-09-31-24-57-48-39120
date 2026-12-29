@@ -116,6 +116,7 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
     def test_apps_get_the_size_of_their_window(self):
         self.wait((self.root / "run/ready").exists)
         self.assertIn("settings put secure show_ime_with_hard_keyboard 0", self.log.read_text())
+        self.assertIn("settings put global hide_error_dialogs 1", self.log.read_text())
         self.send("WindowsChanged", windows=[window(1, "kitty")])
         self.send("WindowOpenedOrChanged", window=window(2, "waydroid.com.example.app"))
         self.wait(self.done)
