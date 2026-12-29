@@ -150,6 +150,19 @@ class Steps(unittest.TestCase):
         # Exactly as big as its F2FS: resize.f2fs destroys a shrunk F2FS when it finds more room.
         return start, [self.d.parts[0], ("userdata", UD, UD + blocks - 1)] + self.linux(start)
 
+    def test_step_from_a_file(self):
+        """How the app gives the steps, since the root service cuts off long commands."""
+        self.disk()
+        file = self.folder / "step"
+        details = ["plan", 80 * MIB, ESP, BOOT, 60 * MIB]
+        text = "\n".join(map(str, details)) + "\nend\n"
+        file.write_text(text)
+        self.assertEqual(self.ok(f"@{file}"), self.ok(*details))
+        for bad in "", "end\n", text[:-1], text[:-5], "\n" * 20 + "end\n", "x\n" * 3000 + "end\n":
+            file.write_text(bad)
+            self.assertEqual(self.error(f"@{file}"), "usage")
+        self.assertEqual(self.error(f"@{file}x"), "io")
+
     # The plan
 
     def test_plan_on_a_stock_disk(self):

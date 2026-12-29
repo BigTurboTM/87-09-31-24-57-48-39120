@@ -14,9 +14,14 @@ final class Root {
         }
     }
 
+    /** How long a command can be. */
+    private static final int LIMIT = 255;
+
     /** Runs a command and returns what it printed. */
     @SuppressLint({"PrivateApi", "DiscouragedPrivateApi"})
     static String run(String command) throws Refused {
+        // The service would cut it off without a word, and run what is left.
+        if (command.getBytes(StandardCharsets.UTF_8).length > LIMIT) throw new Refused("too long: " + command);
         IBinder service;
         try {
             service = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class)

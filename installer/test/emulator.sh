@@ -120,9 +120,9 @@ picture debug
 
 # Now with a root service like the one in AYN's firmware.
 mkdir "$work/classes"
-javac -nowarn --release 11 -cp "$ANDROID_HOME/platforms/android-34/android.jar" -d "$work/classes" "$here/FakeRoot.java"
+javac -nowarn --release 11 -cp "$ANDROID_HOME/platforms/android-34/android.jar" -d "$work/classes" "$here/FakeRoot.java" "$here/ThorService.java"
 "$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-34/android.jar" \
-    --output "$work/root.jar" "$work/classes/FakeRoot.class"
+    --output "$work/root.jar" $(find "$work/classes" -name '*.class')
 adb push "$work/root.jar" /data/local/tmp/root.jar >/dev/null
 adb shell setenforce 0
 adb shell 'CLASSPATH=/data/local/tmp/root.jar nohup app_process / FakeRoot >/data/local/tmp/root.log 2>&1 &'

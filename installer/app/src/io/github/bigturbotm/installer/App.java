@@ -45,22 +45,19 @@ final class App {
 
     /** Runs a step of the install as root. */
     static Installer.Helper helper(Context context) {
-        String program = program(context, "install");
-        return step -> {
-            StringBuilder command = new StringBuilder(program);
-            for (String part : step) {
-                if (part.indexOf('\'') >= 0) throw new Problem("root", "a quote in " + part);
-                command.append(" '").append(part).append('\'');
+        Installer.Helper steps = new Steps(program(context, "install"), context.getFilesDir(), command -> {
+            try {
+                return Root.run(command);
+            } catch (Root.Refused e) {
+                throw new Problem("root", e.getMessage());
             }
+        });
+        return step -> {
             // Before it too, as the handheld may restart in the middle of a step.
             log(context, String.join(" ", step));
-            try {
-                String answer = Root.run(command.toString());
-                log(context, step[0] + " answered " + answer.trim());
-                return answer;
-            } catch (Root.Refused e) {
-                throw new Problem("root", step[0] + ": " + e.getMessage());
-            }
+            String answer = steps.run(step);
+            log(context, step[0] + " answered " + answer.trim());
+            return answer;
         };
     }
 

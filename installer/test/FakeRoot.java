@@ -3,16 +3,18 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Parcel;
 
+import io.github.bigturbotm.installer.ThorService;
+
 /** Stands in for the root service of AYN's firmware, in the emulator. */
 public final class FakeRoot extends Binder {
     @Override
     protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
         if (code != 0) return false;
-        String[] command = data.createStringArray();
+        String command = ThorService.understands(data.createStringArray());
         try {
-            Process process = new ProcessBuilder("sh", "-c", command[0]).redirectErrorStream(true).start();
+            Process process = new ProcessBuilder("sh", "-c", command).redirectErrorStream(true).start();
             byte[] output = process.getInputStream().readAllBytes();
-            System.out.println(command[0] + " -> " + new String(output));
+            System.out.println(command + " -> " + new String(output));
             reply.writeByteArray(output);
         } catch (java.io.IOException e) {
             reply.writeByteArray(e.toString().getBytes());

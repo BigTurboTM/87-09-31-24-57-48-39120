@@ -104,9 +104,13 @@ class Install(unittest.TestCase):
         shared = tempfile.TemporaryDirectory()
         cls.addClassCleanup(shared.cleanup)
         cls.classes = Path(shared.name) / "classes"
-        cls.helper = Path(shared.name) / "install"
+        # As long as where Android puts it.
+        cls.helper = Path(shared.name).resolve() / "lib"
+        cls.helper /= "x" * (116 - len(str(cls.helper)) - len("//install"))
+        cls.helper.mkdir(parents=True)
+        cls.helper /= "install"
         plain = [path for path in SOURCE.glob("*.java") if "import android" not in path.read_text(encoding="utf-8")]
-        subprocess.run(["javac", "--release", "11", "-Xlint:all,-options,-deprecation", "-Werror", "-d", cls.classes, *plain, INSTALLER / "test/RunInstall.java"], check=True, env=ENV)
+        subprocess.run(["javac", "--release", "11", "-Xlint:all,-options,-deprecation", "-Werror", "-d", cls.classes, *plain, INSTALLER / "test/RunInstall.java", INSTALLER / "test/ThorService.java"], check=True, env=ENV)
         subprocess.run(["cc", "-DTEST", "-O1", "-o", cls.helper, INSTALLER / "helper/install.c"], check=True)
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
         cls.url = f"http://127.0.0.1:{server.server_address[1]}"
