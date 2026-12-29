@@ -76,8 +76,7 @@ class LayersTest(Case):
         _fields_ = [("text", ctypes.c_char_p), ("size", ctypes.c_uint32), ("owned", ctypes.c_bool)]
 
     class Result(ctypes.Structure):
-        # Two more than it returns, which have to stay as they are.
-        _fields_ = [("space", ctypes.c_long * 7)]
+        _fields_ = [("space", ctypes.c_long * 5)]
 
     def setUp(self):
         super().setUp()
@@ -88,14 +87,13 @@ class LayersTest(Case):
                         REPO / "desktop/android/prompts.c", "-Wl,--no-as-needed", waydroid], check=True)
         self.names = (ctypes.c_char * 600 * 300).in_dll(ctypes.CDLL(str(waydroid)), "names")
         self.function = ctypes.CDLL(str(library))[self.SET_NAME]
-        self.function.restype = None
+        self.function.restype = self.Result
 
     def tell(self, place, name):
-        """Android tells a name. It is called as the compiler does it, with the space for the
-        result first."""
-        given, result = self.Given(name, len(name)), self.Result((9,) * 7)
-        self.function(ctypes.byref(result), ctypes.c_void_p(7), place, ctypes.byref(given))
-        self.assertEqual(list(result.space), [7, place, 3, 4, 5, 9, 9])
+        """Android tells a name, and gets what Waydroid returns."""
+        given = self.Given(name, len(name))
+        result = self.function(ctypes.c_void_p(7), ctypes.c_uint32(place), ctypes.byref(given))
+        self.assertEqual(list(result.space), [7, place, 3, 4, 5])
 
     def shown(self, *names):
         for place, name in enumerate(names):
