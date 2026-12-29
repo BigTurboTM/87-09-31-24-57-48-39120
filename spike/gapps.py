@@ -99,6 +99,8 @@ def main():
     if "state: ON" not in raw("dumpsys bluetooth_manager"): return
     sh("cp /way/browser.apk /var/home/armada/; waydroid app install /var/home/armada/browser.apk", 180)
     d.wait("Firefox is there", lambda: PKG in raw("pm list packages"), 90)
+    sh("sudo cp /way/gms.apk /var/home/armada/.local/share/waydroid/data/local/tmp/gms.apk")
+    print("PLAY SERVICES", raw("dumpsys package com.google.android.gms | grep versionName; chmod 644 /data/local/tmp/gms.apk; pm install -r /data/local/tmp/gms.apk 2>&1; dumpsys package com.google.android.gms | grep versionName", 200), flush=True)
     sh("cd /tmp; /way/phone/softtoken create /tmp/token")
     made = subprocess.run(["/usr/bin/python3", "-I", "/spike/key.py", "/tmp/token"], capture_output=True, text=True, check=False)
     print("KEY", made.stdout, made.stderr[-500:], flush=True); key = made.stdout.split()[0]
@@ -130,6 +132,7 @@ cat $d/shared_prefs/{PKG}_preferences.xml"""
     known = "[{type: 'public-key', id: Uint8Array.from('KEY'.match(/../g), x => parseInt(x, 16)), transports: ['hybrid', 'internal']}]".replace("KEY", key)
     print("LOCK", raw("locksettings set-pin 1357 2>&1"), flush=True); time.sleep(5)
     for label, allow, verify in (("pin", "[]", "preferred"), ("known", known, "preferred")):
+        if label != pathlib.Path("/way/flow").read_text().strip(): continue
         if sign_in(label, allow, verify): break
         script("window.stop.abort()"); time.sleep(3); picture(f"{label}-end")
     sh("journalctl -u thor-android-bluetooth -u fake-bluez -o cat --no-pager | tail -40")
@@ -157,4 +160,4 @@ def sign_in(label, allow, verify):
         if "waiting" not in (r := script("window.result")): return "PASSKEY" in r
     return False
 
-main()
+if __name__ == "__main__": main()

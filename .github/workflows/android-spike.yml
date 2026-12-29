@@ -33,6 +33,7 @@ jobs:
       matrix:
         kind: [GAPPS]
         browser: [com.brave.browser]
+        flow: [pin, known]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     steps:
@@ -77,5 +78,16 @@ jobs:
           url=https://archive.mozilla.org/pub/fenix/releases/162.0.2/android/fenix-162.0.2-android-arm64-v8a/fenix-162.0.2.multi.android-arm64-v8a.apk
           [[ ${{ matrix.browser }} == com.brave.browser ]] && url=https://github.com/brave/brave-browser/releases/latest/download/BraveMonoarm64.apk
           curl -fsSL -o "$RUNNER_TEMP/way/browser.apk" "$url"; ls -l "$RUNNER_TEMP/way"
+      - name: Fetch a newer Google Play services, from Google's emulator, for this test only
+        run: |
+          set -euo pipefail
+          sudo apt-get install -yq erofs-utils >/dev/null || { sudo apt-get update -q; sudo apt-get install -yq erofs-utils; }
+          mkdir "$RUNNER_TEMP/gms"; cd "$RUNNER_TEMP/gms"
+          curl -fsS --retry 3 -o i.zip https://dl.google.com/android/repository/sys-img/google_apis_playstore/arm64-v8a-35_r09.zip
+          unzip -qo i.zip '*/system.img'; rm i.zip
+          python3 -I "$GITHUB_WORKSPACE/spike/lp.py" */system.img product; rm */system.img
+          fsck.erofs --extract=x --force product.img | tail -1; rm product.img
+          mv x/priv-app/PrebuiltGmsCore/PrebuiltGmsCore.apk "$RUNNER_TEMP/way/gms.apk"; cd ..; rm -rf gms; ls -l way
+          echo ${{ matrix.flow }} >way/flow
       - name: Try it
         run: sudo spike/run.sh ghcr.io/bigturbotm/armada:stable "$RUNNER_TEMP/way" "$RUNNER_TEMP/results" ${{ matrix.kind }}
