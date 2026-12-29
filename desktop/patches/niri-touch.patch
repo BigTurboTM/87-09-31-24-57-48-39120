@@ -1,5 +1,5 @@
 diff --git a/src/input/mod.rs b/src/input/mod.rs
-index 3a9bdd1..0fde1f4 100644
+index 3a9bdd1..f25f021 100644
 --- a/src/input/mod.rs
 +++ b/src/input/mod.rs
 @@ -52,7 +52,9 @@ use self::spatial_movement_grab::SpatialMovementGrab;
@@ -26,12 +26,19 @@ index 3a9bdd1..0fde1f4 100644
  #[derive(Debug, Clone, Copy, PartialEq)]
  pub struct TabletData {
      pub aspect_ratio: f64,
-@@ -2416,6 +2424,34 @@ impl State {
+@@ -2416,6 +2424,41 @@ impl State {
          }
      }
  
 +    /// Whether the pointer was hidden by touch and this movement isn't enough to show it.
-+    fn stays_hidden_after_touch(&mut self, delta: Point<f64, Logical>) -> bool {
++    ///
++    /// A device for another output brings it there. The finger can be on the very trackpad that
++    /// does that, so then there is no need to wait until the touch is over.
++    fn stays_hidden_after_touch(
++        &mut self,
++        delta: Point<f64, Logical>,
++        from_elsewhere: bool,
++    ) -> bool {
 +        // Our shell moves it by nothing before a click, to bring it to the right output.
 +        if self.niri.pointer_visibility.is_visible() || delta == Point::default() {
 +            self.niri.pointer_after_touch = None;
@@ -42,7 +49,7 @@ index 3a9bdd1..0fde1f4 100644
 +        };
 +
 +        let now = get_monotonic_time();
-+        if now.saturating_sub(state.last_touch) < TOUCH_QUIET_TIME {
++        if !from_elsewhere && now.saturating_sub(state.last_touch) < TOUCH_QUIET_TIME {
 +            return true;
 +        }
 +        if now.saturating_sub(state.since) > POINTER_RETURN_TIME {
@@ -61,18 +68,29 @@ index 3a9bdd1..0fde1f4 100644
      fn on_pointer_motion<I: InputBackend>(&mut self, event: I::PointerMotionEvent) {
          let was_inside_hot_corner = self.niri.pointer_inside_hot_corner;
          // Any of the early returns here mean that the pointer is not inside the hot corner.
-@@ -2432,6 +2468,10 @@ impl State {
+@@ -2432,6 +2475,13 @@ impl State {
  
          let pos = pointer.current_location();
  
-+        if self.stays_hidden_after_touch(event.delta()) {
++        let device_output = event.device().output(self);
++        let pointer_output = self.niri.output_under(pos).map(|(output, _)| output);
++        let from_elsewhere = device_output.is_some() && device_output.as_ref() != pointer_output;
++        if self.stays_hidden_after_touch(event.delta(), from_elsewhere) {
 +            return;
 +        }
 +
          // We have an output, so we can compute the new location and focus.
          let mut new_pos = pos + event.delta();
  
-@@ -2843,9 +2883,15 @@ impl State {
+@@ -2523,7 +2573,6 @@ impl State {
+         }
+ 
+         // A virtual pointer made for an output stays there, like a trackpad for the other screen.
+-        let device_output = event.device().output(self);
+         if let Some(geom) =
+             device_output.and_then(|output| self.niri.global_space.output_geometry(&output))
+         {
+@@ -2843,9 +2892,15 @@ impl State {
              }
  
              // We received an event for the regular pointer, so show it now.
@@ -88,7 +106,7 @@ index 3a9bdd1..0fde1f4 100644
              let is_overview_open = self.niri.layout.is_overview_open();
  
              if is_overview_open && !pointer.is_grabbed() && button == Some(MouseButton::Right) {
-@@ -4153,6 +4199,12 @@ impl State {
+@@ -4153,6 +4208,12 @@ impl State {
          let output_at = |pos| self.niri.output_under(pos).map(|(output, _)| output);
          if output_at(pos) == output_at(pointer.current_location()) {
              self.niri.pointer_visibility = PointerVisibility::Disabled;
@@ -101,7 +119,7 @@ index 3a9bdd1..0fde1f4 100644
              if self.update_pointer_contents() {
                  pointer.frame(self);
              }
-@@ -4359,6 +4411,15 @@ impl State {
+@@ -4359,6 +4420,15 @@ impl State {
              tap.slot != slot || moved.x.hypot(moved.y) <= TAP_DISTANCE
          });
  
@@ -166,10 +184,10 @@ index 418ffd8..35398aa 100644
  mod window_opening;
 diff --git a/src/tests/touch_cursor.rs b/src/tests/touch_cursor.rs
 new file mode 100644
-index 0000000..875381e
+index 0000000..60b4722
 --- /dev/null
 +++ b/src/tests/touch_cursor.rs
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,244 @@
 +use std::path::PathBuf;
 +use std::thread::sleep;
 +use std::time::Duration;
@@ -182,9 +200,9 @@ index 0000000..875381e
 +use crate::input::backend_ext::NiriInputDevice;
 +use crate::niri::{PointerVisibility, State};
 +
-+/// A touchscreen and a mouse in one.
++/// A touchscreen and a mouse in one, for the output with this number.
 +#[derive(Debug, PartialEq, Eq, Hash)]
-+struct TestInput;
++struct TestInput(u8);
 +
 +impl Device for TestInput {
 +    fn id(&self) -> String {
@@ -206,12 +224,14 @@ index 0000000..875381e
 +
 +impl NiriInputDevice for TestInput {
 +    fn output(&self, state: &State) -> Option<Output> {
-+        state.niri.global_space.outputs().next().cloned()
++        let name = format!("headless-{}", self.0);
++        let mut outputs = state.niri.global_space.outputs();
++        outputs.find(|output| output.name() == name).cloned()
 +    }
 +}
 +
-+/// Moves by this much, or touches here.
-+struct TestEvent(f64, f64);
++/// Moves by this much, or touches here, on the output with this number.
++struct TestEvent(f64, f64, u8);
 +
 +impl InputBackend for TestInput {
 +    type Device = TestInput;
@@ -246,7 +266,7 @@ index 0000000..875381e
 +        0
 +    }
 +    fn device(&self) -> TestInput {
-+        TestInput
++        TestInput(self.2)
 +    }
 +}
 +
@@ -304,7 +324,7 @@ index 0000000..875381e
 +}
 +
 +fn move_by(f: &mut Fixture, x: f64, y: f64) {
-+    let event = TestEvent(x, y);
++    let event = TestEvent(x, y, 1);
 +    send(f, InputEvent::PointerMotion { event });
 +}
 +
@@ -320,10 +340,15 @@ index 0000000..875381e
 +fn touched() -> Fixture {
 +    let mut f = Fixture::new();
 +    f.add_output(1, (1280, 720));
-+    send(&mut f, InputEvent::DeviceAdded { device: TestInput });
++    send(
++        &mut f,
++        InputEvent::DeviceAdded {
++            device: TestInput(1),
++        },
++    );
 +    move_by(&mut f, 50., 50.);
 +    assert!(is_shown(&mut f));
-+    let event = TestEvent(300., 300.);
++    let event = TestEvent(300., 300., 1);
 +    send(&mut f, InputEvent::TouchDown { event });
 +    assert!(!is_shown(&mut f));
 +    f
@@ -340,7 +365,7 @@ index 0000000..875381e
 +    // A finger that goes on moving.
 +    for _ in 0..4 {
 +        sleep(Duration::from_millis(100));
-+        let event = TestEvent(310., 300.);
++        let event = TestEvent(310., 300., 1);
 +        send(&mut f, InputEvent::TouchMotion { event });
 +        move_by(&mut f, 5., 0.);
 +        assert!(!is_shown(&mut f));
@@ -376,7 +401,7 @@ index 0000000..875381e
 +#[test]
 +fn a_click_shows_the_cursor_at_once() {
 +    let mut f = touched();
-+    let event = TestEvent(0., 0.);
++    let event = TestEvent(0., 0., 1);
 +    send(&mut f, InputEvent::PointerButton { event });
 +    assert_eq!(f.niri().pointer_visibility, PointerVisibility::Visible);
 +}
@@ -387,4 +412,23 @@ index 0000000..875381e
 +    let mut f = touched();
 +    move_by(&mut f, 0., 0.);
 +    assert!(is_shown(&mut f));
++}
++
++#[test]
++fn a_trackpad_on_the_cursors_output_moves_it_to_the_other() {
++    let mut f = touched();
++    f.add_output(2, (1280, 720));
++    let event = TestEvent(5., 5., 2);
++    send(&mut f, InputEvent::PointerMotion { event });
++    let event = TestEvent(300., 300., 2);
++    send(&mut f, InputEvent::TouchDown { event });
++    assert!(!is_shown(&mut f));
++
++    // The finger is still down.
++    move_by(&mut f, 0.02, 0.);
++    assert!(!is_shown(&mut f));
++    move_by(&mut f, 5., 0.);
++    assert!(is_shown(&mut f));
++    let output = f.niri().output_under_cursor().unwrap();
++    assert_eq!(output.name(), "headless-1");
 +}
