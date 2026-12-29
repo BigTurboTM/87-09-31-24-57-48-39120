@@ -5,10 +5,13 @@ set -euo pipefail
 usage() {
     cat >&2 <<END
 usage: thor-screen [top|bottom [on|off]]
+       thor-screen fix
 
   thor-screen              which screens are on
   thor-screen bottom       whether that one is on
   thor-screen bottom off   turn it off. Its touchscreen goes off too.
+  thor-screen fix          for a top screen that shows noise. Saves a report in
+                           Documents, then turns that screen off and on.
 
 The last screen that is on stays on, unless a docked monitor is on. The AYN button turns the bottom one back on.
 END
@@ -16,6 +19,49 @@ END
 }
 
 die() { echo "${0##*/}: $*" >&2; exit 1; }
+
+# Nobody can read the screen now, so this must not ask anything.
+report() {
+    local file saved=${THOR_DISPLAY_STATE:-/var/lib/thor/display-state.txt} documents
+    documents=$(xdg-user-dir DOCUMENTS 2>/dev/null) || documents=$HOME/Documents
+    file=$documents/screen-report-$(date +%Y-%m-%d-%H%M%S).txt
+    # The picture matters more, so go on without it.
+    if systemctl start thor-display-state.service && mkdir -p "$documents" && cp "$saved" "$file"; then
+        echo "Report: $file"
+    else
+        echo "${0##*/}: could not save a report" >&2
+    fi
+}
+
+# Off and on sets up the panel and the connection to it from the start. Twice, because the panel's
+# driver can't say goodbye to a stuck panel, and then ignores the brightness until the next time.
+restart_top() {
+    local bottom focused
+    if ! niri msg -j outputs >/dev/null 2>&1; then
+        for want in off on off on; do
+            "${THOR_GAME_TOP_SCREEN:-/usr/libexec/thor/game-top-screen}" "$want"
+            sleep 1
+        done
+        return
+    fi
+    bottom=$("$0" bottom)
+    focused=$(niri msg -j focused-output | jq -r .name)
+    # One screen has to stay on.
+    "$0" bottom on
+    for want in off on off on; do
+        "$0" top "$want"
+        sleep 1
+    done
+    # Typing goes to a docked monitor while this one is off.
+    niri msg action focus-monitor "$focused" >/dev/null || true
+    [[ "$bottom" == on ]] || "$0" bottom off
+}
+
+case "$*" in
+    fix) report; restart_top; exit ;;
+    # From screen-check, which has saved the report.
+    "fix auto") restart_top; exit ;;
+esac
 
 screen=${1:-} want=${2:-}
 [[ $# -le 2 && "$screen" =~ ^(top|bottom|)$ && "$want" =~ ^(on|off|)$ ]] || usage

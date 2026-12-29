@@ -1,0 +1,37 @@
+#!/usr/bin/bash
+# Write down what the display hardware is set to, for `thor-screen fix`
+# and screen-check. Needs root.
+#
+# The top panel gets its picture compressed (DSC). When the panel and the chip disagree about
+# how, it shows noise while everything above the kernel is fine, screenshots included. The
+# registers tell which of the two is wrong.
+set -uo pipefail
+
+out=${THOR_DISPLAY_STATE:-/var/lib/thor/display-state.txt}
+dri=${THOR_DRI:-/sys/kernel/debug/dri}
+
+part() { printf '\n===== %s =====\n' "$1"; }
+
+# A new file, so that nobody reads the one from before.
+mkdir -p "${out%/*}"
+rm -f "$out"
+{
+    date
+    uname -r
+    grep -h ^VERSION= /etc/os-release
+    part "kernel log"
+    journalctl -k -b -o short-iso --no-pager | grep -iE 'drm|dsi|dpu|dsc|mdss|panel|icna|smmu|PM: suspend' | tail -n 400
+    part "desktop log"
+    journalctl -b -o short-iso --no-pager _COMM=niri | grep -iE 'drm|connector|output|crtc|surface' | tail -n 200
+    for card in "$dri"/*/; do
+        # The same card is there under several names.
+        [[ -e "$card/kms" && ! -L "${card%/}" ]] || continue
+        part "$card state"
+        timeout 5 cat "$card/state"
+        # Last, and with the rest already on the disk, as it reads the hardware itself.
+        sync "$out"
+        part "$card registers"
+        timeout 5 cat "$card/kms"
+    done
+} >"$out" 2>&1
+chmod 644 "$out"

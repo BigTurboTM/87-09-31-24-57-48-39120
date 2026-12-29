@@ -1,0 +1,7 @@
+[Unit]
+Description=Turn the top screen off and on
+# Started by screen-check, which runs as root.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/thor-screen fix auto

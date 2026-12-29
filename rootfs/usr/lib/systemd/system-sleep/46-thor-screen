@@ -1,0 +1,5 @@
+#!/bin/bash
+# See whether the top screen still works after waking. It takes some seconds, so not here.
+[[ "${1:-}" == post && "${2:-}" == suspend ]] || exit 0
+systemctl start --no-block thor-screen-check.service
+exit 0
