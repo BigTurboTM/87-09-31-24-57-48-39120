@@ -275,12 +275,15 @@ class ScreenTest(Case):
         self.assertIn("could not save", done.stderr)
 
     def test_fix_leaves_the_rest_as_it_was(self):
-        self.put("focused", "DSI-2\n")
         self.screen("bottom", "off")
         done, changes = self.fix("auto")
         self.assertEqual(done.returncode, 0)
         self.assertEqual(changes, ["msg output DSI-1 power-on", *self.TWICE, "msg output DSI-1 power-off"])
         self.assertEqual(self.saved(), {"top": True, "bottom": False})
+
+    def test_fix_leaves_the_focus_on_the_top_screen(self):
+        self.put("focused", "DSI-2\n")
+        self.assertEqual(self.fix("auto")[0].returncode, 0)
         self.assertEqual((self.root / "focused").read_text(), "DSI-2\n")
 
     def test_fix_in_game_mode(self):
