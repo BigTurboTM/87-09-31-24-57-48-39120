@@ -50,6 +50,8 @@ def explain(seconds):
     if not (RESULTS / "events").exists() or len(failures) > 6:
         return
     since = time.time() - seconds - 3
+    fields = [line for line in (RESULTS / "events").read_text().splitlines() if "TextFieldChanged" in line][-12:]
+    print("      text fields:", *(f"{float(line.split()[0]) - time.time():.1f} {'true' in line}" for line in fields), sep=" | ", flush=True)
     for line in (RESULTS / "events").read_text().splitlines():
         when, event = line.split(" ", 1)
         if float(when) > since:
@@ -789,10 +791,10 @@ def main():
     # The AYN button, and turning each screen off.
     reported("the AYN button opens the action center in place of the letters", lambda got: got == "", ayn, tap(*e))
     reported("and closes it", lambda got: got == "e", ayn, tap(*e))
-    ayn()
+    reported("it opens again", lambda got: got == "", ayn, tap(*e))
     touch("top", 0.6, 0.3)
     reported("tapping a text field brings the letters back", lambda got: got == "e", tap(*e))
-    ayn()
+    reported("it opens after that too", lambda got: got == "", ayn, tap(*e))
     other = next(w["id"] for w in windows() if w["app_id"] == "terminal" and w["id"] != focused["id"])
     for number in (other, focused["id"]):
         subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(number)], check=False)
