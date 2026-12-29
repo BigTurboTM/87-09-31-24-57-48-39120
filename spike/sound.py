@@ -23,29 +23,30 @@ def level(what):
     print(f"LEVEL {what}: peak {20 * math.log10(peak) if peak else -999:.1f} dB of full scale; the file has {20 * math.log10(.5):.1f}", flush=True)
 
 
-DATA = "~/.local/share/waydroid/data/data/org.lineageos.eleven"
 FLINGER = "dumpsys media.audio_flinger | grep -E 'Stream volumes|Tracks|G db|  yes|FULL' | head -30"
 
 
 def play(what):
     d.wait("Android is ready", READY.exists, 120)
-    time.sleep(6)
-    sh(f"sudo cp /tmp/tone.opus {DATA}/tone.opus; sudo chmod 644 {DATA}/tone.opus")
+    time.sleep(3)
+    sh("sudo cp /spike/tone.dex ~/.local/share/waydroid/data/local/tmp/tone.dex; sudo chmod 644 ~/.local/share/waydroid/data/local/tmp/tone.dex")
     android("cmd media_session volume --stream 3 --get")
-    android("am start -a android.intent.action.VIEW -d file:///data/data/org.lineageos.eleven/tone.opus -t audio/ogg"); time.sleep(6)
+    tone = subprocess.Popen("sudo waydroid shell -- sh -c 'CLASSPATH=/data/local/tmp/tone.dex app_process /system/bin Tone'", shell=True, stdin=subprocess.DEVNULL)
+    time.sleep(4)
     level(what); android(FLINGER); sh("pactl list sink-inputs | grep -E 'Specification|Volume|application.name|Mute'")
+    try: print("tone ended with", tone.wait(30), flush=True)
+    except subprocess.TimeoutExpired: print("tone hangs", flush=True)
 
 
 def main():
     begin()
     sh("pactl load-module module-null-sink sink_name=probe rate=48000; pactl set-default-sink probe; pactl set-sink-volume probe 100%")
     tone("/tmp/tone.wav")
-    sh("opusenc --quiet --bitrate 160 /tmp/tone.wav /tmp/tone.opus; ls -l /tmp/tone.*")
     subprocess.Popen(["paplay", "/tmp/tone.wav"]); time.sleep(2)
     level("played on the desktop itself"); sh("pkill paplay")
     sh("systemctl --user start thor-android", 90)
     play("Android as it is")
-    android("logcat -d | grep -iE 'AudioPreview|MediaPlayer|NuPlayer' | tail -20")
+    android("logcat -d | grep -iE 'audio|Tone|AndroidRuntime' | grep -E ' [EWF] ' | tail -15")
     print("# with this branch")
     sh("sudo install -m 0755 /repo/rootfs/usr/libexec/thor/android-windows /usr/libexec/thor/android-windows; systemctl --user restart thor-android", 90)
     play("with this branch")
