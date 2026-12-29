@@ -62,24 +62,26 @@ def launch(what, seconds=12):
     print("LOST ", what, flush=True)
 
 
+def lost():
+    android(SHORT)
+    sh("sudo waydroid shell -- logcat -d -v threadtime | awk '/START u0.*calculator2/{p=1} p' | cut -c7-240 | head -260")
+    sh("sudo waydroid shell -- sh -c 'ps -A -o PID,PPID,STAT,WCHAN,NAME | grep -E \"calc|zygote|usap\"; p=$(pidof com.android.calculator2); cat /proc/$p/wchan; echo; cat /sys/fs/cgroup/uid_*/pid_$p/cgroup.freeze /sys/fs/cgroup/uid_*/pid_$p/cgroup.events; debuggerd -b $p | head -60'")
+    launch("opens the second time", 15)
+
+
 def main():
     begin()
-    boot("without a PIN")
+    for n in range(3):
+        print(f"\n#### no PIN {n}", flush=True)
+        boot("without a PIN")
+        if launch("opens") is None and n < 2: lost()
     pin("1357", "armada")
-    sh("sudo waydroid shell -- sh -c 'cmd window dismiss-keyguard; echo --; cmd input keyevent 0; echo --; cmd input text 1; echo --'")
-    for n, delay in enumerate((0, 0, 2, 5, 0)):
-        print(f"\n#### {delay} s after the start", flush=True)
-        boot("with a PIN"); time.sleep(delay)
-        sh("date +%T.%N; sudo journalctl -u thor-android-windows -o short-precise --no-pager | tail -4")
-        good = launch("opens")
-        if good is None or n == 0:
-            android(SHORT); android("sh -c 'cmd activity stack list | cut -c1-220'")
-            android("sh -c 'getprop | grep waydroid'")
-            sh("sudo waydroid shell -- logcat -d -v time | grep -vE 'dex2oat|chatty|PackageManager|Zygote|installd|BluetoothA|art ' | "
-               "grep -iE 'keyguard|ActivityTaskManager|WindowManager|AndroidRuntime|SystemUI|hwc|waydroid|ActivityManager|PowerManager|calculator' | cut -c1-230 | tail -160")
-            sh("sudo waydroid shell -- dumpsys window windows | grep -E 'Window #|isOnScreen|mViewVisib|mDrawState' | head -80")
-        if good is None:
-            picture(f"lost-{n}"); launch("opens the second time")
+    shown = 0
+    for n in range(5):
+        print(f"\n#### PIN {n}", flush=True)
+        boot("with a PIN")
+        if launch("opens") is None and shown < 2:
+            shown += 1; lost()
 
 
 main()

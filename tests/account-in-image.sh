@@ -47,7 +47,8 @@ END
 chmod 0755 "$work" "$work/pin"
 mkdir -p /run/sshd /usr/share/empty.sshd
 ssh-keygen -q -t ed25519 -N '' -f "$work/key"
-/usr/sbin/sshd -h "$work/key" -p 2222 -o ListenAddress=127.0.0.1 -E "$work/log"
+# OpenSSH also makes an address wait after wrong tries. That would hide what is tested here.
+/usr/sbin/sshd -h "$work/key" -p 2222 -o ListenAddress=127.0.0.1 -o PerSourcePenalties=no -E "$work/log"
 login() {
     SSH_PIN=$1 SSH_ASKPASS=$work/pin SSH_ASKPASS_REQUIRE=force timeout 20 ssh -p 2222 -o StrictHostKeyChecking=no \
         -o UserKnownHostsFile=/dev/null -o NumberOfPasswordPrompts=1 -o PubkeyAuthentication=no -o LogLevel=ERROR armada@127.0.0.1 true
