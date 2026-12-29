@@ -15,6 +15,13 @@ while [ $((round += 1)) -le "$rounds" ]; do
     dmesg -C
     $mkfs -f "$part" >/dev/null 2>&1 || { echo "FAIL: mkfs"; exit 1; }
     mount -t f2fs -o discard "$part" /data || { echo "FAIL: mount"; exit 1; }
+    held=no
+    if [ -n "${EXPERIMENT:-}" ] && [ $((round % 2)) = 1 ]; then
+        # Something keeps the device open that has read the checkpoints, as udev may.
+        held=yes
+        exec 3<"$part"
+        dd if="$part" bs=4096 skip=512 count=1024 of=/dev/null 2>/dev/null
+    fi
     # Files all over it, of which the first ones are deleted again.
     for i in $(seq "$files"); do dd if=/dev/urandom of=/data/$i bs=$MIB count=100 2>/dev/null; done
     sync
@@ -30,6 +37,18 @@ while [ $((round += 1)) -le "$rounds" ]; do
     wait
     until umount /data 2>/dev/null; do sleep 1; done
     check=good
+    if [ -n "${EXPERIMENT:-}" ]; then
+        fsck.f2fs "$part" >/dev/first.txt 2>&1 && first=good || first=bad
+        for at in 512 1024; do
+            a=$(dd if="$part" bs=4096 skip=$at count=8 2>/dev/null | sha256sum | cut -c1-8)
+            b=$(dd if="$part" bs=4096 skip=$at count=8 iflag=direct 2>/dev/null | sha256sum | cut -c1-8)
+            echo "checkpoint at $at: cache $a disk $b"
+        done
+        grep ASSERT /dev/first.txt
+        exec 3<&-
+        blockdev --flushbufs "$part"
+        echo "held=$held cached fsck=$first"
+    fi
     fsck.f2fs "$part" >/dev/fsck.txt 2>&1 || check=bad
     mount -t f2fs -o discard "$part" /data || { echo "FAIL: mount after the shrink"; bad=1; }
     again=$("$install" shrink "$start" $((64 * MIB)) $((64 * MIB)) test)

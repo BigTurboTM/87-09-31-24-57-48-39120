@@ -47,7 +47,7 @@ jobs:
           sudo mkdir -p /dev/block/by-name /data
           sudo ln -s "$loop" "/dev/block/${loop##*/}"
           sudo ln -s "${loop}p1" /dev/block/by-name/userdata
-          sudo sh installer/test/shrink-again.sh "$PWD/install" 6 60 5000
+          sudo EXPERIMENT=1 sh installer/test/shrink-again.sh "$PWD/install" 6 60 5000
 
   check:
     runs-on: ubuntu-24.04
