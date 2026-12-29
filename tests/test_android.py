@@ -18,6 +18,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 TOOL = REPO / "rootfs/usr/bin/thor-android"
 WINDOWS = REPO / "rootfs/usr/libexec/thor/android-windows"
+PIN = REPO / "rootfs/usr/libexec/thor/android-pin"
+MANIFEST = REPO / "rootfs/usr/libexec/thor/android-manifest"
 SLEEP = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-android"
 BLUETOOTH = REPO / "rootfs/usr/libexec/thor/android-bluetooth"
 SETUP = REPO / "rootfs/usr/libexec/thor/android-setup"
@@ -132,7 +134,8 @@ esac
 ''', 0o755)
         source = self.put("android-windows", WINDOWS.read_text().replace("ASK_FOR_ID = 20", "ASK_FOR_ID = 0.3"), 0o755)
         process = subprocess.Popen([str(source)], env={**os.environ, "PATH": f"{self.root}/bin:{os.environ['PATH']}", "THOR_ATTACH": str(attach), "THOR_BUSCTL": str(busctl),
-                                   "THOR_ANDROID_DIR": str(self.root / "run"), "THOR_USERS_DIR": str(self.root / "user")})
+                                   "THOR_ANDROID_DIR": str(self.root / "run"),
+                                   "THOR_ANDROID_PIN": str(self.put("pin", f"#!/bin/bash\n[[ ! -e {self.root}/run/ready ]] && echo unlock >>{self.log}\n", 0o755)), "THOR_USERS_DIR": str(self.root / "user")})
         self.addCleanup(process.wait)
         self.addCleanup(process.kill)
         self.assertEqual(self.asked(), b'"Outputs"\n')
@@ -157,6 +160,8 @@ esac
     def test_apps_get_the_size_of_their_window(self):
         self.wait((self.root / "run/ready").exists)
         self.assertIn("settings put secure show_ime_with_hard_keyboard 0", self.log.read_text())
+        # Before anyone is told that Android is ready.
+        self.assertIn("unlock", self.log.read_text())
         self.assertIn("settings put global hide_error_dialogs 1", self.log.read_text())
         self.send("WindowsChanged", windows=[window(1, "kitty")])
         self.send("WindowOpenedOrChanged", window=window(2, "waydroid.com.example.app"))
@@ -249,6 +254,137 @@ esac
         self.assertEqual(chosen(), ["android-buttons.yaml", "default.yaml"])
 
 
+class ManifestTest(Case):
+    OMX = """    <hal format="hidl">
+        <name>android.hardware.media.omx</name>
+        <fqname>@1.0::IOmx/default</fqname>
+    </hal>
+"""
+    REST = """<manifest version="1.0">
+    <hal format="hidl">
+        <name>android.hardware.light</name>
+    </hal>
+%s    <hal format="hidl">
+        <name>android.hardware.power</name>
+    </hal>
+</manifest>
+"""
+
+    def given(self, services, omx=OMX):
+        self.put("list", self.REST % omx)
+        self.put("services", services)
+        self.put("bin/debugfs", f"#!/bin/bash\n[[ $3 == {self.root}/images/vendor.img ]] || exit 1\n"
+                                f"[[ $2 == cat* ]] && cat {self.root}/list || cat {self.root}/services\n", 0o755)
+        subprocess.run([MANIFEST], check=True, env={**os.environ, "PATH": f"{self.root}/bin:{os.environ['PATH']}",
+                                                    "THOR_WAYDROID_DIR": str(self.root)})
+        ours = self.root / "overlay/vendor/etc/vintf/manifest.xml"
+        return ours.read_text() if ours.exists() else None
+
+    def test_takes_the_missing_video_service_off_the_list(self):
+        self.assertEqual(self.given("/power/"), self.REST % "")
+
+    def test_goes_back_to_androids_own_list(self):
+        self.given("/power/")
+        self.assertIsNone(self.given("/android.hardware.media.omx@1.0-service/"))
+        self.given("/power/")
+        self.assertIsNone(self.given("/power/", omx=""))
+
+
+class PinTest(Case):
+    """With a fake Android that has a screen lock."""
+
+    def setUp(self):
+        super().setUp()
+        self.attach = self.put("attach", f"""#!/bin/bash
+cd {self.root}
+touch wrong typed
+getprop() {{ [[ -e off ]] || echo 1; }}
+sleep() {{ :; }}
+settings() {{ echo "$*" >settings; }}
+wrong() {{ echo x >>wrong; echo "Old password '$1' didn't match"; }}
+wm() {{ [[ -e slow ]] && rm slow || touch front; }}
+dumpsys() {{
+    case $1 in
+        lock_settings) echo "    CredentialType: $([[ -s lock ]] && echo Pin || echo None)" ;;
+        trust) echo ' User "Owner" (id=0, flags=0xc13) (current): trusted=0, deviceLocked='$([[ -e locked ]] && echo 1 || echo 0) ;;
+        mount) echo "  VolumeInfo{{emulated;0}}:"; [[ -e storage ]] && echo "    mountUserId=0 state=MOUNTED " || {{ touch storage; echo "    mountUserId=0 state=CHECKING "; }} ;;
+        window) [[ -e storage ]] || echo early >>wrong; [[ ! -e front ]] || echo "  mCurrentFocus=Window{{c5ade7f u0 NotificationShade}}" ;;
+    esac
+}}
+locksettings() {{
+    if [[ $2 == --old ]]; then
+        [[ $3 == "$(cat lock)" ]] || {{ wrong "$3"; return; }}
+        [[ $1 == verify ]] && echo "Lock credential verified successfully" && return
+        shift 2
+    elif [[ -s lock ]]; then
+        echo "Error while executing command"; return
+    fi
+    echo "$2" >lock; echo "Pin set to '$2'"
+}}
+cmd() {{
+    case $1 in window) wm ;; lock_settings) locksettings "${{@:2}}" ;; *) "$@" ;; esac
+}}
+input() {{
+    [[ $1 == text ]] && printf %s "$2" >>typed
+    [[ $* == "keyevent 67 "* ]] && : >typed
+    [[ $* == "keyevent 66" && -s lock && $(cat typed) == "$(cat lock)" ]] && rm -f locked
+}}
+source <(grep -v ^export) 2>&1
+""", 0o755)
+        (self.root / "run").mkdir()
+        self.put("lib/pin", "1357\n")
+
+    def give(self):
+        return subprocess.run([PIN], capture_output=True, text=True, check=False, env={
+            **os.environ, "THOR_ATTACH": str(self.attach), "THOR_LIB_DIR": str(self.root / "lib"), "THOR_ANDROID_DIR": str(self.root / "run")})
+
+    def has(self, name):
+        path = self.root / name
+        return path.read_text().strip() if path.exists() else None
+
+    def test_gives_android_the_pin_once(self):
+        self.assertEqual(self.give().returncode, 0)
+        self.assertEqual((self.has("lock"), self.has("lib/pin-android"), self.has("typed")), ("1357", "1357", ""))
+        self.assertEqual((self.root / "lib/pin-android").stat().st_mode & 0o777, 0o600)
+        self.assertIn("lock_screen_lock_after_timeout", self.has("settings"))
+
+    def test_opens_the_lock_after_a_start(self):
+        self.give()
+        self.put("locked", "")
+        self.put("typed", "13")
+        # Nothing is typed until the lock screen is in front.
+        self.put("slow", "")
+        done = self.give()
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual((self.has("locked"), self.has("typed"), self.has("wrong")), (None, "1357", ""))
+
+    def test_changes_the_pin(self):
+        self.give()
+        self.put("lib/pin", "24680\n")
+        self.assertEqual(self.give().returncode, 0)
+        self.assertEqual((self.has("lock"), self.has("lib/pin-android"), self.has("wrong")), ("24680", "24680", ""))
+
+    def test_leaves_a_lock_alone_that_the_user_chose(self):
+        self.put("lock", "9999\n")
+        self.put("locked", "")
+        self.assertIn("of its own", self.give().stderr)
+        self.assertEqual((self.has("lock"), self.has("typed"), self.has("wrong")), ("9999", "", "x"))
+        self.assertTrue((self.root / "run/own-lock").exists())
+        # Until the Thor has the same one.
+        self.put("lib/pin", "9999\n")
+        self.assertEqual(self.give().returncode, 0)
+        self.assertEqual((self.has("locked"), self.has("lib/pin-android")), (None, "9999"))
+        self.assertFalse((self.root / "run/own-lock").exists())
+
+    def test_does_nothing_without_a_pin_or_android(self):
+        self.put("off", "")
+        self.assertEqual(self.give().returncode, 0)
+        (self.root / "off").unlink()
+        (self.root / "lib/pin").unlink()
+        self.assertEqual(self.give().returncode, 0)
+        self.assertEqual(self.has("lock"), None)
+
+
 class ToolTest(Case):
     def setUp(self):
         super().setUp()
@@ -311,6 +447,16 @@ class ToolTest(Case):
         said = self.said()
         self.assertEqual(said.count("restart thor-android.service"), 1)
         self.assertGreater(said.rindex("waydroid app launch org.a"), said.index("restart"))
+
+    def test_does_not_start_android_again_for_a_screen_lock(self):
+        self.installed()
+        self.put("run/ready", "")
+        self.put("run/own-lock", "")
+        self.put("hangs", "")
+        self.open_up()
+        self.assertNotEqual(self.tool("open", "org.a").returncode, 0)
+        self.assertNotIn("restart", self.said())
+        self.assertIn("own screen lock", self.said())
 
     def test_never_closes_other_apps_for_one_that_does_not_open(self):
         self.installed()
