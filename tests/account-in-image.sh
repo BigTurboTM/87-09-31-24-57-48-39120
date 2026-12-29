@@ -40,6 +40,12 @@ expect "sudo takes the new PIN" sudo_takes 24680246
 expect "sudo asks for a PIN" bash -c "runuser -u armada -- sudo -k -S true <<<24680246 2>&1 | grep -q '^PIN: '"
 
 # --- SSH ---
+# What systemd does at a very first start. The rest of it doesn't matter here.
+echo "      /etc/machine-id: $(ls -l /etc/machine-id 2>&1) $(head -c 40 /etc/machine-id 2>/dev/null)"
+expect "SSH is off in the image" refuses systemctl is-enabled --quiet sshd.service sshd.socket
+systemctl preset-all --preset-mode=enable-only >/dev/null 2>&1 || true
+expect "the first start turned on what it should" systemctl is-enabled --quiet NetworkManager.service
+expect "but not SSH" refuses systemctl is-enabled --quiet sshd.service sshd.socket
 cat >"$work/pin" <<'END'
 #!/bin/sh
 echo "$SSH_PIN"
