@@ -107,8 +107,9 @@ def main():
                 OWN.touch()
             sys.exit("Android has a screen lock of its own, which stays")
         OWN.unlink(missing_ok=True)
-        if android(OPEN % wanted, 60) != "open":
-            sys.exit("Android's screen lock didn't open")
+        said = android(OPEN % wanted, 60)
+        if said.split("\n")[-1] != "open":
+            sys.exit(f"Android's screen lock didn't open: {re.sub('[0-9]', '#', said[-300:])}")
 
 
 if __name__ == "__main__":

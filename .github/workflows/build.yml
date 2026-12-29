@@ -197,7 +197,7 @@ jobs:
 
       - name: Try the name and the PIN
         if: steps.base.outputs.build == 'true'
-        run: sudo podman run --rm -v "$PWD:/repo:ro" --entrypoint /repo/tests/account-in-image.sh thor-test
+        run: sudo podman run --rm --privileged -v "$PWD:/repo:ro" --entrypoint /repo/tests/account-in-image.sh thor-test
 
       - name: Try the desktop on two virtual screens
         if: steps.base.outputs.build == 'true'

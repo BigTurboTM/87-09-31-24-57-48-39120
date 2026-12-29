@@ -52,23 +52,34 @@ CALC, SET = "com.android.calculator2", "com.android.settings"
 SHORT = "sh -c 'dumpsys trust | grep deviceLocked; dumpsys power | grep mWakefulness=; dumpsys window | grep mCurrentFocus'"
 
 
+def launch(what, seconds=12):
+    began = time.time()
+    sh(f"timeout 20 waydroid app launch {CALC}")
+    while time.time() - began < seconds:
+        if window(CALC):
+            print("ok   ", what, f"after {time.time() - began:.1f} s", flush=True); return True
+        time.sleep(0.1)
+    print("LOST ", what, flush=True)
+
+
 def main():
     begin()
-    boot("without a PIN"); android(SHORT)
-    pin("1357", "armada"); android(SHORT); opens("an app opens with the new PIN", CALC)
-    boot("with a PIN"); android(SHORT); opens("an app opens after a start", CALC)
-    print("# asleep", flush=True)
-    android("settings put system screen_off_timeout 10000"); close(CALC); time.sleep(30); android(SHORT)
-    opens("an app opens after Android slept", SET); android(SHORT); close(SET)
-    print("# another PIN", flush=True)
-    pin("24680", "1357"); android(SHORT)
-    boot("with the new PIN"); android(SHORT); opens("an app opens with the new PIN after a start", CALC); picture("new-pin")
-    close(CALC)
-    print("# a lock of the user", flush=True)
-    lock("set-pin --old 24680 9999")
-    boot("with a lock of the user"); android(SHORT); sh("ls -l /run/thor-android")
-    opens("no app opens then", CALC, False); picture("own-lock")
-    pin("9999", "24680"); android(SHORT); opens("it opens again with the same PIN", CALC)
+    boot("without a PIN")
+    pin("1357", "armada")
+    sh("sudo waydroid shell -- sh -c 'cmd window dismiss-keyguard; echo --; cmd input keyevent 0; echo --; cmd input text 1; echo --'")
+    for n, delay in enumerate((0, 0, 2, 5, 0)):
+        print(f"\n#### {delay} s after the start", flush=True)
+        boot("with a PIN"); time.sleep(delay)
+        sh("date +%T.%N; sudo journalctl -u thor-android-windows -o short-precise --no-pager | tail -4")
+        good = launch("opens")
+        if good is None or n == 0:
+            android(SHORT); android("sh -c 'cmd activity stack list | cut -c1-220'")
+            android("sh -c 'getprop | grep waydroid'")
+            sh("sudo waydroid shell -- logcat -d -v time | grep -vE 'dex2oat|chatty|PackageManager|Zygote|installd|BluetoothA|art ' | "
+               "grep -iE 'keyguard|ActivityTaskManager|WindowManager|AndroidRuntime|SystemUI|hwc|waydroid|ActivityManager|PowerManager|calculator' | cut -c1-230 | tail -160")
+            sh("sudo waydroid shell -- dumpsys window windows | grep -E 'Window #|isOnScreen|mViewVisib|mDrawState' | head -80")
+        if good is None:
+            picture(f"lost-{n}"); launch("opens the second time")
 
 
 main()

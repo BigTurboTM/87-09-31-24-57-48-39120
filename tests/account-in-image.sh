@@ -13,8 +13,9 @@ expect() {
     if "$@"; then echo "ok    $what"; else echo "FAIL  $what"; failed=1; fi
 }
 answers() { [[ $(echo "$2" | "$account" || true) == "$1" ]]; }
+: >"$work/log"
 # Whether sudo takes this password. Nothing is remembered from the last time.
-sudo_takes() { runuser -u armada -- sudo -k -S -p '' true <<<"$1" 2>/dev/null; }
+sudo_takes() { runuser -u armada -- sudo -k -S -p '' true <<<"$1" 2>>"$work/log"; }
 
 refuses() { ! "$@" 2>/dev/null; }
 

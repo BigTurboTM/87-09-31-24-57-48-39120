@@ -11,7 +11,7 @@ def sh(cmd, seconds=60):
         out = (done.stdout + done.stderr).strip()
     except subprocess.TimeoutExpired:
         out = "TIMED OUT"
-    print(f"$ {cmd}\n{out[-6000:]}", flush=True)
+    print(f"$ {cmd}\n{out[-40000:]}", flush=True)
     return out
 
 
