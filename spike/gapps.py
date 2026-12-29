@@ -120,14 +120,17 @@ cat $d/shared_prefs/{PKG}_preferences.xml"""
     except Exception as e: print(repr(e))
     if "webauthn" not in script("document.title + ' ' + location.href + ' ' + document.visibilityState + ' ' + document.hasFocus() + ' ' + !!window.PublicKeyCredential"): return
     script("PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(a => window.uv = a)"); time.sleep(3); script("'platform: ' + window.uv")
-    for label, allow in (("any", "[]"), ("known", "[{type: 'public-key', id: Uint8Array.from('KEY'.match(/../g), x => parseInt(x, 16)), transports: ['hybrid', 'internal']}]")):
-        if sign_in(label, allow.replace("KEY", key)): break
-        raw("input keyevent BACK; input keyevent BACK"); time.sleep(3)
+    known = "[{type: 'public-key', id: Uint8Array.from('KEY'.match(/../g), x => parseInt(x, 16)), transports: ['hybrid', 'internal']}]".replace("KEY", key)
+    for label, allow, verify in (("any", "[]", "discouraged"), ("known", known, "preferred"), ("pin", "[]", "preferred"), ("pinknown", known, "preferred")):
+        if label == "pin": print("LOCK", raw("locksettings set-pin 1357 2>&1; locksettings get-disabled; dumpsys lock_settings | grep -iE 'quality|type' | head -5"), flush=True); time.sleep(5)
+        if label != "any": print(raw(f"am start -a android.intent.action.VIEW -d https://webauthn.io/?{label} {PKG} 2>&1")); time.sleep(10)
+        if sign_in(label, allow, verify): break
+        if "waiting" in script("window.result"): raw("input keyevent BACK"); time.sleep(3)
     sh("journalctl -u thor-android-bluetooth -u fake-bluez -o cat --no-pager | tail -40")
     android("logcat -d -v time | grep -iE 'fido|cable|hybrid|passkey|bt_btm|le_scan|GattService|ScanManager' | grep -v 'BoundBrokerSvc\\|Phenotype' | tail -100")
 
-def sign_in(label, allow):
-    script("""window.result = 'waiting'; h = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); navigator.credentials.get({publicKey: {rpId: 'webauthn.io', challenge: crypto.getRandomValues(new Uint8Array(32)), timeout: 290000, userVerification: 'preferred', allowCredentials: ALLOW}}).then(c => window.result = 'PASSKEY ' + c.id + ' ' + c.authenticatorAttachment + ' ' + h(c.response.authenticatorData) + ' ' + h(c.response.clientDataJSON) + ' ' + h(c.response.signature), e => window.result = 'ERROR ' + e); 1""".replace("ALLOW", allow))
+def sign_in(label, allow, verify):
+    script("""window.result = 'waiting'; h = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); navigator.credentials.get({publicKey: {rpId: 'webauthn.io', challenge: crypto.getRandomValues(new Uint8Array(32)), timeout: 290000, userVerification: 'VERIFY', allowCredentials: ALLOW}}).then(c => window.result = 'PASSKEY ' + c.id + ' ' + c.authenticatorAttachment + ' ' + h(c.response.authenticatorData) + ' ' + h(c.response.clientDataJSON) + ' ' + h(c.response.signature), e => window.result = 'ERROR ' + e); 1""".replace("ALLOW", allow).replace("VERIFY", verify))
     done = set(); p = None; time.sleep(5)
     for n in range(8):
         time.sleep(3); texts = ui(); picture(f"{label}-{n}")
@@ -140,7 +143,7 @@ def sign_in(label, allow):
         else:
             if any("Use your security key" in t for t, *_ in texts) and "start" not in done:
                 done.add("start"); print("TAP get started", flush=True); d.touch("top", 1705 / 1920, 556 / 1080)
-            elif n > 3: break
+            elif n > 2: break
     if not p: return False
     for n in range(8):
         time.sleep(4); picture(f"{label}-phone-{n}")
