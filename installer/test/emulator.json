@@ -1,0 +1,8 @@
+{
+  "name": "Emulator",
+  "model_contains": "sdk_gphone",
+  "chip_contains": "",
+  "device_tree": "Emulator",
+  "boot_menu": "SM8550/abl_signed-SM8550.elf",
+  "boot_menu_sha256": "1bb79b800a0739fb1c23c4bad4c053d60d60b3efdacf5192405c5ce7f0750879"
+}

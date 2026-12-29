@@ -1,0 +1,151 @@
+"""Tests the installer's check: the partition table reader on made-up disks, and what the app concludes from it."""
+import os
+import struct
+import subprocess
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+INSTALLER = Path(__file__).resolve().parent.parent / "installer"
+GB = 1000**3
+
+
+def table(sector, sectors, parts, spare=False, count=128):
+    """One copy of a GPT, header first: parts are (name, first, last)."""
+    entries = b"".join(
+        bytes([1] * 16) + bytes([i + 1] * 16) + struct.pack("<QQQ", first, last, 0) + name.encode("utf-16le").ljust(72, b"\0")
+        for i, (name, first, last) in enumerate(parts)
+    ).ljust(count * 128, b"\0")
+    size = count * 128 // sector
+    here, other = (sectors - 1, 1) if spare else (1, sectors - 1)
+    at = sectors - 1 - size if spare else 2
+    fields = [b"EFI PART", 0x10000, 92, 0, 0, here, other, 2 + size, sectors - 2 - size, bytes([7] * 16), at, count, 128,
+              zlib.crc32(entries)]
+    header = struct.pack("<8sIIIIQQQQ16sQIII", *fields)
+    fields[3] = zlib.crc32(header)
+    return struct.pack("<8sIIIIQQQQ16sQIII", *fields).ljust(sector, b"\0"), at, entries
+
+
+class Table(unittest.TestCase):
+    PARTS = [("misc", 100, 199), ("userdata", 200, 999)]
+    LINUX = [("ARMADA", 1000, 1099), ("ARMADA_BOOT", 1100, 1199), ("ARMADA_ROOT", 1200, 1899)]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.dir.cleanup)
+        cls.helper = Path(cls.dir.name) / "check"
+        subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-o", cls.helper,
+                        INSTALLER / "helper/check.c"], check=True)
+
+    def check(self, parts, sector=512, spare_parts=None, damage=None):
+        sectors = 2000
+        disk = bytearray(sector * sectors)
+        for spare, listed in ((False, parts), (True, parts if spare_parts is None else spare_parts)):
+            header, at, entries = table(sector, sectors, listed, spare)
+            here = (sectors - 1 if spare else 1) * sector
+            disk[here:here + sector] = header
+            disk[at * sector:at * sector + len(entries)] = entries
+        for at in damage or ():
+            disk[at] ^= 1
+        image = Path(self.dir.name) / "disk"
+        image.write_bytes(disk)
+        answer = subprocess.run([self.helper, "table", image], check=True, capture_output=True, text=True,
+                                env=dict(os.environ, SECTOR=str(sector))).stdout
+        self.assertEqual(image.read_bytes(), disk)
+        self.assertEqual(answer.count("\n"), 1)
+        return dict(pair.split("=", 1) for pair in answer.strip().split("|"))
+
+    def test_stock(self):
+        for sector in 512, 4096:
+            found = self.check(self.PARTS, sector)
+            self.assertEqual(found["table"], "good")
+            self.assertEqual(found["userdata_size"], str(800 * sector))
+            self.assertEqual((found["after_userdata"], found["free_slots"]), ("", "126"))
+
+    def test_linux(self):
+        found = self.check(self.PARTS + self.LINUX, 4096)
+        self.assertEqual(found["after_userdata"], "ARMADA,ARMADA_BOOT,ARMADA_ROOT")
+        self.assertEqual(found["after_size"], str(900 * 4096))
+
+    def test_damage(self):
+        self.assertEqual(self.check(self.PARTS, damage=[512 + 60])["table"], "main copy damaged")
+        self.assertEqual(self.check(self.PARTS, damage=[1024 + 5])["table"], "main copy damaged")
+        self.assertEqual(self.check(self.PARTS, damage=[1999 * 512 + 60])["table"], "spare copy damaged")
+        self.assertEqual(self.check(self.PARTS, damage=[512, 1999 * 512])["table"], "none")
+        self.assertEqual(self.check(self.PARTS, spare_parts=self.PARTS[:1])["table"], "copies differ")
+
+    def test_two_userdatas(self):
+        self.assertEqual(self.check(self.PARTS + [("userdata", 1000, 1100)])["userdatas"], "2")
+
+
+class Report(unittest.TestCase):
+    STOCK = {
+        "uid": 0, "data_type": "f2fs", "data_map": "encrypted", "data_size": 230 * GB, "data_used": 60 * GB,
+        "f2fs_blocks": 512 * 100, "f2fs_section": 512, "f2fs_copies": "same", "shrink": "yes",
+        "disk_size": 256 * GB, "table": "good", "free_slots": 40, "userdatas": 1, "after_userdata": "", "after_size": 0,
+        "write_disk": "yes", "write_abl_a": "yes", "write_abl_b": "yes", "write_misc": "yes", "abl_a": "other",
+        "abl_b": "other", "end": 1,
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.dir.cleanup)
+        subprocess.run(["javac", "-d", cls.dir.name, "-sourcepath", INSTALLER / "app/src", INSTALLER / "test/PrintReport.java"], check=True, capture_output=True)
+
+    def report(self, model="AYN Thor", chip="QCS8550", answer=None, **changes):
+        if answer is None:
+            answer = "|".join(f"{key}={value}" for key, value in (self.STOCK | changes).items() if value is not None) + "\n"
+        out = subprocess.run(["java", "-cp", self.dir.name, "io.github.bigturbotm.installer.PrintReport", model, chip,
+                              answer, *sorted((INSTALLER / "handhelds").glob("*.json"))], check=True, capture_output=True, text=True).stdout.splitlines()
+        rows = {title: (state, text) for state, title, text in (line.split("|", 2) for line in out[:-1])}
+        return rows, out[-1]
+
+    def refuses(self, row, **changes):
+        rows, verdict = self.report(**changes)
+        self.assertEqual((rows[row][0], verdict), ("BAD", "NOT READY"), rows)
+
+    def test_stock(self):
+        rows, verdict = self.report()
+        self.assertEqual(verdict, "READY")
+        self.assertEqual({state for state, _ in rows.values()}, {"GOOD"})
+        self.assertEqual(rows["Space for Linux"][1], "Up to 138 GB")
+
+    def test_linux_is_replaced(self):
+        linux = dict(after_userdata="ARMADA,ARMADA_BOOT,ARMADA_ROOT", after_size=120 * GB)
+        rows, verdict = self.report(**linux)
+        self.assertEqual((rows["Linux on this handheld"][0], verdict), ("NOTE", "READY"))
+        self.assertEqual(rows["Space for Linux"][1], "120 GB, the same as now")
+        # Neither shrinking nor free space in Android is needed then.
+        self.assertEqual(self.report(**linux, shrink="Permission denied", data_used=229 * GB)[1], "READY")
+
+    def test_real_thor(self):
+        # What a real one answered, on AYN's firmware 1.0.0.377.
+        rows, verdict = self.report(answer=(INSTALLER / "test/thor-answer.txt").read_text())
+        self.assertEqual(verdict, "READY", rows)
+        self.assertEqual(rows["Space for Linux"][1], "907 GB, the same as now")
+
+    def test_refusals(self):
+        self.refuses("Handheld", model="AYN Thor Lite", chip="SM8250")
+        self.refuses("Admin access", uid=2000)
+        self.refuses("Boot menu", write_abl_b="Permission denied")
+        self.refuses("Partition table", table="copies differ")
+        self.refuses("Partition table", free_slots=2)
+        self.refuses("Partition table", write_disk=None)
+        self.refuses("Linux on this handheld", after_userdata="something", after_size=GB)
+        self.refuses("Linux on this handheld", after_userdata=None)
+        self.refuses("Android's storage", data_type="ext4")
+        self.refuses("Android's storage", data_map="partial")
+        self.refuses("Android's storage", f2fs_blocks=0)
+        self.refuses("Shrinking Android", shrink="Inappropriate ioctl for device")
+        self.refuses("Space for Linux", data_used=200 * GB)
+
+    def test_cut_off_answer(self):
+        for answer in "", "uid=0|table=go", "sh: not found\n":
+            self.assertEqual(self.report(answer=answer)[1], "NO ANSWER")
+
+
+if __name__ == "__main__":
+    unittest.main()

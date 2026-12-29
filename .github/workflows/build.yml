@@ -3,7 +3,7 @@ name: Build
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["**.md", "docs/**", "installer/**", "tests/test_install*.py", ".github/workflows/installer.yml"]
   pull_request:
   # Pick up new Armada releases.
   schedule:
