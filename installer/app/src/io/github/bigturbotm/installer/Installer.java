@@ -2,6 +2,7 @@ package io.github.bigturbotm.installer;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -175,35 +176,53 @@ final class Installer {
             listener.progress("Clearing the space", 0, 0);
             fine("zero", answer("zero", layout, piece));
         }
-        File raw = new File(folder, "piece");
+        int lost = 0;
         for (Image.Piece piece : image.pieces) {
             if (done.contains(Image.key(piece))) continue;
-            stopIfAsked();
-            // What is left of another piece's download is of no use any more.
-            File packed = new File(folder, piece.digest.substring(7) + ".gz");
-            for (File file : files()) if (file.getName().endsWith(".gz") && !file.equals(packed)) file.delete();
-            if (folder.getUsableSpace() < SPARE) throw new Problem("space", folder.getUsableSpace() + " bytes left");
-            long before = ready;
-            try {
-                registry.download(piece.digest, piece.packed, packed, have -> {
-                    listener.progress("Downloading", before + have, total);
-                    if (listener.stopped()) throw new Stopped();
-                });
-                unpack(packed, raw, piece.size);
-            } catch (Stopped e) {
-                stopIfAsked();
-            } catch (IOException e) {
-                throw new Problem("network", e.toString());
-            }
+            // Something else may clear the app's files while it works.
+            while (!fetchAndWrite(piece, layout, ready, total))
+                if (++lost > 5) throw new Problem("lost", "the files of the app disappear");
             ready += piece.packed;
-            listener.progress("Downloading", ready, total);
-            fine("write", answer("write", layout, piece, piece.sha256, raw.getPath()));
             done.add(Image.key(piece));
             state.setProperty("done", String.join(",", done));
             save();
-            packed.delete();
-            raw.delete();
+            packed(piece).delete();
+            raw().delete();
         }
+    }
+
+    /** Returns whether the piece was written, and not lost on the way. */
+    private boolean fetchAndWrite(Image.Piece piece, String[] layout, long ready, long total) throws Problem {
+        stopIfAsked();
+        // What is left of another piece's download is of no use any more.
+        File raw = raw(), packed = packed(piece);
+        for (File file : files()) if (file.getName().endsWith(".gz") && !file.equals(packed)) file.delete();
+        if (folder.getUsableSpace() < SPARE) throw new Problem("space", folder.getUsableSpace() + " bytes left");
+        try {
+            registry.download(piece.digest, piece.packed, packed, have -> {
+                listener.progress("Downloading", ready + have, total);
+                if (listener.stopped()) throw new Stopped();
+            });
+            unpack(packed, raw, piece.size);
+        } catch (Stopped e) {
+            stopIfAsked();
+        } catch (IOException e) {
+            if (e instanceof FileNotFoundException && !packed.exists()) return false;
+            throw new Problem("network", e.toString());
+        }
+        listener.progress("Downloading", ready + piece.packed, total);
+        Map<String, String> answer = answer("write", layout, piece, piece.sha256, raw.getPath());
+        if (answer.containsKey("error") && !raw.exists()) return false;
+        fine("write", answer);
+        return true;
+    }
+
+    private File packed(Image.Piece piece) {
+        return new File(folder, piece.digest.substring(7) + ".gz");
+    }
+
+    private File raw() {
+        return new File(folder, "piece");
     }
 
     private static final class Stopped extends RuntimeException {

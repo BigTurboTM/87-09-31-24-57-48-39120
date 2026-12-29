@@ -272,7 +272,9 @@ public final class MainActivity extends Activity {
         boolean goesOn = Installer.begun(App.folder(this));
         String missing = missing();
         begin(false, () -> {
-            if (!Objects.equals(missing(), missing)) offerInstall();
+            // After a restart, the install may go on by itself while this is open.
+            if (InstallService.status != null && InstallService.status.running) showInstall();
+            else if (!Objects.equals(missing(), missing)) offerInstall();
         });
         title(missing != null ? missing : goesOn ? "Ready to Continue" : "Ready to Install");
         if (missing == null)

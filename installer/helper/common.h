@@ -56,8 +56,12 @@ static int read_at(int fd, void *buffer, size_t size, uint64_t at)
 {
 	for (size_t done = 0; done < size;) {
 		ssize_t n = pread(fd, (char *)buffer + done, size - done, at + done);
-		if (n <= 0)
+		if (n <= 0) {
+			// The end of it is no error for the kernel, which leaves an old one there.
+			if (!n)
+				errno = ENODATA;
 			return -1;
+		}
 		done += n;
 	}
 	return 0;

@@ -144,7 +144,7 @@ static int open_again(const char *node, int fd)
 static void read_or_fail(int fd, void *data, size_t size, uint64_t at)
 {
 	if (read_at(fd, data, size, at))
-		fail("io", "reading: %s", strerror(errno));
+		fail("io", "reading at %" PRIu64 ": %s", at, strerror(errno));
 }
 
 static void hash(int fd, uint64_t at, uint64_t size, char hex[65])

@@ -14,9 +14,12 @@ import java.util.List;
 final class RunInstall {
     public static void main(String[] args) throws Exception {
         int killAt = args.length > 6 ? Integer.parseInt(args[6]) : -1;
-        int[] count = {0};
+        int[] count = {0}, lose = {Integer.parseInt(System.getenv().getOrDefault("LOSE", "0"))};
         Installer.Helper helper = step -> {
             if (count[0]++ == killAt) Runtime.getRuntime().halt(9);
+            // Someone clears the app's folder in the middle of an install.
+            if (step[0].equals("write") && lose[0]-- > 0)
+                for (File file : new File(args[2]).listFiles()) file.delete();
             List<String> command = new ArrayList<>(List.of(args[1]));
             command.addAll(Arrays.asList(step));
             String answer;

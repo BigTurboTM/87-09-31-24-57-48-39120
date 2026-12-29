@@ -127,11 +127,11 @@ class Install(unittest.TestCase):
     def publish(self, **changes):
         self.parts = publish(**changes)
 
-    def install(self, kill_at=-1, size=80 * MIB):
+    def install(self, kill_at=-1, size=80 * MIB, lose=0):
         done = subprocess.run(["java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-cp", self.classes,
                                "io.github.bigturbotm.installer.RunInstall", self.url, self.helper, self.folder / "app", self.menu,
                                digest(self.menu.read_bytes())[7:], str(size), str(kill_at)],
-                              capture_output=True, text=True, env=dict(ENV, TEST_DIR=str(self.folder), SECTOR=str(SECTOR)))
+                              capture_output=True, text=True, env=dict(ENV, TEST_DIR=str(self.folder), SECTOR=str(SECTOR), LOSE=str(lose)))
         self.assertEqual(done.stderr, "")
         self.steps = [line.split()[1] for line in done.stdout.splitlines() if line.startswith("step ")]
         self.output = done.stdout.splitlines()
@@ -139,7 +139,7 @@ class Install(unittest.TestCase):
             # Android restarted and started the install again, which doesn't know the size any more.
             self.assertEqual(self.output[-1], "restarted true")
             steps, output = self.steps, self.output
-            result = self.install(kill_at - len(steps) if kill_at >= 0 else -1, 0)
+            result = self.install(kill_at - len(steps) if kill_at >= 0 else -1, 0, lose)
             self.steps, self.output = steps + self.steps, output + self.output
             return result
         return self.output[-1] if done.returncode == 0 else "killed"
@@ -251,6 +251,17 @@ class Install(unittest.TestCase):
         self.publish()
         self.assertEqual(self.install(), "installed")
         self.check(disk, self.FIRST)
+
+    def test_its_files_disappear(self):
+        """What was downloaded is gone before it could be written. It is fetched again, but not forever."""
+        disk = Disk(self.folder)
+        self.assertEqual(self.install(lose=2), "installed")
+        self.check(disk, self.FIRST)
+        self.setUp()
+        disk = Disk(self.folder)
+        result = self.install(lose=100)
+        self.assertTrue(result.startswith("problem lost:"), result)
+        self.assertEqual(disk.copy(False), disk.parts)
 
     def test_connection_breaks_off(self):
         disk = Disk(self.folder)
