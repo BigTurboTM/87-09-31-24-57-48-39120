@@ -29,7 +29,7 @@ curl -fsSL --retry 5 -o "$work/openabl.tar.gz" \
 mkdir "$work/openabl"
 tar -xzf "$work/openabl.tar.gz" -C "$work/openabl" --strip-components=1
 mkdir -p "$work/assets/boot-menu"
-cp -r handhelds "${SOURCE:-source.json}" "$work/assets"
+cp -r app/assets/. handhelds "${SOURCE:-source.json}" "$work/assets"
 cp -r "$work"/openabl/LICENSE* "$work/assets/boot-menu"
 [[ -z ${HANDHELD:-} ]] || cp "$HANDHELD" "$work/assets/handhelds"
 for handheld in "$work"/assets/handhelds/*.json; do

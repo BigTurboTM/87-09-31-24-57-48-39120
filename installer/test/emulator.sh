@@ -46,6 +46,21 @@ shown() {
     exit 1
 }
 
+# Presses on a word for a number of milliseconds.
+press() {
+    local at
+    shown "$1"
+    at=$(adb shell cat /data/local/tmp/ui.xml | tr '>' '\n' | grep -F "text=\"$1\"" | grep -oE 'bounds="[^"]*"' | grep -oE '[0-9]+' |
+        paste -sd' ' | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')
+    adb shell input swipe $at $at "${2:-50}"
+}
+in_front() { adb shell dumpsys activity activities | grep ResumedActivity | grep -q "$app"; }
+stays() {
+    adb shell input keyevent HOME
+    sleep 3
+    in_front || { echo "FAIL: Home left the installer"; picture failure; adb logcat -d | grep -E "Installer|LockTask" | tail -20; exit 1; }
+}
+
 # A busy emulator may only go there after the app was started again.
 home() {
     adb shell input keyevent HOME
@@ -76,29 +91,30 @@ if [[ $what == shrink ]]; then
     exit
 fi
 adb shell am start -W -n $app/.MainActivity
-shown "One more step"
+shown "One More Step"
 picture script
 files=/data/media/0/Android/data/$app/files
 
-echo "The script: $(adb shell cat /sdcard/Download/check-for-linux.sh)"
-adb shell sh /sdcard/Download/check-for-linux.sh
+echo "The script: $(adb shell cat /sdcard/Download/check.sh)"
+adb shell sh /sdcard/Download/check.sh
 adb shell cat $files/result.txt | tee "$pictures/answer.txt" | tr '|' '\n'
 grep -q '|end=1' "$pictures/answer.txt"
 home
 adb shell am start -W -n $app/.MainActivity
-shown "Not ready for the install"
+shown "Not Ready"
 picture emulator
 
 # The same screen as a Thor with our OS would show it, except for the model.
 adb shell am force-stop $app
 adb shell am start -W -n $app/.MainActivity
-shown "One more step"
+shown "One More Step"
 adb push "$here/thor-answer.txt" $files/result.txt >/dev/null
 adb shell "chmod 666 $files/result.txt"
 home
 adb shell am start -W -n $app/.MainActivity
-shown "It would be erased and replaced"
-picture thor
+press "Debug"
+shown "907 GB, gets erased"
+picture debug
 
 # Now with a root service like the one in AYN's firmware.
 mkdir "$work/classes"
@@ -111,51 +127,64 @@ adb shell 'CLASSPATH=/data/local/tmp/root.jar nohup app_process / FakeRoot >/dat
 timeout 30 bash -c 'until adb shell cat /data/local/tmp/root.log | grep -q ready; do sleep 1; done'
 link_disk
 adb reverse tcp:8099 tcp:8099
-adb shell pm grant $app android.permission.POST_NOTIFICATIONS
-
-# Presses on a word for a number of milliseconds.
-press() {
-    local at
-    shown "$1"
-    at=$(adb shell cat /data/local/tmp/ui.xml | tr '>' '\n' | grep -F "text=\"$1\"" | grep -oE 'bounds="[^"]*"' | grep -oE '[0-9]+' |
-        paste -sd' ' | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')
-    adb shell input swipe $at $at "${2:-50}"
-}
 adb shell am force-stop $app
 adb shell am start -W -n $app/.MainActivity
-shown "Ready to install Linux"
+shown "Ready to Install"
 picture ready
 # A short press does nothing.
-press "Hold to erase and install" 300
-shown "Ready to install Linux"
-press "Hold to erase and install" 2500
+press "Hold to Erase and Install" 300
+shown "Ready to Install"
+press "Hold to Erase and Install" 2500
 shown "Downloading"
 picture installing
-press "Stop"
-shown "Android starts as before."
-picture stopped
-press "Try again"
-shown "Go on with the install"
-picture go-on
-press "Hold to go on" 2500
+stays
+# It follows Android's dark mode at once, and goes on.
+adb shell cmd uimode night yes >/dev/null
+sleep 2
 shown "Downloading"
-press "Stop"
-shown "Android starts as before."
+picture installing-dark
+stays
+# Neither does a short press stop it.
+press "Hold to Stop" 300
+shown "Downloading"
+press "Hold to Stop" 2500
+shown "Install Stopped"
+picture stopped
+# There is a way out now.
+home
+adb shell am start -W -n $app/.MainActivity
+press "Try Again"
+shown "Ready to Continue"
+picture go-on
+press "Hold to Continue" 2500
+shown "Downloading"
+press "Hold to Stop" 2500
+shown "Install Stopped"
 # As after the helper restarted Android to make room: the install goes on without the app being opened.
 adb shell "echo restart=yes >>/data/data/$app/files/install/install.properties; stop; setprop sys.boot_completed 0; start"
 timeout 300 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 1; done'
 timeout 180 bash -c "until adb shell cat /data/local/tmp/root.log | grep -qw commit; do sleep 1; done" ||
     { echo "FAIL: the install did not go on by itself"; adb logcat -d | grep -E "$app|Installer" | tail -40; exit 1; }
-adb shell am start -W -n $app/.MainActivity
-shown "Linux is installed"
-shown "The old boot menu is in Downloads"
+# The app came to the front by itself too, and stays there.
+shown "Installed"
+stays
+adb shell ls /sdcard/Download | tee "$pictures/downloads.txt"
+grep -q " backup " "$pictures/downloads.txt"
 # Android may close the app before anyone looks.
-home
 adb shell am force-stop $app
 adb shell am start -W -n $app/.MainActivity
-shown "Linux is installed"
+shown "Installed"
 picture installed
-adb shell ls /sdcard/Download
+# A second screen gets covered, also if it comes later.
+adb shell settings put global overlay_display_devices 1240x1080/320
+covered() {
+    adb shell dumpsys window windows | awk -v app="package=$app" '/mDisplayId=/ { on = $1 } index($0, app) && on != "mDisplayId=0" { print on }' | grep .
+}
+timeout 30 bash -c "$(declare -f covered); app=$app; until covered; do sleep 1; done" ||
+    { echo "FAIL: the second screen is not covered"; adb shell dumpsys window windows | grep -E "Window #|mDisplayId|package=" | tail -40; exit 1; }
+picture both
+adb shell cmd uimode night no >/dev/null
+adb shell settings delete global overlay_display_devices
 adb shell cat /data/local/tmp/root.log | cut -c1-200
 adb logcat -d | grep -E "AndroidRuntime|$app.*(rror|xception)" | tail -20 || true
 

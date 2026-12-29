@@ -1,15 +1,16 @@
 package io.github.bigturbotm.installer;
 
-import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityOptions;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.res.Configuration;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.text.LineBreaker;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
@@ -20,13 +21,13 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.util.TypedValue;
+import android.view.Display;
 import android.view.Gravity;
-import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.io.File;
@@ -34,69 +35,134 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.List;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /** Checks whether our OS can be installed on this handheld, and shows the install. Without a press on Install, nothing changes. */
 public final class MainActivity extends Activity {
-    private static final int TEXT = 0xffe8eaed, DIM = 0xff9aa0a6, CARD = 0xff202225, BUTTON = 0xff33363a;
-    private static final int GOOD = 0xff81c995, NOTE = 0xfffdd663, BAD = 0xfff28b82;
-    private static final int ERASE = 0xff5c2b29, ERASE_HELD = 0xffb3423b, INSTALL = 0xff1f4a33, INSTALL_HELD = 0xff2f8a5b;
-    private static final String SCRIPT = "check-for-linux.sh";
-    private static final long GB = 1000L * 1000 * 1000, STEP = 8 * GB;
+    /** How wide the texts and bars in the middle may get. */
+    private static final int COLUMN = 360;
+    private static final String SCRIPT = "check.sh";
+    private static final double GB = 1e9;
 
+    private final Map<String, Typeface> fonts = new HashMap<>();
+    private Tone tone;
     private LinearLayout page;
+    /** What isn't in the middle of a page. */
+    private FrameLayout beside;
+    private Covers covers;
+    /** What the Back button does, or null for what it always does. */
+    private Runnable back;
     private String refusal = "";
     private boolean waitingForScript;
     private final Handler clock = new Handler(Looper.getMainLooper());
+    /** Whether the person has to stay in the app. */
+    private boolean closed;
+    private boolean inFront;
     /** Keeps the screen that is shown up to date, or null if it doesn't change. */
     private Runnable update;
     private Report report;
-    private String details;
+    private String details = "";
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (getDisplay().getDisplayId() != Display.DEFAULT_DISPLAY) {
+            // Opened on the lower screen. This belongs on the main one, and the lower one gets covered.
+            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK),
+                ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle());
+        }
+        tone = Tone.of(this);
+        covers = new Covers(this);
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(28), dp(14), dp(28), dp(14));
+        page.setGravity(Gravity.CENTER);
+        page.setPadding(dp(24), dp(12), dp(24), dp(12));
+        // The ring around a focused button reaches beyond it.
+        page.setClipChildren(false);
+        page.setClipToPadding(false);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setFitsSystemWindows(true);
+        scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(page);
-        setContentView(scroll);
+        FrameLayout all = new FrameLayout(this);
+        all.addView(new Steel(this));
+        all.addView(scroll);
+        beside = new FrameLayout(this);
+        beside.setClipChildren(false);
+        all.addView(beside);
+        setContentView(all);
+        Covers.fill(getWindow());
         if (InstallService.status != null) showInstall();
         else if (InstallService.justFinished(this)) showDone();
         else check();
     }
 
     /** Clears the screen for another one, which may want to be updated twice a second. */
-    private void begin(Runnable update) {
+    private void begin(boolean closed, Runnable update) {
         page.removeAllViews();
+        beside.removeAllViews();
         waitingForScript = false;
+        back = null;
+        this.closed = closed;
         this.update = update;
+        if (closed) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         clock.removeCallbacksAndMessages(null);
+        // Once the new screen is made.
+        clock.post(this::tick);
     }
 
     private void tick() {
         clock.removeCallbacksAndMessages(null);
-        if (update == null) return;
-        update.run();
+        if (!inFront) return;
+        covers.show();
+        if (closed) Lock.close(this);
+        else Lock.open(this);
+        if (update != null) update.run();
         clock.postDelayed(this::tick, 500);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        if (Tone.of(now) != tone) recreate();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        inFront = false;
         clock.removeCallbacksAndMessages(null);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        inFront = true;
         if (waitingForScript) readScriptResult();
         tick();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        covers.hide();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) Covers.fill(getWindow());
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (back != null) back.run();
+        else if (!closed) super.onBackPressed();
     }
 
     private String helper() {
@@ -108,8 +174,8 @@ public final class MainActivity extends Activity {
     }
 
     private void check() {
-        begin(null);
-        title("Checking this handheld", "This only looks. Nothing is changed.");
+        begin(false, null);
+        title("Checking…");
         new Thread(() -> {
             String answer = null;
             try {
@@ -129,20 +195,21 @@ public final class MainActivity extends Activity {
 
     // Some firmware lets only its own apps run things as root. Its settings can still run a script.
     private void offerScript(String saved) {
-        begin(null);
-        title("One more step", "This firmware doesn't let the app look by itself (" + shorten(refusal) + ").");
+        begin(false, null);
         if (saved == null) {
-            text("The script for it could not be saved either.", 15, BAD);
-            return;
+            title("Not Ready");
+            text("Free up space in Android.");
+            button(row(), GlassButton.Look.MAIN, false, "Check Again", this::check);
+        } else {
+            title("One More Step");
+            text("1.\u2002Open Settings, " + (App.model().contains("Odin") ? "Odin" : "Thor") + " settings, Run script as Root.\n2.\u2002Pick "
+                + saved + " in Download.");
+            LinearLayout buttons = row();
+            button(buttons, GlassButton.Look.OTHER, false, "Skip", this::check);
+            button(buttons, GlassButton.Look.MAIN, false, "Done", this::readScriptResult);
         }
-        text("1.  Open Settings, then Thor settings or Odin settings, then Run script as Root.", 15, TEXT);
-        text("2.  Pick " + saved + " in the Download folder.", 15, TEXT);
-        text("3.  Come back here.", 15, TEXT);
-        text("The script only looks and changes nothing. You can delete it afterwards.", 13, DIM);
-        LinearLayout buttons = row();
-        buttons.addView(button("I ran it", view -> readScriptResult()));
-        buttons.addView(button("Try again without it", view -> check()));
-        waitingForScript = true;
+        debug(() -> offerScript(saved));
+        waitingForScript = saved != null;
     }
 
     private String saveScript() {
@@ -156,7 +223,7 @@ public final class MainActivity extends Activity {
             values.put(MediaStore.Downloads.MIME_TYPE, "application/x-sh");
             values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
             resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, MediaStore.Downloads.DISPLAY_NAME + " LIKE ?",
-                new String[] {"check-for-linux%"});
+                new String[] {"check%.sh"});
             Uri file = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
             if (file == null) return null;
             try (OutputStream out = resolver.openOutputStream(file)) {
@@ -190,71 +257,28 @@ public final class MainActivity extends Activity {
             + Build.DISPLAY + "\n" + raw.trim().replace("|", "  ");
         // After a power cut the table can need a repair, which going on with the install does first.
         if (root && (report.ready() || Installer.begun(App.folder(this)))) offerInstall();
-        else showDetails(root);
+        else showNotReady(root);
+    }
+
+    private void showNotReady(boolean root) {
+        begin(false, null);
+        title("Not Ready");
+        text(!report.ready() ? report.advice() : root ? "Check again." : "This firmware doesn't let the app install.");
+        button(row(), GlassButton.Look.MAIN, false, "Check Again", this::check);
+        debug(() -> showNotReady(root));
     }
 
     private void offerInstall() {
-        boolean goesOn = Installer.begun(App.folder(this)), replaces = report.replaces();
-        TextView[] condition = {null};
-        HoldButton[] install = {null};
-        long[] linux = {report.most() / GB * GB};
-        begin(() -> {
-            String missing = missing();
-            say(condition[0], missing == null ? "" : missing);
-            condition[0].setVisibility(missing == null ? View.GONE : View.VISIBLE);
-            install[0].setEnabled(missing == null);
-            install[0].setAlpha(missing == null ? 1 : 0.4f);
+        boolean goesOn = Installer.begun(App.folder(this));
+        String missing = missing();
+        begin(false, () -> {
+            if (!Objects.equals(missing(), missing)) offerInstall();
         });
-        title(goesOn ? "Go on with the install" : "Ready to install Linux", goesOn
-            ? "The last one was not finished. It goes on where it stopped."
-            : replaces ? "Android keeps its apps, files and space." : "Android keeps its apps and files.");
-
-        if (replaces) {
-            page.addView(card(NOTE, "!", "The Linux on this handheld is erased", "Its games, files and settings are lost. The new one gets the same "
-                + Report.gb(report.most()) + "."));
-        } else if (!goesOn) {
-            TextView split = text("", 15, TEXT);
-            SeekBar slider = new SeekBar(this);
-            int steps = (int) ((report.most() - Report.LINUX_LEAST) / STEP);
-            SeekBar.OnSeekBarChangeListener moved = new SeekBar.OnSeekBarChangeListener() {
-                @Override
-                public void onProgressChanged(SeekBar bar, int step, boolean byPerson) {
-                    linux[0] = step == steps ? report.most() / GB * GB : Report.LINUX_LEAST + step * STEP;
-                    split.setText(String.format(Locale.ROOT, "Linux gets %s, Android keeps %s", Report.gb(linux[0]),
-                        Report.gb(report.androidKeeps(linux[0]))));
-                }
-
-                @Override
-                public void onStartTrackingTouch(SeekBar bar) {}
-
-                @Override
-                public void onStopTrackingTouch(SeekBar bar) {}
-            };
-            slider.setMax(steps);
-            slider.setProgress(steps);
-            slider.setPadding(dp(14), dp(8), dp(14), dp(8));
-            slider.setOnSeekBarChangeListener(moved);
-            moved.onProgressChanged(slider, steps, false);
-            page.addView(slider, new LinearLayout.LayoutParams(-1, -2));
-            text("This can't be changed later without installing again.", 12, DIM);
-        }
-        text("The download is about 7 GB. You can use other apps meanwhile, but keep the handheld on. The old boot menu is "
-            + "saved to Downloads first. Only the last step changes what starts.", 13, DIM);
-        if (!replaces && !goesOn) text("First, room is made. The screen freezes meanwhile, which can take some minutes. Don't turn the "
-            + "handheld off then: Android restarts by itself, and the install goes on.", 13, DIM);
-        condition[0] = text("", 13, NOTE);
-
-        LinearLayout buttons = row();
-        install[0] = new HoldButton(this, replaces ? ERASE : INSTALL, replaces ? ERASE_HELD : INSTALL_HELD, dp(10),
-            () -> install(linux[0]));
-        dress(install[0], goesOn ? "Hold to go on" : replaces ? "Hold to erase and install" : "Hold to install");
-        buttons.addView(install[0]);
-        buttons.addView(button("Details", view -> showDetails(true)));
-        if (goesOn) buttons.addView(button("Start over", view -> {
-            for (File file : App.folder(this).listFiles()) file.delete();
-            check();
-        }));
-        tick();
+        title(missing != null ? missing : goesOn ? "Ready to Continue" : "Ready to Install");
+        if (missing == null)
+            button(row(), GlassButton.Look.MAIN, true, goesOn ? "Hold to Continue" : report.replaces() ? "Hold to Erase and Install"
+                : "Hold to Install", this::install);
+        debug(this::offerInstall);
     }
 
     /** What has to be done before an install can start, or null. */
@@ -262,16 +286,15 @@ public final class MainActivity extends Activity {
         Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (battery != null && battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == 0
             && battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 2 < battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100))
-            return "Connect the charger, or charge to 50 percent first.";
+            return "Connect the Charger";
         ConnectivityManager network = getSystemService(ConnectivityManager.class);
         NetworkCapabilities now = network.getNetworkCapabilities(network.getActiveNetwork());
-        if (now == null || !now.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return "Connect to Wi-Fi first.";
+        if (now == null || !now.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return "Connect to Wi-Fi";
         return null;
     }
 
-    private void install(long linux) {
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
-        startForegroundService(new Intent(this, InstallService.class).putExtra(InstallService.LINUX, linux));
+    private void install() {
+        startForegroundService(new Intent(this, InstallService.class).putExtra(InstallService.LINUX, report.most()));
         InstallService.status = new InstallService.Status("Getting ready", 0, 0, null, true);
         showInstall();
     }
@@ -283,204 +306,239 @@ public final class MainActivity extends Activity {
             else showProblem(first.problem);
             return;
         }
-        TextView[] words = new TextView[2];
-        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        begin(() -> {
+        // The screen freezes in this step, so everything has to be said before.
+        boolean room = makesRoom(first);
+        TextView[] words = {null, null};
+        GlassBar[] bar = {null};
+        begin(true, () -> {
             InstallService.Status now = InstallService.status;
-            if (!now.running) {
+            if (!now.running || makesRoom(now) != room) {
                 showInstall();
                 return;
             }
+            if (room) return;
             say(words[0], InstallService.stop ? "Stopping" : now.what);
-            say(words[1], now.total > 0 ? String.format(Locale.ROOT, "%.1f of %.1f GB", now.done / (double) GB, now.total / (double) GB) : "");
-            bar.setIndeterminate(now.total <= 0);
-            bar.setProgress(now.total > 0 ? (int) (now.done * 1000 / now.total) : 0);
+            say(words[1], now.total > 0 ? String.format(Locale.ROOT, "%.1f of %.1f GB", now.done / GB, now.total / GB) : "");
+            bar[0].show(now.total > 0 ? now.done / (float) now.total : -1);
         });
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        title("Installing Linux", "You can use other apps, but keep the handheld on.");
-        words[0] = text("", 15, TEXT);
-        bar.setMax(1000);
-        page.addView(bar, new LinearLayout.LayoutParams(-1, dp(16)));
-        words[1] = text("", 13, DIM);
-        row().addView(button("Stop", view -> {
+        title(room ? "Making Room…" : "Installing…");
+        if (room) {
+            text("The screen will freeze for a few minutes. Leave the handheld on.");
+            return;
+        }
+        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(dp(COLUMN), -2);
+        words[0] = plain("", 14, 20, tone.ink, "Medium");
+        page.addView(words[0], wide);
+        bar[0] = new GlassBar(this);
+        LinearLayout.LayoutParams thin = new LinearLayout.LayoutParams(dp(COLUMN), dp(6));
+        thin.topMargin = dp(9);
+        thin.bottomMargin = dp(8);
+        page.addView(bar[0], thin);
+        words[1] = plain("", 13, 20, tone.dim, "Regular");
+        // So that the numbers don't move while they count up.
+        words[1].setFontFeatureSettings("tnum");
+        page.addView(words[1], wide);
+        button(row(), GlassButton.Look.OTHER, true, "Hold to Stop", () -> {
             InstallService.stop = true;
             tick();
-        }));
-        tick();
+        });
     }
 
+    private static boolean makesRoom(InstallService.Status status) {
+        return status.what != null && status.what.startsWith("Making room");
+    }
+
+    // The way out is open here, so that nobody is stuck with an install that can't work.
     private void showProblem(Problem problem) {
-        begin(null);
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        title("The install stopped", "Android starts as before.");
-        text(problem.words(), 15, TEXT);
-        if (!problem.code.equals("stopped"))
-            text(problem.code + (problem.getMessage().isEmpty() ? "" : ": " + problem.getMessage()), 11, DIM).setTypeface(Typeface.MONOSPACE);
-        row().addView(button("Try again", view -> {
+        begin(false, null);
+        title("Install Stopped");
+        if (problem.words() != null) text(problem.words());
+        LinearLayout buttons = row();
+        button(buttons, GlassButton.Look.OTHER, false, "Leave", this::finishAndRemoveTask);
+        button(buttons, GlassButton.Look.MAIN, false, "Try Again", () -> {
             InstallService.status = null;
             check();
-        }));
+        });
+        debug(() -> showProblem(problem));
     }
 
     private void showDone() {
-        begin(null);
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        title("Linux is installed", "One thing is left to do.");
-        text("Restart, and the boot menu opens. Set Boot mode to Linux there, then choose Start. The volume buttons move, and "
-            + "Power selects.", 15, TEXT);
-        text("To get to that menu later, hold Volume Down while the handheld starts.", 13, DIM);
-        String backup = InstallService.backupName(this);
-        if (backup != null) text("The old boot menu is in Downloads as \"" + backup
-            + "\". Copy it to another device: it is the way back if the boot menu ever makes trouble.", 13, NOTE);
-        row().addView(button("Restart", view -> new Thread(() -> {
+        begin(true, null);
+        title("Installed");
+        // "Linux" is what the boot menu calls it.
+        text("In the boot menu, use Volume and Power to:\n1.\u2002Set Boot mode to Linux\n2.\u2002Choose Start");
+        button(row(), GlassButton.Look.MAIN, false, "Restart", () -> new Thread(() -> {
             try {
                 Root.run("reboot bootloader");
-            } catch (Root.Refused e) {
-                runOnUiThread(() -> text("Restart it with the power button instead, and hold Volume Down while it starts.", 13, NOTE));
+                // It is still on, so nothing happened.
+                Thread.sleep(20_000);
+            } catch (Root.Refused | InterruptedException e) {
+                // The same as if nothing happened.
             }
-        }).start()));
+            runOnUiThread(this::showRestart);
+        }).start());
+    }
+
+    private void showRestart() {
+        begin(false, null);
+        title("Restart the Handheld");
+        text("Hold Volume Down while it starts.");
     }
 
     /** Puts the boot menu back, which an update of Android may have replaced. */
     private void repairBootMenu() {
-        begin(null);
-        title("Putting the boot menu back", "This takes a few seconds.");
+        begin(false, null);
+        title("Restoring Boot Menu…");
         new Thread(() -> {
             String result;
             try {
                 Map<String, String> answer = Report.parse(App.helper(this).run("bootmenu",
                     App.bootMenu(this, report.handheld).getPath(), report.handheld.bootMenuSha256, App.slot()));
                 result = answer == null ? "The helper gave no answer." : answer.containsKey("error") ? answer.get("error") + ": "
-                    + answer.get("detail") : answer.get("changed").equals("1") ? null : "It was there already.";
+                    + answer.get("detail") : null;
             } catch (Problem | IOException e) {
                 result = e.getMessage();
             }
             String said = result;
             runOnUiThread(() -> {
-                begin(null);
-                title(said == null ? "The boot menu is back" : "Nothing was changed", said == null
-                    ? "Hold Volume Down while the handheld starts to open it." : said);
-                row().addView(button("Back", view -> check()));
+                begin(false, null);
+                title(said == null ? "Boot Menu Restored" : "Boot Menu Not Restored");
+                if (said != null) text(said);
+                button(row(), GlassButton.Look.MAIN, false, "Done", this::check);
             });
         }).start();
     }
 
-    private void showDetails(boolean root) {
-        begin(null);
-        title(!report.ready() ? "Not ready for the install" : root ? "This handheld can take the install"
-            : "Everything fits, but the app needs admin access to install", "This only looked. Nothing was changed.");
-
-        LinearLayout columns = row();
-        List<Report.Row> rows = report.rows;
-        for (int column = 0; column < 2; column++) {
-            LinearLayout list = new LinearLayout(this);
-            list.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -2, 1);
-            if (column == 1) size.leftMargin = dp(8);
-            columns.addView(list, size);
-            int half = (rows.size() + 1) / 2;
-            for (Report.Row row : rows.subList(column * half, Math.min(rows.size(), (column + 1) * half))) list.addView(card(row));
+    private void showDebug(Runnable from) {
+        begin(false, null);
+        back = from;
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(22), 0, dp(20));
+        list.setClipChildren(false);
+        list.setClipToPadding(false);
+        beside.addView(list, new FrameLayout.LayoutParams(dp(624), -1, Gravity.CENTER_HORIZONTAL));
+        TextView title = plain("Debug", 20, 24, tone.ink, "Bold");
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, 0, 0, dp(12));
+        list.addView(title);
+        if (report != null) {
+            GlassPane card = new GlassPane(this, false);
+            card.setPadding(0, dp(5), 0, dp(5));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
+            size.bottomMargin = dp(10);
+            list.addView(card, size);
+            LinearLayout pair = null;
+            for (Report.Row row : report.rows) {
+                if (pair == null || pair.getChildCount() == 2) card.addView(pair = new LinearLayout(this));
+                pair.addView(line(row), new LinearLayout.LayoutParams(0, -2, 1));
+            }
         }
+        String all = (App.log(this) + "\n" + details).trim();
+        TextView log = plain(all, 10, 15, tone.dim, "Regular");
+        log.setTypeface(Typeface.MONOSPACE);
+        ScrollView scroll = new ScrollView(this);
+        // The buttons float over its end.
+        scroll.setPadding(dp(16), dp(12), dp(16), dp(58));
+        scroll.setClipToPadding(false);
+        scroll.addView(log);
+        GlassPane card = new GlassPane(this, false);
+        card.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
+        list.addView(card, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        TextView small = text(details, 10, DIM);
-        small.setTypeface(Typeface.MONOSPACE);
-        LinearLayout buttons = row();
-        buttons.addView(button("Copy the details", view -> getSystemService(ClipboardManager.class)
-            .setPrimaryClip(ClipData.newPlainText("Check", details))));
-        buttons.addView(button("Check again", view -> check()));
-        if (report.ready() && report.replaces()) buttons.addView(button("Put the boot menu back", view -> repairBootMenu()));
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setClipChildren(false);
+        FrameLayout.LayoutParams low = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        low.bottomMargin = dp(20);
+        beside.addView(buttons, low);
+        GlassPane rail = new GlassPane(this, true);
+        rail.setClipChildren(false);
+        buttons.addView(rail);
+        button(rail, GlassButton.Look.RAIL, false, "Copy", () -> getSystemService(ClipboardManager.class)
+            .setPrimaryClip(ClipData.newPlainText("Installer", all)));
+        button(rail, GlassButton.Look.RAIL, false, "Check Again", this::check);
+        if (report != null && report.ready() && report.replaces())
+            button(rail, GlassButton.Look.RAIL, false, "Restore Boot Menu", this::repairBootMenu);
+        button(buttons, GlassButton.Look.MAIN, false, "Done", from);
     }
 
-    private View card(Report.Row row) {
-        return card(row.state == Report.State.GOOD ? GOOD : row.state == Report.State.NOTE ? NOTE : BAD,
-            row.state == Report.State.GOOD ? "✓" : row.state == Report.State.NOTE ? "!" : "✕", row.title, row.text);
+    private LinearLayout line(Report.Row row) {
+        boolean good = row.state == Report.State.GOOD, note = row.state == Report.State.NOTE;
+        LinearLayout line = new LinearLayout(this);
+        line.setPadding(dp(16), dp(9), dp(18), dp(9));
+        TextView mark = plain(good ? "\u2713" : note ? "!" : "\u00d7", 13, 18, good ? tone.good : note ? tone.note : tone.bad, "Bold");
+        line.addView(mark, new LinearLayout.LayoutParams(dp(22), -2));
+        line.addView(plain(row.title, 13, 18, tone.ink, "Medium"));
+        boolean saved = row.title.equals("Boot menu") && good && InstallService.backupName(this) != null;
+        TextView text = plain(saved ? "Backup in Downloads" : row.text, 13, 18, tone.dim, "Regular");
+        text.setGravity(Gravity.END);
+        text.setPadding(dp(12), 0, 0, 0);
+        line.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+        return line;
     }
 
-    private View card(int color, String sign, String title, String text) {
-        LinearLayout card = new LinearLayout(this);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(12), dp(6), dp(12), dp(6));
-        card.setBackground(rounded(CARD));
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
-        size.bottomMargin = dp(6);
-        card.setLayoutParams(size);
+    // What the pages are made of: everything is centered but for texts, which are as narrow as the rest and start at the left.
 
-        TextView mark = new TextView(this);
-        mark.setText(sign);
-        mark.setTextColor(color);
-        mark.setTextSize(17);
-        mark.setGravity(Gravity.CENTER);
-        card.addView(mark, new LinearLayout.LayoutParams(dp(22), -2));
-
-        TextView words = new TextView(this);
-        words.setPadding(dp(10), 0, 0, 0);
-        words.setTextSize(13);
-        words.setTextColor(DIM);
-        android.text.SpannableString both = new android.text.SpannableString(title + "\n" + text);
-        both.setSpan(new android.text.style.ForegroundColorSpan(TEXT), 0, title.length(), 0);
-        words.setText(both);
-        card.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-        return card;
+    private void title(String words) {
+        TextView view = plain(words, 28, 34, tone.ink, "Bold");
+        view.setLetterSpacing(-.018f);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(0, 0, 0, dp(10));
+        view.setAccessibilityHeading(true);
+        page.addView(view, new LinearLayout.LayoutParams(-2, -2));
     }
 
-    private void title(String title, String below) {
-        TextView view = text(title, 21, TEXT);
-        view.setPadding(0, 0, 0, 0);
-        text(below, 13, DIM).setPadding(0, 0, 0, dp(10));
+    private void text(String words) {
+        TextView view = plain(words, 14, 20, tone.dim, "Regular");
+        view.setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED);
+        view.setMaxWidth(dp(COLUMN));
+        // No wider than its longest line, or it would not look centered.
+        view.measure(0, 0);
+        float wide = 0;
+        for (int i = 0; i < view.getLineCount(); i++) wide = Math.max(wide, view.getLayout().getLineWidth(i));
+        view.setMaxWidth((int) Math.ceil(wide) + 1);
+        page.addView(view, new LinearLayout.LayoutParams(-2, -2));
+    }
+
+    private TextView plain(CharSequence words, int size, int height, int color, String weight) {
+        TextView view = new TextView(this);
+        view.setText(words);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        view.setTypeface(fonts.computeIfAbsent(weight, missing -> Steel.font(this, "InterDisplay-" + missing)));
+        view.setIncludeFontPadding(false);
+        view.setLineHeight(Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, height, getResources().getDisplayMetrics())));
+        return view;
+    }
+
+    /** A place for the page's buttons, which are never on top of each other. */
+    private LinearLayout row() {
+        LinearLayout row = new LinearLayout(this);
+        row.setClipChildren(false);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-2, -2);
+        // The title has some space below it already.
+        size.topMargin = dp(page.getChildCount() > 1 ? 24 : 14);
+        page.addView(row, size);
+        return row;
+    }
+
+    private void button(LinearLayout place, GlassButton.Look look, boolean holds, String words, Runnable action) {
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-2, -2);
+        if (place.getChildCount() > 0 && look != GlassButton.Look.RAIL) size.leftMargin = dp(10);
+        place.addView(new GlassButton(this, look, holds, words, action), size);
+    }
+
+    /** The way to the Debug page, off to the side. */
+    private void debug(Runnable from) {
+        FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
+        corner.rightMargin = dp(14);
+        corner.bottomMargin = dp(12);
+        beside.addView(new GlassButton(this, GlassButton.Look.SIDE, false, "Debug", () -> showDebug(from)), corner);
     }
 
     /** Changes a text if it is another one. Screen readers hear of every change. */
     private static void say(TextView view, String words) {
         if (!words.contentEquals(view.getText())) view.setText(words);
-    }
-
-    private TextView text(String words, int size, int color) {
-        TextView view = new TextView(this);
-        view.setText(words);
-        view.setTextSize(size);
-        view.setTextColor(color);
-        view.setPadding(0, dp(4), 0, dp(4));
-        page.addView(view);
-        return view;
-    }
-
-    private LinearLayout row() {
-        LinearLayout row = new LinearLayout(this);
-        page.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        return row;
-    }
-
-    private TextView button(String words, View.OnClickListener action) {
-        TextView button = new TextView(this);
-        dress(button, words);
-        button.setBackground(rounded(BUTTON));
-        button.setFocusable(true);
-        button.setOnClickListener(action);
-        return button;
-    }
-
-    private void dress(TextView button, String words) {
-        button.setText(words);
-        button.setTextSize(14);
-        button.setTextColor(TEXT);
-        button.setGravity(Gravity.CENTER);
-        button.setMinHeight(dp(40));
-        button.setPadding(dp(18), 0, dp(18), 0);
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-2, -2);
-        size.topMargin = dp(6);
-        size.rightMargin = dp(8);
-        button.setLayoutParams(size);
-    }
-
-    private GradientDrawable rounded(int color) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(color);
-        shape.setCornerRadius(dp(10));
-        return shape;
-    }
-
-    private static String shorten(String words) {
-        return words.length() > 80 ? words.substring(0, 80) + "…" : words;
     }
 
     private int dp(int size) {
