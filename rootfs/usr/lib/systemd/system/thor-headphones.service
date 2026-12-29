@@ -1,0 +1,12 @@
+[Unit]
+Description=Stay awake with the lid closed while a Bluetooth audio device is connected
+After=bluetooth.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/libexec/thor/headphones
+# Never leave the screens dark.
+ExecStopPost=-/usr/libexec/thor/lid-screens on
+RuntimeDirectory=thor-headphones
+Restart=on-failure
+RestartSec=5

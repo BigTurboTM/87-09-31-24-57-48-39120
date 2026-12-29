@@ -50,6 +50,7 @@ private:
     bool createKeyboard();
     void createPointer();
     void destroyPointer();
+    void sendMove(qreal dx, qreal dy);
     void scroll(zwlr_virtual_pointer_v1 *pointer, qreal dx, qreal dy);
     void flush();
 

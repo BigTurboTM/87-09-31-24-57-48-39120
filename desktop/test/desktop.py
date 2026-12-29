@@ -135,6 +135,11 @@ def screen(*args):
     return done.returncode == 0 and (done.stdout.strip() or True)
 
 
+def lid_screens(state):
+    env = os.environ | {"ARMADA_DEVICE_ENV": "/test/device-env", "THOR_HEADPHONES_DIR": os.environ["XDG_RUNTIME_DIR"]}
+    subprocess.run(["/usr/libexec/thor/lid-screens", state], env=env, check=False)
+
+
 def layers(output):
     return {layer["namespace"]: layer["layer"] for layer in niri("layers") if layer["output"] == output}
 
@@ -608,6 +613,16 @@ def main():
     reported("the right trigger clicks", lambda got: got.count(left) == 2 and got.endswith("m"), lambda: pad(stick, 5, 1408))
     reported("the left trigger right-clicks", lambda got: got.count(right) == 2 and left not in got, lambda: pad(stick, 2, 1408))
 
+    touch("top", 0.5, 0.5)
+    cursor = lambda: niri("output-under-cursor")
+    wait("a touch on the top screen puts the mouse away", lambda: cursor() is None, 1)
+    # Just past the dead zone, as a stick that drifts or a hand that shakes.
+    for value in (160, 200):
+        pad(stick, 0, value, 0.5)
+        wait("a stick that hardly moves leaves it away", lambda: cursor() is None, 1)
+    pad(stick, 0, 900, 0.3)
+    wait("and one that is pushed brings it back", lambda: cursor() == TOP, 1)
+
     is_open = lambda: niri("overview-state")["is_open"]
     select()
     wait("Select opens the overview", is_open, 5)
@@ -882,6 +897,12 @@ def main():
     reported("and so does a text field that gets the focus otherwise", lambda got: got == "e", tap(*e))
     top_tile, bottom_tile = (0.17, 0.89), (0.5, 0.89)
     wait("both screens are lit", lambda: lit(TOP) and lit(BOTTOM), 1)
+    lid_screens("off")
+    wait("both go dark in a closed lid", lambda: not lit(TOP) and not lit(BOTTOM), 3)
+    touch("top", 0.6, 0.3)
+    wait("and nothing wakes them", lambda: not lit(TOP) and not lit(BOTTOM), 1)
+    lid_screens("on")
+    wait("opening the lid does", lambda: lit(TOP) and lit(BOTTOM), 3)
     ayn()
     touch("bottom", *bottom_tile)
     wait("the bottom screen can be turned off there", lambda: screen("bottom") == "off", 5)
