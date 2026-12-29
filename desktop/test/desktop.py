@@ -203,7 +203,7 @@ def first_setup():
     wait("it asks for a name", lambda: step() == "name", 5)
     type_fast("alex", 250, 60)
     # Close to the upper edge of the field, before the first letter.
-    tap(279, 182)
+    tap(283, 182)
     type_fast("b", 250, 60)
     picture("0-name")
     tap(*second)

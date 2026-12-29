@@ -1,5 +1,5 @@
 diff --git a/shell/Field.qml b/shell/Field.qml
-index cfa7ea6..9af9909 100644
+index cfa7ea6..5cffb4f 100644
 --- a/shell/Field.qml
 +++ b/shell/Field.qml
 @@ -9,6 +9,7 @@ Rectangle {
@@ -37,6 +37,18 @@ index cfa7ea6..9af9909 100644
      font.letterSpacing: root.password && !root.revealed ? 2 : 0
      echoMode: root.password && !root.revealed
          ? TextInput.Password : TextInput.Normal
+@@ -67,7 +70,10 @@ Rectangle {
+ 
+   HoverHandler { id: fieldHover; cursorShape: Qt.IBeamCursor }
+   TapHandler {
+-    onTapped: editor.forceActiveFocus(Qt.MouseFocusReason)
++    onTapped: point => {
++      editor.forceActiveFocus(Qt.MouseFocusReason);
++      if (point.position.x < editor.x) editor.cursorPosition = 0;
++    }
+   }
+ 
+   IconButton {
 diff --git a/shell/settings/system/Panel.qml b/shell/settings/system/Panel.qml
 index 37abcdd..df55860 100644
 --- a/shell/settings/system/Panel.qml
