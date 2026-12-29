@@ -1,0 +1,351 @@
+#!/usr/bin/python3 -I
+"""Show the desktop's Pictures, Downloads, Documents, Videos and Music in Android too.
+
+Android's own folders of these kinds become the same ones, for as long as Android runs.
+Nothing else of the home folder gets there. The mounts are only in Android's container,
+so deleting Android's files never reaches the desktop's. It needs root to make them.
+thor-android-files.service runs it.
+"""
+
+import contextlib
+import ctypes
+import os
+import pathlib
+import pwd
+import re
+import select
+import shlex
+import shutil
+import signal
+import stat
+import struct
+import subprocess
+import sys
+import time
+
+USERS = pathlib.Path(os.environ.get("THOR_USERS_DIR", "/run/user"))
+CONTAINER = ("-P", "/var/lib/waydroid/lxc", "-n", "waydroid")
+# The desktop's folder, and Android's.
+FOLDERS = {"Pictures": "Pictures", "Downloads": "Download", "Documents": "Documents",
+           "Videos": "Movies", "Music": "Music"}
+# Apps ask Android's list of media, which has to hear of new files. Documents are
+# only looked up in their folder, and may be a great many.
+LISTED = ("Pictures", "Downloads", "Videos", "Music")
+# Android's program that opens all shared files for the apps, by its two names.
+MEDIA = ("com.google.android.providers.media.module", "com.android.providers.media.module")
+# Where that program finds the files, and where it shows them to the apps.
+INSIDE = "mnt/pass_through/0/emulated/0"
+SHOWN = "mnt/user/0/emulated/0"
+# Waits this long for more changes, as several files often come together.
+SETTLE = 0.5
+# Android may be busy, just after its start above all.
+AGAIN, TRIES = 10, 5
+# With more changes than this, it looks through the whole folder once.
+MANY = 5
+
+LIBC = ctypes.CDLL(None, use_errno=True)
+AT_FDCWD, AT_EMPTY_PATH = -100, 0x1000
+OPEN_TREE = 1 | os.O_CLOEXEC
+MOVE_FROM_EMPTY_PATH = 4
+# No set-user-ID programs, no devices, no programs at all, and other owners' names.
+ATTRIBUTES = 0x2 | 0x4 | 0x8 | 0x100000
+
+CLOSE_WRITE, MOVED_FROM, MOVED_TO, CREATE, DELETE = 0x8, 0x40, 0x80, 0x100, 0x200
+OVERFLOW, ONLY_FOLDERS, IS_FOLDER = 0x4000, 0x1000000, 0x40000000
+
+
+def call(name, *arguments):
+    result = getattr(LIBC, name)(*arguments)
+    if result < 0:
+        raise OSError(ctypes.get_errno(), f"{name}: {os.strerror(ctypes.get_errno())}")
+    return result
+
+
+def android(command, seconds=60):
+    try:
+        return subprocess.run(["waydroid", "shell", "--", "sh", "-c", command], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=seconds, check=False).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def desktop_user():
+    """Whose desktop runs, by the newest one's socket as in android-windows."""
+    sockets = sorted(USERS.glob("*/niri.*.sock"), key=lambda path: path.stat().st_mtime)
+    if not sockets:
+        sys.exit("the desktop isn't there")
+    return pwd.getpwuid(sockets[-1].stat().st_uid)
+
+
+def android_root():
+    """All of Android's files, once it has started."""
+    limit = time.monotonic() + 180
+    while time.monotonic() < limit:
+        if android("getprop sys.boot_completed", 5) == "1":
+            pid = subprocess.run(["lxc-info", *CONTAINER, "-pH"], capture_output=True, text=True, check=True).stdout
+            root = pathlib.Path(f"/proc/{int(pid)}/root")
+            # The shared files come a little later.
+            if (root / INSIDE).is_dir() and "emulated;0 mounted" in android("sm list-volumes all", 5):
+                return root
+        time.sleep(1)
+    return sys.exit("Android didn't start")
+
+
+def media_owner(root):
+    for name in MEDIA:
+        with contextlib.suppress(FileNotFoundError):
+            return (root / "data/data" / name).stat().st_uid
+    return sys.exit("Android has no program for shared files")
+
+
+def free_name(path):
+    number = 2
+    new = path
+    while os.path.lexists(new):
+        new = path.with_name(f"{path.stem} ({number}){path.suffix}")
+        number += 1
+    return new
+
+
+def move_in(old, new, user):
+    """Move what Android saved before the folders were the same, which would be hidden
+    now. Nothing is ever replaced."""
+    if os.path.samefile(old, new):
+        return
+    for item in sorted(old.iterdir()):
+        # Android's own notes and small previews.
+        if item.name.startswith(".") or item.is_symlink():
+            continue
+        target = new / item.name
+        if item.is_dir():
+            if not target.is_dir() or target.is_symlink():
+                target = free_name(target)
+                target.mkdir()
+                os.chown(target, user.pw_uid, user.pw_gid)
+            move_in(item, target, user)
+            with contextlib.suppress(OSError):
+                item.rmdir()
+        elif item.is_file():
+            target = free_name(target)
+            shutil.move(item, target)
+            os.chown(target, user.pw_uid, user.pw_gid)
+            target.chmod(0o644)
+
+
+def names(user, owner):
+    """A user namespace in which the user's files belong to Android's program, and new
+    files of that program to the user. Nobody else gets a name."""
+    ready, go = os.pipe(), os.pipe()
+    child = os.fork()
+    if not child:
+        with contextlib.suppress(OSError):
+            os.unshare(os.CLONE_NEWUSER)
+            os.write(ready[1], b"1")
+            os.close(go[1])
+            os.read(go[0], 1)
+        os._exit(0)
+    try:
+        os.close(ready[1])
+        if not os.read(ready[0], 1):
+            sys.exit("no user namespace")
+        pathlib.Path(f"/proc/{child}/uid_map").write_text(f"{user.pw_uid} {owner} 1\n")
+        pathlib.Path(f"/proc/{child}/gid_map").write_text(f"{user.pw_gid} {owner} 1\n")
+        return os.open(f"/proc/{child}/ns/user", os.O_RDONLY | os.O_CLOEXEC)
+    finally:
+        for end in (ready[0], *go):
+            os.close(end)
+        os.waitpid(child, 0)
+
+
+def is_shared(folder, name, root):
+    """Android goes on when this program has to start again."""
+    try:
+        return os.path.samefile(folder, root / INSIDE / name)
+    except FileNotFoundError:
+        return False
+
+
+def in_android(root, work):
+    """Do the work where Android's folders are. False if it failed."""
+    child = os.fork()
+    if not child:
+        try:
+            # Android's program for the files may hang.
+            signal.alarm(20)
+            os.setns(os.open(root.parent / "ns/mnt", os.O_RDONLY), os.CLONE_NEWNS)
+            work()
+            os._exit(0)
+        except OSError as error:
+            print(error, file=sys.stderr, flush=True)
+        finally:
+            os._exit(1)
+    return os.waitpid(child, 0)[1] == 0
+
+
+def share(folder, name, root, namespace):
+    """Put the desktop's folder over Android's."""
+    tree = call("open_tree", AT_FDCWD, os.fsencode(folder), OPEN_TREE)
+
+    def work():
+        os.makedirs(f"/{INSIDE}/{name}", exist_ok=True)
+        call("move_mount", tree, b"", AT_FDCWD, os.fsencode(f"/{INSIDE}/{name}"), MOVE_FROM_EMPTY_PATH)
+
+    try:
+        # A struct mount_attr. What is mounted here later shouldn't get to Android.
+        attributes = struct.pack("=4Q", ATTRIBUTES, 0, 1 << 18, namespace)
+        call("mount_setattr", tree, b"", AT_EMPTY_PATH, attributes, ctypes.c_size_t(len(attributes)))
+        return in_android(root, work)
+    finally:
+        os.close(tree)
+
+
+def forget(paths, folders, root):
+    """Android remembers what is in the files that its apps opened, as only its own apps
+    change files. When the desktop changed one of them, the kernel has to forget it."""
+    real = {}
+    for path in paths:
+        with contextlib.suppress(OSError):
+            now = path.lstat()
+            if stat.S_ISREG(now.st_mode):
+                real[path] = now
+
+    def work():
+        old = False
+        for path, now in real.items():
+            top = next(folder for folder in folders if path.is_relative_to(folder))
+            # Gone already, maybe.
+            with contextlib.suppress(OSError):
+                file = os.open(pathlib.Path("/", SHOWN, folders[top], path.relative_to(top)), os.O_RDONLY)
+                seen = os.fstat(file)
+                if seen.st_size != now.st_size or abs(seen.st_mtime - now.st_mtime) > 1:
+                    os.posix_fadvise(file, 0, 0, os.POSIX_FADV_DONTNEED)
+                    old = True
+                os.close(file)
+        # There is no way to name the files. This is all names that nobody uses now, and
+        # they are read again when they are needed.
+        if old:
+            os.write(caches, b"2")
+
+    if real:
+        # Android can't change this, so it is opened here.
+        caches = os.open("/proc/sys/vm/drop_caches", os.O_WRONLY)
+        in_android(root, work)
+        os.close(caches)
+
+
+class Watch:
+    """Which files in the folders change, those in hidden folders aside."""
+
+    def __init__(self):
+        self.fd = call("inotify_init1", os.O_CLOEXEC)
+        self.folders = {}
+        self.full = False
+
+    def add(self, top):
+        for folder, inner, _ in os.walk(top):
+            inner[:] = [name for name in inner if not name.startswith(".")]
+            try:
+                number = call("inotify_add_watch", self.fd, os.fsencode(folder),
+                              CLOSE_WRITE | MOVED_FROM | MOVED_TO | CREATE | DELETE | ONLY_FOLDERS)
+                self.folders[number] = pathlib.Path(folder)
+            except OSError as error:
+                # Gone already, or there are too many.
+                if not isinstance(error, FileNotFoundError) and not self.full:
+                    print(f"{folder}: {error}", file=sys.stderr, flush=True)
+                    self.full = True
+
+    def read(self):
+        """The paths that changed, or None if there were too many to tell."""
+        data = os.read(self.fd, 65536)
+        changed = set()
+        while data:
+            number, mask, _, length = struct.unpack_from("iIII", data)
+            name = os.fsdecode(data[16:16 + length].rstrip(b"\0"))
+            data = data[16 + length:]
+            if mask & OVERFLOW:
+                return None
+            if number not in self.folders or not name or name.startswith("."):
+                continue
+            path = self.folders[number] / name
+            if mask & IS_FOLDER:
+                if mask & (CREATE | MOVED_TO):
+                    self.add(path)
+            elif mask & CREATE:
+                # It is still being written.
+                continue
+            changed.add(path)
+        return changed
+
+
+def list_again(paths, folders):
+    """Have Android look at these again. A folder counts with all that is in it. Gives
+    back those that it didn't look at."""
+    failed = set()
+    if len(paths) > MANY:
+        paths = {folder for folder in folders if any(path.is_relative_to(folder) for path in paths)}
+    for path in sorted(paths):
+        top = next(folder for folder in folders if path.is_relative_to(folder))
+        inside = pathlib.Path("/storage/emulated/0", folders[top], path.relative_to(top))
+        said = android(f"content call --uri content://media --method scan_file --arg {shlex.quote(str(inside))}")
+        if not re.search(r"^Result: ", said):
+            print(f"Android didn't look at {inside}: {said[:300]}", flush=True)
+            failed.add(path)
+    return failed
+
+
+def main():
+    user = desktop_user()
+    home = pathlib.Path(user.pw_dir)
+    root = android_root()
+    namespace = names(user, media_owner(root))
+    shared = {}
+    for name, theirs in FOLDERS.items():
+        folder = home / name
+        try:
+            if not folder.is_dir():
+                folder.mkdir()
+                os.chown(folder, user.pw_uid, user.pw_gid)
+            if not is_shared(folder, theirs, root):
+                # As the desktop sees it. In Android's view the desktop's own files could be there.
+                if (old := home / ".local/share/waydroid/data/media/0" / theirs).is_dir():
+                    move_in(old, folder, user)
+                if not share(folder, theirs, root, namespace):
+                    continue
+            shared[folder] = theirs
+        except OSError as error:
+            # The other folders can still work.
+            print(f"{folder}: {error}", file=sys.stderr, flush=True)
+    os.close(namespace)
+    if not shared:
+        sys.exit("no folder is shared")
+
+    listed = {folder: theirs for folder, theirs in shared.items() if folder.name in LISTED}
+    watch = Watch()
+    for folder in shared:
+        watch.add(folder)
+    changed, due, tries = set(listed), time.monotonic(), 0
+    fresh = set()
+    while True:
+        left = max(0, due - time.monotonic()) if changed or fresh else None
+        if select.select([watch.fd], [], [], left)[0]:
+            more = watch.read()
+            if more is None or more:
+                if more:
+                    fresh |= more
+                    more = {path for path in more if any(path.is_relative_to(folder) for folder in listed)}
+                changed |= set(listed) if more is None else more
+                due, tries = min(due, time.monotonic() + SETTLE), 0
+            # Some files change all the time.
+            if time.monotonic() < due or not (changed or fresh):
+                continue
+        forget(fresh, shared, root)
+        fresh = set()
+        changed = list_again(changed, listed)
+        tries += 1
+        if tries == TRIES:
+            changed = set()
+        due = time.monotonic() + AGAIN
+
+
+if __name__ == "__main__":
+    main()

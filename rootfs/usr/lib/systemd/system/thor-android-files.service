@@ -1,0 +1,13 @@
+[Unit]
+Description=Share the desktop's everyday folders with Android
+# Starts and ends with Android, see thor-android-windows.service.
+BindsTo=thor-android-windows.service
+After=thor-android-windows.service waydroid-container.service
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/thor/android-files
+Restart=on-failure
+RestartSec=5

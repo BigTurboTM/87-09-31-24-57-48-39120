@@ -5,6 +5,7 @@ import http.server
 import json
 import logging
 import os
+import pwd
 import runpy
 import socket
 import subprocess
@@ -18,6 +19,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 TOOL = REPO / "rootfs/usr/bin/thor-android"
 WINDOWS = REPO / "rootfs/usr/libexec/thor/android-windows"
+FILES = REPO / "rootfs/usr/libexec/thor/android-files"
 PIN = REPO / "rootfs/usr/libexec/thor/android-pin"
 MANIFEST = REPO / "rootfs/usr/libexec/thor/android-manifest"
 SLEEP = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-android"
@@ -687,6 +689,66 @@ class PatchTest(Case):
                               capture_output=True, text=True, check=False)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("changed, cannot find", done.stderr)
+
+
+class FilesTest(Case):
+    """The parts that don't need Android."""
+
+    def setUp(self):
+        super().setUp()
+        self.files = runpy.run_path(str(FILES))
+        self.user = pwd.getpwuid(os.getuid())
+
+    def test_what_android_had_moves_in_and_replaces_nothing(self):
+        for name in ("old/a.txt", "old/new.txt", "old/App/b.jpg", "old/.thumbnails/1.jpg"):
+            self.put(name, "Android's")
+        for name in ("new/a.txt", "new/App/c.jpg"):
+            self.put(name, "the desktop's")
+        (self.root / "old/link").symlink_to("/etc/passwd")
+        self.files["move_in"](self.root / "old", self.root / "new", self.user)
+        found = {str(path.relative_to(self.root / "new")): path.read_text()
+                 for path in (self.root / "new").rglob("*") if path.is_file()}
+        self.assertEqual(found, {"a.txt": "the desktop's", "a (2).txt": "Android's", "new.txt": "Android's",
+                                 "App/b.jpg": "Android's", "App/c.jpg": "the desktop's"})
+        self.assertEqual(sorted(os.listdir(self.root / "old")), [".thumbnails", "link"])
+
+    def test_the_desktops_own_files_stay_as_they_are(self):
+        self.put("new/a.txt", "")
+        (self.root / "same").symlink_to("new")
+        self.files["move_in"](self.root / "same", self.root / "new", self.user)
+        self.assertEqual(os.listdir(self.root / "new"), ["a.txt"])
+
+    def test_it_hears_of_new_moved_and_deleted_files(self):
+        top = self.root / "Pictures"
+        self.put("Pictures/old.png", "")
+        self.put("Pictures/.thumbnails/1.jpg", "")
+        watch = self.files["Watch"]()
+        self.addCleanup(os.close, watch.fd)
+        watch.add(top)
+        self.put("Pictures/a.png", "x")
+        self.put("Pictures/.hidden", "x")
+        self.put("Pictures/.thumbnails/2.jpg", "x")
+        (top / "old.png").rename(top / "b.png")
+        self.assertEqual(watch.read(), {top / "a.png", top / "old.png", top / "b.png"})
+        (top / "Screenshots").mkdir()
+        self.assertEqual(watch.read(), {top / "Screenshots"})
+        self.put("Pictures/Screenshots/c.png", "x")
+        (top / "a.png").unlink()
+        self.assertEqual(watch.read(), {top / "Screenshots/c.png", top / "a.png"})
+
+    def test_android_looks_at_what_changed(self):
+        log = self.put("log", "")
+        self.put("bin/waydroid", f'#!/bin/bash\nprintf "%s\\n" "${{@: -1}}" >>{log}\necho "Result: Bundle"\n', 0o755)
+        old = os.environ["PATH"]
+        os.environ["PATH"] = f"{self.root}/bin:{old}"
+        self.addCleanup(os.environ.__setitem__, "PATH", old)
+        folders = {Path("/home/x/Pictures"): "Pictures", Path("/home/x/Downloads"): "Download"}
+        scan = "content call --uri content://media --method scan_file --arg "
+        self.files["list_again"]({Path("/home/x/Downloads/it's.png")}, folders)
+        self.assertEqual(log.read_text(), scan + "'/storage/emulated/0/Download/it'\"'\"'s.png'\n")
+        log.write_text("")
+        self.files["list_again"]({Path(f"/home/x/Pictures/{n}") for n in range(9)}, folders)
+        self.assertEqual(log.read_text(), scan + "/storage/emulated/0/Pictures\n")
 
 
 class ChipTest(unittest.TestCase):
