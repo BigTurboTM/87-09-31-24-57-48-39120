@@ -67,6 +67,7 @@ service() {{
         1) touch {self.root}/copied; echo "$*" >>{self.log} ;;
     esac
 }}
+dumpsys() {{ [[ -e {self.root}/typing ]] && echo "  mShowForced=false mInputShown=true" || echo "  mShowForced=false mInputShown=false"; }}
 cmd() {{
     case "$*" in
         "activity stack list") cat {self.tasks} ;;
@@ -128,6 +129,19 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
     def test_saves_the_id_for_google_once_there_is_one(self):
         self.wait((self.root / "run/id").exists)
         self.assertEqual((self.root / "run/id").read_text(), "1234567890123456789\n")
+
+    def test_tells_whether_a_text_field_is_in_use(self):
+        self.wait((self.root / "run/ready").exists)
+        # One after the other, as the action center opens again and again.
+        for _ in range(2):
+            with socket.socket(socket.AF_UNIX) as fields:
+                fields.settimeout(10)
+                fields.connect(str(self.root / "run/text-fields"))
+                self.assertEqual(fields.recv(100), b"false\n")
+                self.put("typing", "")
+                self.assertEqual(fields.recv(100), b"true\n")
+                (self.root / "typing").unlink()
+                self.assertEqual(fields.recv(100), b"false\n")
 
     def test_the_clipboard_is_never_without_a_description(self):
         def described():

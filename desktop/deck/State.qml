@@ -112,6 +112,19 @@ Singleton {
     lifted = false;
     show("");
   }
+  // Android's text fields, see android-windows. It only looks for them while this listens.
+  property bool androidField: false
+  Socket {
+    path: "/run/thor-android/text-fields"
+    connected: root.view === "center" && root.hasOwnScreen && root.androidWindow
+    onConnectedChanged: root.androidField = false
+    parser: SplitParser {
+      onRead: line => {
+        root.androidField = line === "true";
+        if (root.androidField) root.textFieldUsed();
+      }
+    }
+  }
   // What the action center does itself can move the focus.
   function settle(time) {
     settling.interval = time;

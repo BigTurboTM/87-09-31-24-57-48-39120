@@ -2,6 +2,7 @@ systemctl mask --now -q thor-android-setup.service || true
 systemctl stop thor-android-setup.service || true
 cp /built/usr/bin/niri /usr/bin/niri
 cp -r /built/usr/lib64/qt6/qml/Thor/Input/. /usr/lib64/qt6/qml/Thor/Input/
+cp /repo/rootfs/usr/libexec/thor/android-windows /usr/libexec/thor/
 cp /repo/desktop/deck/*.qml /usr/share/pond-interface/shell/deck/
 systemctl daemon-reload
 for n in {0..31}; do [[ -e /dev/loop$n ]] || mknod /dev/loop$n b 7 $n; done

@@ -22,7 +22,7 @@ Singleton {
 
   function tapped(output) {
     // It may have been in use before.
-    if (textField) Deck.State.typeNow();
+    if (textField || Deck.State.androidField) Deck.State.typeNow();
     if (!running || output !== Deck.State.targetName || closing.running) return;
     wanted = true;
     grace.restart();
