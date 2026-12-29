@@ -212,7 +212,7 @@ Singleton {
     onButton: (code, pressed) => VirtualInput.button(code, pressed)
     onMoved: (dx, dy) => VirtualInput.move(dx, dy)
     onScrolled: (dx, dy) => {
-      if (root.shown && root.view === "apps" || Settings.State.opened) root.turned(dy);
+      if (root.shown && root.view === "apps" || Settings.State.opened || Account.shown) root.turned(dy);
       else VirtualInput.scrollFocused(dx, dy);
     }
     onAsked: what => root.padAsked(what)
@@ -276,6 +276,11 @@ Singleton {
   }
 
   function padAsked(what) {
+    // Nothing else opens over the setup.
+    if (Account.shown) {
+      if (what === "back") Account.back();
+      return;
+    }
     const panel = panelOpen || paletteShown;
     if (what === "apps") {
       Settings.State.close();

@@ -22,6 +22,8 @@ IGNORED = ("/run", "/tmp", "/var", "/dev", "/proc", "/sys", "/root",
            "/etc/.pwd.lock", "/etc/ld.so.cache", "/usr/share/containers",
            # One 100 MB file. It still lists the apps we delete, which harms nothing.
            "/usr/share/rpm")
+# What use-pin.py writes. Everything else of ours is in /usr, as /etc belongs to the user.
+OUTSIDE_USR = ("/etc/pam.d/sshd", "/etc/sudoers.d/thor-pin")
 
 
 def ignored(path):
@@ -64,7 +66,7 @@ def main(root, diff_path, output, expected=None):
             is_dir = os.path.isdir(source) and not os.path.islink(source)
             if is_dir and path not in added:
                 continue  # an existing directory: only its contents changed
-            if not path.startswith("/usr/"):
+            if not path.startswith("/usr/") and path not in OUTSIDE_USR:
                 sys.exit(f"ERROR: unexpected change outside /usr: {path}")
             tar.add(source, arcname=path.lstrip("/"), recursive=False, filter=clean)
             packed.append(path)

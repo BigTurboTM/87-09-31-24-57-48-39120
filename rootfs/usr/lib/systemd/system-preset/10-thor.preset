@@ -1,0 +1,4 @@
+# Fedora turns SSH on at a system's very first start, so after an installation or a factory
+# reset. A PIN is no password for a whole network. Turning SSH on in Steam's settings still works.
+disable sshd.service
+disable sshd.socket

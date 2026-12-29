@@ -1,0 +1,124 @@
+#!/usr/bin/python3 -I
+"""Give the Thor's PIN to Android as its screen lock, and open that lock after each start.
+Android only lets apps use passkeys when it has one. The Thor itself has no lock screen, and
+no Android app opens while Android waits for its PIN.
+
+android-windows runs this when Android has started, thor-android-pin.service when the PIN
+is new. It does nothing while there is no PIN or no Android."""
+
+import fcntl
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ATTACH = os.environ.get("THOR_ATTACH", "lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env").split()
+LIB = Path(os.environ.get("THOR_LIB_DIR", "/var/lib/thor"))
+RUN = Path(os.environ.get("THOR_ANDROID_DIR", "/run/thor-android"))
+WANTED = LIB / "pin"
+# The PIN that Android has from us, as it only takes a new one together with the old one.
+GIVEN = LIB / "pin-android"
+# Exists while Android has a lock that isn't ours. thor-android tells the user.
+OWN = RUN / "own-lock"
+
+# Android turns its screen off a minute after its last window has closed, and would lock then.
+STAY_OPEN = "cmd settings put secure lock_screen_lock_after_timeout 2147483647"
+LOCKED = "dumpsys trust | grep -q 'current.*deviceLocked=1'"
+# While Android sets up its shared storage, opening the lock would block everything until that
+# is done or has failed. It normally takes a second or two.
+STORAGE = "dumpsys mount | grep -A 4 'VolumeInfo{emulated;0}' | grep -qE 'state=(MOUNTED|UNMOUNTABLE)'"
+# Android waits longer after each wrong PIN from the fifth on, so there are three tries at most.
+# The PIN is only typed while the lock screen is in front. It could be half full from the last try.
+OPEN = f"""
+i=0
+while [ $i -lt 50 ] && ! {STORAGE}; do
+    sleep 0.5
+    i=$((i + 1))
+done
+for i in 1 2 3; do
+    {LOCKED} || break
+    cmd window dismiss-keyguard
+    sleep 0.5
+    if dumpsys window | grep -q 'mCurrentFocus=.*NotificationShade'; then
+        cmd input keyevent 67 67 67 67 67 67 67 67
+        cmd input text %s
+        cmd input keyevent 66
+    fi
+    for j in 1 2 3 4 5 6 7 8 9 10; do
+        {LOCKED} || break
+        sleep 0.5
+    done
+done
+{LOCKED} && echo locked || echo open
+"""
+
+
+def android(script, seconds=20):
+    """What the script printed in Android, or nothing when Android isn't there. Programs like
+    locksettings and input need more of Android's environment than `cmd` does."""
+    try:
+        return subprocess.run([*ATTACH, "--", "/system/bin/sh"], input=f"export PATH=/system/bin\n{{\n{script}\n}} </dev/null 2>&1\n",
+                              capture_output=True, text=True, errors="replace", timeout=seconds, check=False).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def pin(path):
+    try:
+        text = path.read_text().strip()
+    except OSError:
+        return None
+    return text if re.fullmatch(r"[0-9]{4,8}", text) else None
+
+
+def remember(value):
+    new = GIVEN.with_suffix(".new")
+    new.unlink(missing_ok=True)
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
+        file.write(value + "\n")
+    new.replace(GIVEN)
+
+
+def give(wanted):
+    """Whether Android has the PIN now. None if Android didn't say."""
+    kind = re.search(r"CredentialType: (\w+)", android("dumpsys lock_settings"))
+    if not kind:
+        return None
+    if kind[1] == "None":
+        done = "Pin set to" in android(f"cmd lock_settings set-pin {wanted}")
+    else:
+        given = pin(GIVEN)
+        done = bool(given) and given != wanted and "Pin set to" in android(f"cmd lock_settings set-pin --old {given} {wanted}")
+        # The user may have chosen the same one in Android.
+        done = done or "verified successfully" in android(f"cmd lock_settings verify --old {wanted}")
+        if not done:
+            return False
+    if done:
+        remember(wanted)
+    return done or None
+
+
+def main():
+    if not (wanted := pin(WANTED)) or android("getprop sys.boot_completed") != "1":
+        return
+    with open(LIB / "pin-android.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        # It may have changed while this waited.
+        wanted = pin(WANTED) or wanted
+        android(STAY_OPEN)
+        has_it = give(wanted)
+        if has_it is None:
+            sys.exit("Android didn't take the PIN")
+        if not has_it:
+            if RUN.is_dir():
+                OWN.touch()
+            sys.exit("Android has a screen lock of its own, which stays")
+        OWN.unlink(missing_ok=True)
+        said = android(OPEN % wanted, 60)
+        if said.split("\n")[-1] != "open":
+            sys.exit(f"Android's screen lock didn't open: {re.sub('[0-9]', '#', said[-300:])}")
+
+
+if __name__ == "__main__":
+    main()
