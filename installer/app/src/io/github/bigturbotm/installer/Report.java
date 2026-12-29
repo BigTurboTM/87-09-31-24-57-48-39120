@@ -22,8 +22,8 @@ final class Report {
     }
 
     private static final long GB = 1000L * 1000 * 1000;
-    /** What Android keeps free, and the least that Linux needs. */
-    static final long ANDROID_SPARE = 32 * GB, LINUX_LEAST = 32 * GB;
+    /** What Android keeps on top of what it uses now, and the least that Linux needs. */
+    static final long ANDROID_SPARE = 16 * GB, LINUX_LEAST = 32 * GB;
 
     final List<Row> rows = new ArrayList<>();
     final Map<String, String> found;
@@ -79,7 +79,7 @@ final class Report {
         return blocks > 0 ? number("userdata_size") - blocks * 4096 : 0;
     }
 
-    /** The most that Linux can get. */
+    /** What Linux gets. */
     long most() {
         return replaces() ? number("after_size") : shrunk() ? unused() : number("data_size") - number("data_used") - ANDROID_SPARE;
     }
@@ -156,7 +156,7 @@ final class Report {
         boolean enough = size >= LINUX_LEAST;
         add(enough ? State.GOOD : State.BAD, "Space for Linux",
             linux ? gb(size) + ", the same as now"
-                : shrunk() ? gb(size) + ", which Android has made free already" : enough ? "Up to " + gb(size) : "Free up " + gb(LINUX_LEAST - size) + " in Android first");
+                : shrunk() ? gb(size) + ", which Android has made free already" : enough ? gb(size) : "Free up " + gb(LINUX_LEAST - size) + " in Android first");
     }
 
     private void add(State state, String title, String text) {

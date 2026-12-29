@@ -111,7 +111,7 @@ class Report(unittest.TestCase):
         rows, verdict = self.report()
         self.assertEqual(verdict, "READY")
         self.assertEqual({state for state, _ in rows.values()}, {"GOOD"})
-        self.assertEqual(rows["Space for Linux"][1], "Up to 138 GB")
+        self.assertEqual(rows["Space for Linux"][1], "154 GB")
 
     def test_linux_is_replaced(self):
         linux = dict(after_userdata="ARMADA,ARMADA_BOOT,ARMADA_ROOT", after_size=120 * GB)
@@ -146,7 +146,8 @@ class Report(unittest.TestCase):
         self.refuses("Android's storage", data_map="partial")
         self.refuses("Android's storage", f2fs_blocks=0)
         self.refuses("Shrinking Android", shrink="Inappropriate ioctl for device")
-        self.refuses("Space for Linux", data_used=200 * GB)
+        self.refuses("Space for Linux", data_used=183 * GB)
+        self.assertEqual(self.report(data_used=182 * GB)[1], "READY")
 
     def test_cut_off_answer(self):
         for answer in "", "uid=0|table=go", "sh: not found\n":
