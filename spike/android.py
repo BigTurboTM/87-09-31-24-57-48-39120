@@ -49,6 +49,12 @@ socket = d.wait("niri starts", lambda: next(iter(runtime.glob("niri.*.sock")), N
 os.environ["NIRI_SOCKET"] = str(socket)
 os.environ["WAYLAND_DISPLAY"] = socket.name.split(".")[1]
 d.wait("the sidebar is there", lambda: "pond-sidebar" in d.layers(d.TOP))
+time.sleep(5)
+# niri may have looked before the container had the file of this new keyboard.
+print(sh("for d in /sys/class/input/event*; do grep -q '^InputPlumber Keyboard' $d/device/name && ls -l /dev/input/${d##*/} && echo add | sudo tee $d/uevent; done"))
+time.sleep(2)
+shots = lambda: list((d.HOME / "Pictures/Screenshots").glob("*.png"))
+d.combo(BACK, 0x137); d.wait("niri has InputPlumber's keyboard", shots, 10); time.sleep(9)
 print(sh("systemctl --user start thor-android; systemctl --user status thor-android | head -20"))
 if not d.wait("Android is ready", READY.exists, 240):
     print(android("getprop | grep -E 'boot|init.svc' | head -60")); print(sh("waydroid status")); sys.exit(1)
@@ -86,8 +92,11 @@ def about(what):
     print(android("dumpsys input_method | grep -E 'mInputShown|mImeWindowVis|mBackDisposition|mWindowVisible|mDecorViewVisible' | head; dumpsys window | grep -E 'mCurrentFocus|mTopFocused'"), flush=True)
 for name, code in (("Back", BACK), ("Escape", B)):
     android("am start -a android.settings.APP_SEARCH_SETTINGS"); time.sleep(4); d.picture("a-search"); about(f"search, for {name}")
-    for n in range(3):
+    for n in range(2):
         d.pad(button, code, 1); time.sleep(2); about(f"{name} {n + 1}")
         if not search(): break
+    print("-- the same with Android's own Back"); android("logcat -c; input keyevent 4"); time.sleep(2); about("keyevent")
+    print(android("logcat -d -b all | grep -iE 'back|SearchActivity|finish|wm_' | tail -15"), flush=True)
+    d.shell("deck", "close"); sh("niri msg action close-window"); time.sleep(3)
 print(sh("systemctl --user stop thor-android; sleep 3; journalctl -b --no-pager -o cat | grep -i 'profile' | tail -5"))
 sys.exit(f"{len(d.failures)} checks failed" if d.failures else 0)
