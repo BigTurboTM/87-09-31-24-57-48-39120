@@ -233,7 +233,7 @@ PanelWindow {
       List {
         y: 24; width: parent.width; height: parent.height - y
         visible: !networks.chosen
-        model: Wifi.State.networks.filter(network => network.ssid)
+        model: Wifi.State.enabled ? Wifi.State.networks.filter(network => network.ssid) : []
         delegate: Line {
           required property var modelData
           label: modelData.ssid
@@ -243,14 +243,20 @@ PanelWindow {
         }
       }
       Text {
-        y: 34; visible: !networks.chosen && !Wifi.State.networks.length
-        text: Wifi.State.enabled ? "Looking for networks…" : "Wi-Fi is off."
+        y: 34; visible: !networks.chosen && Wifi.State.enabled && !Wifi.State.networks.length
+        text: "Looking for networks…"
         color: Shell.Theme.colors.text; opacity: 0.65
         font.family: Shell.Theme.fontFamily; font.pixelSize: 15
       }
+      Line {
+        y: 24; width: parent.width
+        visible: !Wifi.State.enabled
+        label: "Wi-Fi is off"; note: "Turn on"
+        onChosen: Wifi.State.setWifiEnabled(true)
+      }
       Column {
         y: 24; width: parent.width; spacing: 10
-        visible: !!networks.chosen
+        visible: !!networks.chosen && Wifi.State.enabled
         Line {
           width: parent.width
           label: networks.chosen?.ssid ?? ""

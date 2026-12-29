@@ -22,8 +22,8 @@ refuses() { ! "$@" 2>/dev/null; }
 export PATH=/usr/sbin:/usr/bin
 # There is no systemd here to tell Android about it.
 expect "Armada's password works before the setup" sudo_takes armada
-expect "a name is saved" answers '{}' '{"name": "Sh\u00e4n T"}'
-expect "where every program looks for it" test "$(getent passwd armada | cut -d: -f5)" = "Shän T"
+expect "a name is saved" answers '{}' '{"name": "J\u00f6rg T"}'
+expect "where every program looks for it" test "$(getent passwd armada | cut -d: -f5)" = "Jörg T"
 expect "a PIN has four digits at least" answers '{"error": "pin"}' '{"pin": "123"}'
 expect "and only digits" answers '{"error": "pin"}' '{"pin": "12a4"}'
 expect "the first PIN needs no password" answers '{}' '{"pin": "1234"}'

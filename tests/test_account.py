@@ -94,8 +94,8 @@ class AccountTest(Case):
         self.assertTrue(self.is_password("armada"))
 
     def test_names(self):
-        self.assertIsNone(self.account(name=" Shän T "))
-        self.assertEqual(self.log.read_text(), "usermod -c Shän T armada\n")
+        self.assertIsNone(self.account(name=" Jörg T "))
+        self.assertEqual(self.log.read_text(), "usermod -c Jörg T armada\n")
         for name in "a:b", "a\nb", "a,b", "x" * 41:
             with self.subTest(name):
                 self.assertEqual(self.account(name=name), "name")
