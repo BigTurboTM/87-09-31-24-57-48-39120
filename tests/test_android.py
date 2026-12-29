@@ -1,5 +1,6 @@
 """Tests for running Android apps in the desktop."""
 
+import ctypes
 import http.server
 import json
 import logging
@@ -48,6 +49,43 @@ class Case(unittest.TestCase):
 def window(number, app, size=(709, 480), focused=True, full=False):
     return {"id": number, "app_id": app, "is_focused": focused, "is_fullscreen": full,
             "layout": {"window_size": list(size)}}
+
+
+class PromptsTest(Case):
+    """The library that gives Android's own prompts a window. It works the same on any computer."""
+
+    class Given(ctypes.Structure):
+        _fields_ = [("text", ctypes.c_char_p), ("size", ctypes.c_uint32)]
+
+    class String(ctypes.Structure):
+        _fields_ = [("capacity", ctypes.c_size_t), ("size", ctypes.c_size_t), ("text", ctypes.c_char_p)]
+
+    def setUp(self):
+        super().setUp()
+        library = self.root / "prompts.so"
+        subprocess.run(["cc", "-shared", "-fPIC", "-Wall", "-Werror", "-o", library, REPO / "desktop/android/prompts.c", "-l:libstdc++.so.6"], check=True)
+        self.convert = ctypes.CDLL(str(library))["_ZNK7android8hardware11hidl_stringcvNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEEv"]
+        self.convert.restype = self.String
+
+    def name(self, text):
+        string = self.convert(ctypes.byref(self.Given(text, len(text))))
+        inside = bytes(string)
+        if not inside[0] & 1:
+            size = inside[0] >> 1
+            self.assertEqual(inside[1 + size], 0)
+            return inside[1:1 + size]
+        self.assertGreater(string.capacity & ~1, string.size)
+        self.assertEqual(len(string.text), string.size)
+        return string.text
+
+    def test_prompts_get_a_task_of_their_own(self):
+        self.assertEqual(self.name(b"BiometricPrompt#134"), b"TID:0#prompt/BiometricPrompt#134")
+        self.assertEqual(self.name(b"#164"), b"TID:0#prompt/#164")
+
+    def test_other_names_stay(self):
+        for name in (b"", b"a", b"InputMethod#111", b"TID:11#Autofill UI#149", b"BiometricPrompt", b"StatusBar#94",
+                     b"TID:7#com.example.app/com.example.app.Main#99", *(b"x" * size for size in range(20, 50))):
+            self.assertEqual(self.name(name), name)
 
 
 class WindowsTest(Case):

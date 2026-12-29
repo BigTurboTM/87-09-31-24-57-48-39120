@@ -22,11 +22,15 @@ TEST_BOTTOM=${names[0]}
 END
 for n in {0..31}; do [[ -e /dev/loop$n ]] || mknod /dev/loop$n b 7 $n; done
 systemctl stop thor-android-setup.service || true
-install -m 0755 /repo/rootfs/usr/libexec/thor/android-windows /usr/libexec/thor/android-windows
+for file in usr/libexec/thor/android-windows usr/lib/systemd/system/thor-android-windows.service usr/libexec/thor/pond-session; do
+    cp /repo/rootfs/$file /$file
+done
 if [[ -e /way/prompts.so ]]; then
-    install -D -m 0644 /way/prompts.so /var/lib/waydroid/overlay/odm/lib64/hw/hwcomposer.waydroid.so
-    install -m 0755 /repo/rootfs/usr/libexec/thor/pond-session /usr/libexec/thor/pond-session
+    install -m 0644 /way/prompts.so /usr/share/thor/android-prompts.so
+else
+    sed -i '/android-prompts.so/d' /usr/lib/systemd/system/thor-android-windows.service
 fi
+systemctl daemon-reload
 rm -f /etc/resolv.conf 2>/dev/null || true
 printf 'nameserver 168.63.129.16\nnameserver 1.1.1.1\n' >/etc/resolv.conf || true
 mkdir -p /var/lib/waydroid /etc/waydroid-extra; ln -s /way/images /etc/waydroid-extra/images
@@ -51,3 +55,5 @@ runuser -u armada -- env HOME=/var/home/armada XDG_RUNTIME_DIR=/run/user/1000 \
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PYTHONPATH=/test ARMADA_DEVICE_ENV=/test/device-env /spike/freeze.py || true
 echo "== logs"
 journalctl -b -u thor-android-windows -u waydroid-container --no-pager -o cat | tail -40
+echo "== wayland error"; cat /var/lib/waydroid/data/waydroid_hwc_wayland_error.txt /var/home/armada/.local/share/waydroid/data/waydroid_hwc_wayland_error.txt || true
+journalctl -b _UID=1000 --no-pager -o short-precise | grep -iE "niri|protocol" | grep -viE "pond-shell|qml" | tail -60 || true

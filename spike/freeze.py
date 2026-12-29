@@ -108,7 +108,7 @@ def pin(screen):
     quiet("input text 9999; input keyevent 66"); time.sleep(3)
     picture(f"{screen}-wrong")
     d.touch("top", 0.5, 0.5); time.sleep(1)
-    quiet("input text 1234; input keyevent 66"); time.sleep(4)
+    quiet("input text pass; input keyevent 66"); time.sleep(4)
     state(f"{screen}-right"); print(log(), flush=True)
     print(f"RESULT {screen}: {'UNLOCKED' if 'UNLOCKED' in log() else 'still locked'}, window back: {[w['app_id'] for w in d.windows()]}", flush=True)
     react(f"{screen}, the app after it") if screen == "Confirm" else None
@@ -120,29 +120,43 @@ def crashes(what):
     print(quiet("logcat -d -b crash | cut -c1-200 | tail -60; logcat -b crash -c; for t in /data/tombstones/tombstone_??; do head -60 $t; done; rm -f /data/tombstones/*"), flush=True)
 
 
+def wayland(what):
+    print(f"RESULT {what}: {quiet('cat /data/waydroid_hwc_wayland_error.txt').strip()!r}", flush=True)
+
+
 def main():
     begin()
     if not d.wait("Android is ready", READY.exists, 120):
         android("logcat -d -b all -t 4000 | grep -E ' [EF] |FATAL|died|exited|crash|hwcomposer|linker' | tail -80")
     time.sleep(20)
-    crashes("start")
+    print(quiet("ls -l /odm/lib64/hw"), flush=True)
     sh("waydroid app install /way/check.apk"); time.sleep(5)
-    crashes("app installed")
-    for n in range(8):
+    quiet("cmd lock_settings set-password pass; svc power stayon true")
+    pid = quiet("pidof surfaceflinger")
+    pin("Pin")
+    print("# a password, typed on the bottom screen's keyboard", flush=True)
+    quiet("logcat -b main -c"); d.touch("top", 0.6, 0.62); time.sleep(5)
+    d.type_fast("pass", 200, 80); picture("typed-on-ours")
+    print(quiet("dumpsys window | grep mCurrentFocus; screencap -p /data/shot.png; dumpsys activity service com.android.systemui/.SystemUIService | grep -iA5 'AuthController' | head -20"), flush=True)
+    shot = subprocess.run(["sudo", "waydroid", "shell", "--", "cat", "/data/shot.png"], capture_output=True, check=False).stdout
+    print("PICTURE screencap", base64.b64encode(shot).decode(), flush=True)
+    d.pad(1, 0x130, 1); time.sleep(3)
+    if "UNLOCKED" not in log(): print("the pad's Enter didn't arrive"); quiet("input keyevent 66"); time.sleep(3)
+    print(f"RESULT typed on ours: {'UNLOCKED' if 'UNLOCKED' in log() else 'still locked'}", flush=True)
+    wayland("before")
+    for n in range(25):
         quiet("settings put global thorscreen Plain")
-        subprocess.Popen(["thor-android", "open", "thor.check"]); d.wait("its window opens", ours, 20); time.sleep(3)
-        d.touch("top", 0.6, 0.62); time.sleep(2)
+        subprocess.Popen(["thor-android", "open", "thor.check"])
+        end = time.time() + 15
+        while not ours() and time.time() < end: time.sleep(0.2)
+        opened = bool(ours()); time.sleep(1.5)
+        d.touch("top", 0.6, 0.62); time.sleep(1)
         for one in d.windows(): subprocess.run(["niri", "msg", "action", "close-window", "--id", str(one["id"])], check=False)
-        time.sleep(2)
-    crashes("opened and closed 8 times"); time.sleep(10)
-    save("save prompt")
-    for n in range(4): picture(f"prompt-later-{n}")
-    for x, y in ((0.93, 0.93), (0.9, 0.9), (0.5, 0.2)):
-        d.touch("top", x, y); time.sleep(2)
-        print(f"RESULT tap {x} {y}: {'SAVED' if 'SAVED' in log() else 'not saved'}", quiet("dumpsys window | grep mCurrentFocus"), flush=True)
-    state("saved"); react("after the save prompt"); crashes("save prompt")
-    print(quiet("cmd lock_settings set-pin 1234; svc power stayon true"), flush=True)
-    for screen in ("Pin", "Confirm", "Pin"): pin(screen); crashes(screen)
+        time.sleep(1)
+        now = quiet("pidof surfaceflinger")
+        if now != pid or not opened:
+            wayland(f"round {n}: opened {opened}, {pid.strip()} -> {now.strip()}, time {time.strftime('%T')}"); pid = now; time.sleep(15)
+    wayland("after 25 rounds")
 
 
 main()
