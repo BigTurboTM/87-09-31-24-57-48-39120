@@ -68,14 +68,25 @@ final class Report {
         return hasLinux(after());
     }
 
+    /** Whether an earlier install had Android make room and then stopped. Linux gets just that then, as Android can't grow again. */
+    boolean shrunk() {
+        return !replaces() && unused() >= LINUX_LEAST;
+    }
+
+    /** What Android's partition has behind its storage. */
+    private long unused() {
+        long blocks = number("f2fs_blocks");
+        return blocks > 0 ? number("userdata_size") - blocks * 4096 : 0;
+    }
+
     /** The most that Linux can get. */
     long most() {
-        return replaces() ? number("after_size") : number("data_size") - number("data_used") - ANDROID_SPARE;
+        return replaces() ? number("after_size") : shrunk() ? unused() : number("data_size") - number("data_used") - ANDROID_SPARE;
     }
 
     /** What Android keeps if Linux gets this much. */
     long androidKeeps(long linux) {
-        return number("data_size") - linux;
+        return number("data_size") - (shrunk() ? 0 : linux);
     }
 
     private static boolean hasLinux(List<String> after) {
@@ -144,7 +155,8 @@ final class Report {
         long size = most();
         boolean enough = size >= LINUX_LEAST;
         add(enough ? State.GOOD : State.BAD, "Space for Linux",
-            linux ? gb(size) + ", the same as now" : enough ? "Up to " + gb(size) : "Free up " + gb(LINUX_LEAST - size) + " in Android first");
+            linux ? gb(size) + ", the same as now"
+                : shrunk() ? gb(size) + ", which Android has made free already" : enough ? "Up to " + gb(size) : "Free up " + gb(LINUX_LEAST - size) + " in Android first");
     }
 
     private void add(State state, String title, String text) {

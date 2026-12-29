@@ -169,6 +169,17 @@ class Steps(unittest.TestCase):
         plan = self.ok("plan", 1, ESP, BOOT, 60 * MIB)
         self.assertEqual((plan["mode"], int(plan["start"])), ("replace", 160 * MIB))
 
+    def test_plan_after_android_was_shrunk_already(self):
+        """Android can't grow again, so Linux gets all that is free, whatever was asked for."""
+        disk = self.disk()
+        disk.f2fs(60 * MIB // 4096 + 7)
+        start = UD * SECTOR + 61 * MIB
+        for want in 40 * MIB, (LAST + 1) * SECTOR - start:
+            self.assertEqual(self.ok("plan", want, ESP, BOOT, 20 * MIB)["start"], str(start))
+        # More than that takes room from Android.
+        want = (LAST + 1) * SECTOR - start + 5 * MIB
+        self.assertLess(int(self.ok("plan", want, ESP, BOOT, 20 * MIB)["start"]), start)
+
     def test_plan_refuses(self):
         self.disk()
         self.assertEqual(self.error("plan", 80 * MIB, ESP, BOOT, 75 * MIB), "small")

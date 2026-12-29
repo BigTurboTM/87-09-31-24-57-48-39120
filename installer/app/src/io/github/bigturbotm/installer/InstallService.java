@@ -16,6 +16,7 @@ import android.net.wifi.WifiManager;
 import android.os.Environment;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.Settings;
 
@@ -86,6 +87,7 @@ public final class InstallService extends Service {
             awake.acquire();
             wifi.acquire();
             Problem problem = null;
+            App.log(this, "started, " + SystemClock.elapsedRealtime() / 1000 + " s after Android");
             try {
                 install(linux);
             } catch (Problem e) {
@@ -97,6 +99,7 @@ public final class InstallService extends Service {
                 awake.release();
             }
             Problem result = problem;
+            App.log(this, result == null ? "installed" : "stopped: " + result.code + ": " + result.getMessage());
             getMainExecutor().execute(() -> {
                 working = false;
                 status = new Status(null, 0, 0, result, false);

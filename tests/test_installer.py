@@ -83,7 +83,7 @@ class Table(unittest.TestCase):
 class Report(unittest.TestCase):
     STOCK = {
         "uid": 0, "data_type": "f2fs", "data_map": "encrypted", "data_size": 230 * GB, "data_used": 60 * GB,
-        "f2fs_blocks": 512 * 100, "f2fs_section": 512, "f2fs_copies": "same", "shrink": "yes",
+        "f2fs_blocks": 230 * GB // 4096, "userdata_size": 230 * GB, "f2fs_section": 512, "f2fs_copies": "same", "shrink": "yes",
         "disk_size": 256 * GB, "table": "good", "free_slots": 40, "userdatas": 1, "after_userdata": "", "after_size": 0,
         "write_disk": "yes", "write_abl_a": "yes", "write_abl_b": "yes", "write_misc": "yes", "abl_a": "other",
         "abl_b": "other", "end": 1,
@@ -126,6 +126,12 @@ class Report(unittest.TestCase):
         rows, verdict = self.report(answer=(INSTALLER / "test/thor-answer.txt").read_text())
         self.assertEqual(verdict, "READY", rows)
         self.assertEqual(rows["Space for Linux"][1], "907 GB, the same as now")
+
+    def test_android_was_shrunk_before(self):
+        # The same Thor without Linux, after an install that stopped once Android had made room.
+        rows, verdict = self.report(answer=(INSTALLER / "test/thor-shrunk-answer.txt").read_text())
+        self.assertEqual(verdict, "READY", rows)
+        self.assertEqual(rows["Space for Linux"], ("GOOD", "972 GB, which Android has made free already"))
 
     def test_refusals(self):
         self.refuses("Handheld", model="AYN Thor Lite", chip="SM8250")

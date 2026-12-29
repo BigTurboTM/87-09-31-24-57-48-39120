@@ -1008,6 +1008,12 @@ int main(int argc, char **argv)
 		open_disk(O_RDONLY);
 		load_table(&t);
 		l = make_layout(&t, 0, number(argv[0]), number(argv[1]), number(argv[2]));
+		// An earlier try may have shrunk Android's storage already. It can't grow again, so Linux gets all that is free.
+		if (!l.replaces) {
+			uint64_t free_at = up(l.userdata_at + read_f2fs().blocks * 4096);
+			if (free_at < l.at[ESP])
+				l = make_layout(&t, free_at, 0, number(argv[1]), number(argv[2]));
+		}
 		if (l.size[ROOT] < root)
 			fail("small", "%" PRIu64, l.size[ROOT]);
 		put("mode", "%s", l.replaces ? "replace" : "new");

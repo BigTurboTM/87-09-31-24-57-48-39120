@@ -209,6 +209,15 @@ class Install(unittest.TestCase):
                 self.assertGreater(kills, 15)
                 self.check(disk, self.FIRST)
 
+    def test_begun_again_after_android_was_shrunk(self):
+        """What the first try knew is gone, but Android has made room already."""
+        disk = Disk(self.folder)
+        self.fill(disk, self.FIRST)
+        disk.f2fs((self.FIRST - UD) // 512 * 512)
+        self.assertEqual(self.install(size=40 * MIB), "installed")
+        self.assertNotIn("restarted true", self.output)
+        self.check(disk, UD + (self.FIRST - UD) // 512 * 512)
+
     def test_finished_pieces_are_not_downloaded_again(self):
         Disk(self.folder)
         self.install()
