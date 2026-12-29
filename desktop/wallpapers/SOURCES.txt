@@ -1,0 +1,52 @@
+The backgrounds, in the order in which Settings shows them. catalog.json has their titles and authors.
+
+All are from Unsplash under the Unsplash License (https://unsplash.com/license), which allows changing and
+distributing them. Never add one marked Unsplash+, which doesn't. Most are upright, so each is cut to 16:9
+around its subject, at most 2560x1440.
+
+deer.jpg
+    Wenhao Ruan, https://unsplash.com/photos/6G4KbQFjiRU
+alpine meadow.jpg
+    Julia Whisper, https://unsplash.com/photos/tu3lnHiZ0_U
+alpine lake.jpg
+    Daniel Seßler, https://unsplash.com/photos/zX1T5sOQWLo
+mount fuji.jpg
+    rishi, https://unsplash.com/photos/f1id2_gEPQc
+green leaves.jpg
+    B S, https://unsplash.com/photos/LXTPbDy-dT0
+moss.jpg
+    Emma Swoboda, https://unsplash.com/photos/u_A6BXz4uRE
+tetrapods.jpg
+    Jason Chung, https://unsplash.com/photos/-ONzChUrATI
+kino.jpg
+    Josip Ivanković, https://unsplash.com/photos/BISUOzgwTr0
+weathered buildings.jpg
+    Hanna Lazar, https://unsplash.com/photos/juUnGxOhETg
+sunlit cafe.jpg
+    Eileen Feng, https://unsplash.com/photos/pEPgur8Wzak
+museum stairs.jpg
+    Piyathath Patiparnprasert, https://unsplash.com/photos/0MVrODRw07A
+museum hall.jpg
+    Adrien Olichon, https://unsplash.com/photos/YQsW12IPnts
+passage.jpg
+    Elio Santos, https://unsplash.com/photos/U62eyGnSErw
+corridor.jpg
+    Ethan Chan, https://unsplash.com/photos/gjzZaLfC-3w
+harpa.jpg
+    Polina Kuzovkova, https://unsplash.com/photos/jeIyMCkBFZ8
+glass hall.jpg
+    Zhouxing Lu, https://unsplash.com/photos/00HFMgUfkG0
+light streaks.jpg
+    Lofi 718, https://unsplash.com/photos/YOXbVKToSYc
+amalfi coast.jpg
+    Angelo Pantazis, https://unsplash.com/photos/a03NlEMikBY
+cherry blossoms.jpg
+    Keithen Schwahn, https://unsplash.com/photos/G9R2XbFAYKI
+crosswalk.jpg
+    Xuedi Liu, https://unsplash.com/photos/nz-zE4nf_qw
+window light.jpg
+    Adrien Olichon, https://unsplash.com/photos/CpjMacH8YAg
+christmas tree.jpg
+    Antoine Pouligny, https://unsplash.com/photos/LgXtK5Trzls
+lower falls.jpg
+    Florian Hahn, https://unsplash.com/photos/UNiAiRe4GBk

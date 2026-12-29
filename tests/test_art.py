@@ -33,8 +33,8 @@ class Colors(unittest.TestCase):
 
     def test_dark_colors_become_readable_and_greys_stay_grey(self):
         for color in ("000000", "050510", "200000", "808080", "ffffff"):
-            self.assertGreater(sum(tool["from_sky"](color)) / 3, 140, color)
-        grey = tool["from_sky"]("404040")
+            self.assertGreater(sum(tool["from_hex"](color)) / 3, 140, color)
+        grey = tool["from_hex"]("404040")
         self.assertLess(max(grey) - min(grey), 3)
 
     def test_a_single_color_is_fine(self):
@@ -79,7 +79,7 @@ class Picture(unittest.TestCase):
         self.run_tool("update")
         self.assertEqual(self.picture.stat().st_size, mono)
 
-    def test_a_lost_or_broken_wallpaper_choice_gives_the_sky(self):
+    def test_a_lost_or_broken_wallpaper_choice_gives_the_default(self):
         saved = self.home / ".config/pond-interface/wallpaper.json"
         saved.parent.mkdir(parents=True)
         for text in ("{", "[]", json.dumps({"mode": "custom", "path": "/gone.jpg"})):

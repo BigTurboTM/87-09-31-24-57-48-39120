@@ -77,6 +77,10 @@ PY
 # Choosing a wallpaper. The helper answers with an error as JSON, too.
 python3 /usr/share/pond-interface/wallpaper/control.py set custom /usr/share/thor/terminal-art/color.png |
     jq -e '.mode == "custom"' >/dev/null || die "a wallpaper can't be chosen"
+# The default one is named in two places.
+default=$(python3 -Ic 'import runpy; print(runpy.run_path("/usr/bin/thor-art")["DEFAULT_WALLPAPER"])')
+[[ -f $default ]] || die "the default wallpaper is missing"
+grep -qF "\"$default\"" /usr/share/pond-interface/shell/settings/appearance/State.qml || die "the desktop has another default wallpaper than the terminal"
 
 # The config the first start writes has to load.
 export THOR_NIRI_SESSION=/usr/bin/true ARMADA_SYSTEMCTL=/usr/bin/true ARMADA_MODEL="AYN Thor"

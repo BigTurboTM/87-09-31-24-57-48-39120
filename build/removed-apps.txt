@@ -1,7 +1,7 @@
 # Armada's apps that build/remove-apps.sh deletes from the image.
 #
 # A plain word is a package. It may only be one that no package we keep needs, or
-# the build stops. A path is a file or directory that belongs to no package.
+# the build stops. A path is a file or directory, deleted without its package.
 
 # App store. `flatpak` in a terminal does the same
 bazaar
@@ -57,3 +57,8 @@ python3-abrt-addon
 /usr/libexec/armada/armada-installer
 /usr/libexec/armada/installer-visibility
 /usr/share/applications/armada-installer.desktop
+
+# Wallpapers. Ours takes the place of Fedora's in customize.sh.
+/usr/share/backgrounds
+/usr/share/wallpapers/F44
+/usr/share/wallpapers/Next

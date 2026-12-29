@@ -237,6 +237,14 @@ done
 
 # --- Default apps ---
 "$repo/build/remove-apps.sh" "$repo/build/removed-apps.txt" /tmp/thor-deleted
+# Plasma and its lock screen show the wallpaper named Default, which was Fedora's.
+wallpaper=/usr/share/wallpapers/Thor
+mkdir -p "$wallpaper/contents/images"
+ln -s /usr/share/pond-interface/wallpaper/included/deer.jpg "$wallpaper/contents/images/2560x1440.jpg"
+echo '{"KPlugin": {"Id": "Thor", "Name": "Deer", "License": "Unsplash License"}}' >"$wallpaper/metadata.json"
+[[ -L /usr/share/wallpapers/Default ]] || die "Plasma's default wallpaper is set differently now"
+ln -sfn Thor /usr/share/wallpapers/Default
+[[ -f /usr/share/wallpapers/Fedora/contents/images/2560x1440.jpg ]] || die "Plasma has no wallpaper"
 # Armada Store lists Heroic as part of the system.
 /usr/bin/python3 -I - /usr/share/decky-plugins/armada-store/catalog.json <<'PY'
 import json, sys

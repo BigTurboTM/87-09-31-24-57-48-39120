@@ -15,7 +15,7 @@ git init -q "$work"
 cd "$work"
 git fetch -q --depth 1 https://github.com/bflycomputer/pond-interface "$POND_COMMIT"
 git checkout -q FETCH_HEAD
-git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones}.patch
+git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones,pond-wallpapers}.patch
 
 find . -name __pycache__ -prune -exec rm -r {} +
 rm wallpaper/included/*.jpg
@@ -33,6 +33,14 @@ cp "$repo/desktop/updates/State.qml" shell/updates/
 cp "$repo/desktop/updates/Page.qml" shell/settings/system/Updates.qml
 cp -r shell screenshot wallpaper config "$pond/"
 cp -r "$repo/desktop/deck" "$pond/shell/deck"
+# The backgrounds: only ours.
+rm -rf "$pond/wallpaper/included"
+install -D -m 0644 -t "$pond/wallpaper/included" "$repo"/desktop/wallpapers/*.jpg
+cp "$repo/desktop/wallpapers/catalog.json" "$pond/wallpaper/"
+[[ $(jq -r '.[].file' "$pond/wallpaper/catalog.json" | sort) == $(ls "$pond/wallpaper/included" | sort) ]] || {
+    echo "ERROR: catalog.json doesn't list exactly the backgrounds there are" >&2
+    exit 1
+}
 cp "$repo/desktop/game-mode.qml" "$pond/shell/"
 # Our theme, for the shell, the terminal, KDE's apps and GTK's.
 theme=$repo/desktop/theme
