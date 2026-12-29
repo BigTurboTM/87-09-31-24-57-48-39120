@@ -11,6 +11,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SESSION = REPO / "rootfs/usr/libexec/thor/pond-session"
 SCREEN = REPO / "rootfs/usr/bin/thor-screen"
+DISPLAY_STATE = REPO / "rootfs/usr/libexec/thor/display-state"
 PAD = REPO / "rootfs/usr/libexec/thor/desktop-pad"
 AYN = REPO / "rootfs/usr/libexec/thor/ayn-button"
 GAME_TOP = REPO / "rootfs/usr/libexec/thor/game-top-screen"
@@ -244,6 +245,41 @@ class ScreenTest(Case):
         for args in (("left",), ("top", "maybe"), ("top", "on", "now")):
             self.assertNotEqual(self.screen(*args).returncode, 0)
         self.assertFalse((self.root / "log").exists())
+
+    def fix(self, start):
+        self.script("bin/systemctl", f'echo "$*" >>{self.root}/log; {start}')
+        self.script("bin/xdg-user-dir", f"echo {self.root}/Documents")
+        self.env["THOR_DISPLAY_STATE"] = str(self.root / "state.txt")
+        self.screen("bottom", "off")
+        (self.root / "log").unlink()
+        done = self.screen("fix")
+        self.assertEqual(self.saved(), {"top": True, "bottom": True})
+        changes = [line for line in (self.root / "log").read_text().splitlines() if "start" in line or "power" in line]
+        self.assertEqual(changes, ["start thor-display-state.service", "msg output DSI-1 power-on",
+                                   "msg output DSI-2 power-off", "msg output DSI-2 power-on"])
+        return done
+
+    def test_fix(self):
+        done = self.fix(f"echo registers >{self.root}/state.txt")
+        self.assertEqual(done.returncode, 0)
+        report, = (self.root / "Documents").iterdir()
+        self.assertEqual(report.read_text(), "registers\n")
+        self.assertEqual(done.stdout, f"Report: {report}\n")
+
+    def test_fix_without_a_report(self):
+        done = self.fix("exit 1")
+        self.assertEqual(done.returncode, 0)
+        self.assertIn("could not save", done.stderr)
+
+    def test_display_state(self):
+        self.script("bin/journalctl", 'echo "dsi_err_worker: status=4"; echo "wlan0: a network"')
+        self.put("dri/0/state", "plane\n")
+        self.put("dri/0/kms", "dsc_0\n")
+        (self.root / "dri/a600000.display").symlink_to("0")
+        env = self.env | {"THOR_DISPLAY_STATE": str(self.root / "state.txt"), "THOR_DRI": str(self.root / "dri")}
+        subprocess.run([DISPLAY_STATE], env=env, check=True)
+        text = (self.root / "state.txt").read_text()
+        self.assertEqual([text.count(word) for word in ("dsi_err_worker", "plane", "dsc_0", "wlan0")], [1, 1, 1, 0])
 
     def test_button(self):
         self.assertEqual(self.press(), ["ayn", "false"])

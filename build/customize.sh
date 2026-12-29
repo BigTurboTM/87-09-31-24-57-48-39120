@@ -189,6 +189,9 @@ logind=$(systemd-analyze cat-config systemd/logind.conf | grep '^HandleLidSwitch
 systemd-analyze verify /usr/lib/systemd/system/thor-dock.service
 udevadm verify --no-summary /usr/lib/udev/rules.d/60-thor-dock.rules
 
+# --- Screens ---
+systemd-analyze verify /usr/lib/systemd/system/thor-display-state.service
+
 # --- Updates ---
 "$repo/build/own-updates.py" "$THOR_IMAGE" "$THOR_VERSION"
 

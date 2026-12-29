@@ -1,0 +1,8 @@
+[Unit]
+Description=Write down what the display hardware is set to
+# For `thor-screen fix`.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/thor/display-state
+TimeoutStartSec=20
