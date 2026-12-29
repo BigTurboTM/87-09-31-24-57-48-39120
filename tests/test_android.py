@@ -92,8 +92,15 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
         # There is no ID the first time.
         self.put("bin/waydroid", f"#!/bin/bash\n[[ -e {self.root}/asked ]] && echo 1234567890123456789 || echo 'Error: no such table'\n"
                                  f"touch {self.root}/asked\n", 0o755)
+        self.buttons = self.put("buttons", "")
+        busctl = self.put("busctl", f'''#!/bin/bash
+case "$*" in
+    *" tree "*) printf '%s\n' /org /org/shadowblip/InputPlumber/CompositeDevice0 /org/shadowblip/InputPlumber/devices/target/gamepad0 ;;
+    *) echo "${{*: -1}}" >>{self.buttons} ;;
+esac
+''', 0o755)
         source = self.put("android-windows", WINDOWS.read_text().replace("ASK_FOR_ID = 20", "ASK_FOR_ID = 0.3"), 0o755)
-        process = subprocess.Popen([str(source)], env={**os.environ, "PATH": f"{self.root}/bin:{os.environ['PATH']}", "THOR_ATTACH": str(attach),
+        process = subprocess.Popen([str(source)], env={**os.environ, "PATH": f"{self.root}/bin:{os.environ['PATH']}", "THOR_ATTACH": str(attach), "THOR_BUSCTL": str(busctl),
                                    "THOR_ANDROID_DIR": str(self.root / "run"),
                                    "THOR_ANDROID_PIN": str(self.put("pin", f"#!/bin/bash\n[[ ! -e {self.root}/run/ready ]] && echo unlock >>{self.log}\n", 0o755)), "THOR_USERS_DIR": str(self.root / "user")})
         self.addCleanup(process.wait)
@@ -220,6 +227,23 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
         self.wait(lambda: not self.gamepad_withheld.exists())
         self.send("WindowClosed", id=2)
         self.wait(self.gamepad_withheld.exists)
+
+    def test_home_and_back_are_keys_in_full_screen_apps(self):
+        def chosen():
+            return [line.rpartition("/")[2] for line in self.buttons.read_text().splitlines()]
+
+        self.send("WindowOpenedOrChanged", window=window(2, "waydroid.com.example.app", (853, 480), full=True))
+        self.wait(chosen)
+        self.assertEqual(chosen(), ["android-buttons.yaml"])
+        # The controller moves through the overview, but Home may still be held down.
+        self.send("OverviewOpenedOrClosed", is_open=True)
+        self.wait(self.gamepad_withheld.exists)
+        self.assertEqual(chosen(), ["android-buttons.yaml"])
+        self.send("OverviewOpenedOrClosed", is_open=False)
+        self.wait(lambda: not self.gamepad_withheld.exists())
+        self.send("WindowOpenedOrChanged", window=window(1, "kitty", full=True))
+        self.wait(self.gamepad_withheld.exists)
+        self.assertEqual(chosen(), ["android-buttons.yaml", "default.yaml"])
 
 
 class ManifestTest(Case):

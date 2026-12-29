@@ -88,6 +88,28 @@ new = "\n".join((
 path.write_text(text.replace(old, new), encoding="utf-8")
 PY
 
+# --- Home and Back in full-screen Android apps ---
+# Those have the controller, which has no button for Android's Back. android-windows
+# chooses these then, and InputPlumber's usual ones after that.
+profile=/usr/share/inputplumber/profiles/default.yaml
+grep -qx 'mapping:' "$profile" && ! grep -qE 'button: QuickAccess$|^target_devices:' "$profile" &&
+    ! grep -A3 'source_event:' "$profile" | grep -q 'button: Guide$' || die "$profile changed"
+install -d /usr/share/thor
+sed '/^mapping:$/r /dev/stdin' "$profile" >/usr/share/thor/android-buttons.yaml <<'YAML'
+  - name: Home
+    source_event:
+      gamepad:
+        button: Guide
+    target_events:
+      - keyboard: KeyF16
+  - name: Back
+    source_event:
+      gamepad:
+        button: QuickAccess
+    target_events:
+      - keyboard: KeyF17
+YAML
+
 # --- A controller for games in the desktop while Steam isn't running ---
 # Steam gets the chosen one back when it starts, whichever way that happens.
 steam=/usr/libexec/armada/launch-steam
