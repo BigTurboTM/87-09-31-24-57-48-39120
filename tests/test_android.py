@@ -18,6 +18,7 @@ REPO = Path(__file__).resolve().parent.parent
 TOOL = REPO / "rootfs/usr/bin/thor-android"
 WINDOWS = REPO / "rootfs/usr/libexec/thor/android-windows"
 SLEEP = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-android"
+BLUETOOTH = REPO / "rootfs/usr/libexec/thor/android-bluetooth"
 SETUP = REPO / "rootfs/usr/libexec/thor/android-setup"
 PATCH = REPO / "build/patch-waydroid.py"
 
@@ -57,7 +58,12 @@ class WindowsTest(Case):
         self.log = self.put("log", "")
         self.tasks = self.put("tasks", "  taskId=7: com.example.app/com.example.app.Main bounds=[0,0][9,9]\n"
                                        "  taskId=8: com.example.app2/com.example.app2.Main bounds=[0,0][9,9]\n")
+        self.focus = self.put("focus", "")
+        self.window = self.put("window", "")
         attach = self.put("attach", f"""#!/bin/bash
+[[ $* == *logcat* ]] && exec tail -n +1 -f {self.focus}
+dumpsys() {{ cat {self.window}; }}
+input() {{ echo "input $*" >>{self.log}; }}
 getprop() {{ [[ $1 == sys.boot_completed ]] && echo 1 || echo 2.25; }}
 setprop() {{ echo "$*" >>{self.log}; }}
 service() {{
@@ -118,6 +124,7 @@ esac
     def test_apps_get_the_size_of_their_window(self):
         self.wait((self.root / "run/ready").exists)
         self.assertIn("settings put secure show_ime_with_hard_keyboard 0", self.log.read_text())
+        self.assertIn("settings put global hide_error_dialogs 1", self.log.read_text())
         self.send("WindowsChanged", windows=[window(1, "kitty")])
         self.send("WindowOpenedOrChanged", window=window(2, "waydroid.com.example.app"))
         self.wait(self.done)
@@ -149,6 +156,31 @@ esac
         (self.root / "copied").unlink()
         self.send("WindowFocusChanged", id=1)
         self.wait(lambda: described() == 2)
+
+    def test_a_prompt_that_nobody_sees_is_closed(self):
+        def focused(name, now=None):
+            self.window.write_text(f"  mCurrentFocus=Window{{cf59c0a u0 {now or name}}}\n")
+            with self.focus.open("a") as log:
+                log.write(f"[Focus request cf59c0a {name},reason=UpdateInputWindows]\n"
+                          f"[Focus entering cf59c0a {name} (server),reason=Window became focusable]\n")
+
+        def back():
+            return self.log.read_text().count("input keyevent 4\n")
+
+        self.wait((self.root / "run/ready").exists)
+        # An app's window, Android's own that show, and a prompt that closed by itself.
+        focused("com.example.app/com.example.app.Main")
+        focused("android/com.android.internal.app.ResolverActivity")
+        focused("Autofill UI")
+        focused("android", "com.example.app/com.example.app.Main")
+        time.sleep(1)
+        self.assertEqual(back(), 0)
+        focused("android")
+        self.wait(back)
+        time.sleep(1)
+        self.assertEqual(back(), 1)
+        focused("android")
+        self.wait(lambda: back() == 2)
 
     def test_android_gets_the_larger_screen(self):
         self.assertIn("persist.waydroid.width 853\npersist.waydroid.height 480\n", self.log.read_text())
@@ -321,6 +353,16 @@ class ToolTest(Case):
         self.tool("news")
         self.assertEqual(self.said().count("notify-send"), 1)
 
+    def test_passkeys_open_the_page_of_play_services(self):
+        self.open_up()
+        self.assertNotEqual(self.tool("passkeys").returncode, 0)
+        self.installed()
+        self.open_up()
+        done = self.tool("passkeys")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("waydroid app intent android.intent.action.VIEW market://details?id=com.google.android.gms", self.said())
+        self.assertIn("different phone or tablet", done.stdout)
+
     def test_says_once_that_there_is_no_space(self):
         self.open_up()
         self.tool("news")
@@ -491,6 +533,99 @@ class PatchTest(Case):
                               capture_output=True, text=True, check=False)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("changed, cannot find", done.stderr)
+
+
+class ChipTest(unittest.TestCase):
+    """What Android's Bluetooth software hears from us."""
+
+    def setUp(self):
+        self.asked = []
+        self.chip = runpy.run_path(str(BLUETOOTH))["Chip"](self.asked.append)
+
+    def send(self, code, values=b""):
+        return self.chip.command(code.to_bytes(2, "little") + bytes((len(values),)) + values)
+
+    def scan(self, pause, window):
+        self.send(0x200B, b"\x01" + pause.to_bytes(2, "little") + window.to_bytes(2, "little") + b"\0\0")
+        self.send(0x200C, b"\x01\0")
+
+    def test_answers(self):
+        self.assertEqual(self.send(0x0C03), bytes.fromhex("0e0401030c00"))
+        self.assertEqual(self.send(0x1009), bytes.fromhex("0e0a01091000010000000002"))
+        for code in self.chip.ANSWERS:
+            answer = self.send(code)
+            self.assertEqual(answer[1], len(answer) - 2)
+        self.assertIsNone(self.chip.command(b"\x03"))
+
+    def test_refuses_connections(self):
+        self.assertEqual(self.send(0x200D, bytes(25)), bytes.fromhex("0f040c010d20"))
+
+    def test_listens_for_someone_who_waits(self):
+        self.scan(160, 160)
+        self.assertEqual(self.asked, [True])
+        self.send(0x200C, b"\0\0")
+        self.assertEqual(self.asked, [True, False])
+
+    def test_does_not_listen_in_the_background(self):
+        self.scan(8192, 819)
+        self.scan(0, 0)
+        self.assertNotIn(True, self.asked)
+
+    def test_passes_on_a_message(self):
+        data = bytes(range(20))
+        report = self.chip.report("5A:11:22:33:44:55", True, -60, 0xFFF9, data)
+        self.assertEqual(report, bytes.fromhex("3e24020103015544332211 5a18 1716f9ff") + data + b"\xc4")
+        self.assertIsNone(self.chip.report("5A:11:22:33:44:55", True, -60, 0xFFF9, bytes(28)))
+
+
+class BluetoothFilesTest(Case):
+    CALL = bytes.fromhex("20018052 e1031f2a")
+
+    def library(self, calls=3):
+        """Three calls of one function, and one of another."""
+        code = b""
+        for target in [1000] * calls + [2000]:
+            place = len(code) // 4 + 2
+            code += self.CALL + (0x94000000 | target - place).to_bytes(4, "little")
+        return code
+
+    def setUp(self):
+        super().setUp()
+        self.module = runpy.run_path(str(BLUETOOTH))
+
+    def test_timers_do_not_wake_the_thor(self):
+        old = self.library()
+        new = self.module["without_alarms"](old)
+        self.assertEqual([n for n in range(0, len(old), 4) if new[n:n + 4] != old[n:n + 4]], [0, 12, 24])
+        self.assertEqual(new[:4], bytes.fromhex("e0008052"))
+
+    def test_leaves_an_unknown_library(self):
+        self.assertIsNone(self.module["without_alarms"](self.library(4)))
+        self.assertIsNone(self.module["without_alarms"](b""))
+
+    def prepare(self, build):
+        self.put("library", "").write_bytes(self.library())
+        self.put("bin/debugfs", f"""#!/bin/sh
+case $2 in
+*build.prop) echo ro.system.build.id={build} ;;
+*.so) cat "{self.root}/library" ;;
+esac
+""", 0o755)
+        return subprocess.run([str(BLUETOOTH), "prepare"], capture_output=True, text=True, check=False, env={
+            **os.environ, "PATH": f"{self.root}/bin:{os.environ['PATH']}",
+            "THOR_WAYDROID_DIR": str(self.root / "waydroid"), "THOR_ANDROID_FILES": str(REPO / "android")})
+
+    def files(self):
+        return [path for path in (self.root / "waydroid").rglob("*") if path.is_file()]
+
+    def test_goes_away_with_another_android(self):
+        done = self.prepare(self.module["BUILD"])
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual({path.name for path in self.files()},
+                         {"Bluetooth.apk", "libbluetooth_jni.so", "thor-bluetooth.xml"})
+        self.assertEqual(len(self.files()), 4)
+        self.assertEqual(self.prepare("TQ3A.999").returncode, 1)
+        self.assertEqual(self.files(), [])
 
 
 if __name__ == "__main__":
