@@ -2,6 +2,7 @@
 Description=Fit Android apps to the desktop's windows
 # thor-android.service of the desktop starts and stops this one, and Waydroid with it.
 Requires=waydroid-container.service
+Wants=thor-android-files.service
 Before=waydroid-container.service
 PropagatesStopTo=waydroid-container.service
 
