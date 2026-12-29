@@ -62,26 +62,38 @@ def launch(what, seconds=12):
     print("LOST ", what, flush=True)
 
 
-def lost():
-    android(SHORT)
-    sh("sudo waydroid shell -- logcat -d -v threadtime | awk '/START u0.*calculator2/{p=1} p' | cut -c7-240 | head -260")
-    sh("sudo waydroid shell -- sh -c 'ps -A -o PID,PPID,STAT,WCHAN,NAME | grep -E \"calc|zygote|usap\"; p=$(pidof com.android.calculator2); cat /proc/$p/wchan; echo; cat /sys/fs/cgroup/uid_*/pid_$p/cgroup.freeze /sys/fs/cgroup/uid_*/pid_$p/cgroup.events; debuggerd -b $p | head -60'")
-    launch("opens the second time", 15)
+def stacks(name):
+    out = subprocess.run("sudo waydroid shell -- sh -c 'debuggerd -j $(pidof system_server)'", shell=True, capture_output=True, text=True, timeout=40, check=False).stdout
+    print(f"stacks {name}: {len(out)} characters", flush=True)
+    import re
+    for block in re.split(r"\n\n", out):
+        head = block.split("\n", 1)[0]
+        if re.search(r'"(main|ActivityManager|android\.|binder:|StorageManager|AppDataIso|LockSettings|PackageManager|batterystats|VoldConn|SyncHandler|Trust)', head):
+            busy = "waiting to lock" in block or "held mutexes" in block and not re.search(r"at android.os.MessageQueue.nativePollOnce|IPCThreadState::getAndExecute|nativePollOnce", block[:900])
+            if busy:
+                lines = [l.strip()[:150] for l in block.split("\n") if l.strip().startswith(("at ", "- ", '"', "native:"))]
+                print("\n".join(lines[:24]) + "\n", flush=True)
 
 
 def main():
     begin()
-    for n in range(3):
-        print(f"\n#### no PIN {n}", flush=True)
-        boot("without a PIN")
-        if launch("opens") is None and n < 2: lost()
     pin("1357", "armada")
-    shown = 0
-    for n in range(5):
+    for n in range(4):
         print(f"\n#### PIN {n}", flush=True)
         boot("with a PIN")
-        if launch("opens") is None and shown < 2:
-            shown += 1; lost()
+        ready = time.time()
+        sh(f"date +%T.%N; timeout 20 waydroid app launch {CALC}")
+        d_open = None
+        dumped = False
+        while time.time() - ready < 45:
+            if window(CALC):
+                d_open = time.time() - ready; break
+            if not dumped and time.time() - ready > 4:
+                dumped = True; stacks("while it hangs")
+            time.sleep(0.2)
+        print(f"opened {d_open} s after the start", flush=True)
+        if n < 3:
+            sh("sudo waydroid shell -- logcat -d -v threadtime | grep -E 'Start proc|sys.boot_completed|START u0|Displayed|Killing|Timeout|timeout|KeyguardViewMediator|KeyguardUnlock|onUserUnlock|StorageManager|vold|ActivityManager: (Slow|Finish|Unlock|User)|Fuse|MediaProvider' | grep -v omx | cut -c7-220 | tail -150")
 
 
 main()
