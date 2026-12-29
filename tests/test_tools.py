@@ -19,6 +19,8 @@ POWER_KEY = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-power-key"
 SUSPEND = REPO / "rootfs/usr/libexec/thor/suspend"
 DOCKED = REPO / "rootfs/usr/libexec/thor/docked"
 DOCK = REPO / "rootfs/usr/libexec/thor/dock"
+HEADPHONES = REPO / "rootfs/usr/libexec/thor/headphones"
+LID_SCREENS = REPO / "rootfs/usr/libexec/thor/lid-screens"
 INTERCEPT = REPO / "rootfs/usr/libexec/armada/inputplumber-intercept"
 TOUCH = REPO / "rootfs/usr/libexec/thor/use-touch-driver"
 SCHEDUTIL = REPO / "rootfs/usr/libexec/thor/use-schedutil"
@@ -560,7 +562,8 @@ sed -i 1d "$ROOT/later"
     def sleeps(self, *later):
         self.put("later", "".join(line + "\n" for line in later))
         result = self.run_tool(DOCK, ROOT=str(self.root), THOR_DRM=str(self.root / "drm"), THOR_DOCKED=str(DOCKED),
-                               ARMADA_INPUT_LIB=str(self.root / "input-lib"), PATH=f"{self.root / 'bin'}:{os.environ['PATH']}")
+                               ARMADA_INPUT_LIB=str(self.root / "input-lib"), PATH=f"{self.root / 'bin'}:{os.environ['PATH']}",
+                               THOR_HEADPHONES_DIR=str(self.root), THOR_LID_SCREENS=str(self.root / "bin/screens"))
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         self.assertEqual((self.root / "later").read_text(), "")
         return (self.root / "asked").exists()
@@ -583,6 +586,13 @@ sed -i 1d "$ROOT/later"
         self.assertTrue(self.sleeps(":", self.unplug, ":"))
         self.assertEqual((self.root / "held").read_text(), "--what=handle-lid-switch\n")
 
+    def test_headphones_keep_it_awake_without_the_dock(self):
+        self.put("bin/screens", '#!/bin/bash\necho "$@" >"$ROOT/screens"\n', 0o755)
+        self.put("connected", "")
+        self.connect("DP-1")
+        self.assertFalse(self.sleeps(self.unplug, ":"))
+        self.assertEqual((self.root / "screens").read_text(), "off\n")
+
     def test_stays_awake_with_an_open_lid(self):
         self.connect("DP-1")
         self.put("lid", "open")
@@ -591,6 +601,156 @@ sed -i 1d "$ROOT/later"
     def test_a_monitor_that_comes_back(self):
         self.connect("DP-1")
         self.assertFalse(self.sleeps(self.unplug, self.plug, 'echo open >"$ROOT/lid"', self.unplug, ":"))
+
+
+class HeadphonesTest(unittest.TestCase):
+    """What happens to the Thor when Bluetooth devices come and go and the lid moves."""
+
+    HEADPHONES = {"Connected": True, "UUIDs": ["0000110B-0000-1000-8000-00805f9b34fb", "0000110e-0000-1000-8000-00805f9b34fb"]}
+
+    def setUp(self):
+        self.done, self.closed, self.dock, self.timer = [], False, False, None
+        self.keeper = runpy.run_path(str(HEADPHONES))["Keeper"](self)
+
+    # What the keeper asks for.
+    def hold(self):
+        self.done.append("hold")
+        return True
+
+    def release(self):
+        self.done.append("release")
+
+    def later(self, _seconds, what):
+        self.timer = what
+
+    def cancel(self):
+        self.timer = None
+
+    def sleep(self):
+        self.done.append("sleep")
+
+    def lid_closed(self):
+        return self.closed
+
+    def docked(self):
+        return self.dock
+
+    def screens(self, state):
+        self.done.append(state)
+
+    def close(self, closed=True):
+        self.closed = closed
+        self.keeper.lid()
+
+    def expect(self, *what):
+        self.assertEqual(self.done, list(what))
+        self.done.clear()
+
+    def test_the_lid_only_turns_the_screens_off(self):
+        self.keeper.device("a", self.HEADPHONES)
+        self.expect("hold", "on")
+        self.close()
+        self.expect("off")
+        self.close(False)
+        self.expect("on")
+
+    def test_sleeps_when_they_disconnect_in_a_closed_lid(self):
+        self.keeper.device("a", self.HEADPHONES)
+        self.close()
+        self.done.clear()
+        self.keeper.device("a", {"Connected": False})
+        self.expect()
+        self.timer()
+        self.expect("sleep", "release")
+
+    def test_a_short_break_changes_nothing(self):
+        self.keeper.device("a", self.HEADPHONES)
+        self.close()
+        self.done.clear()
+        self.keeper.forget()
+        self.keeper.device("a", self.HEADPHONES)
+        self.assertIsNone(self.timer)
+        self.expect()
+
+    def test_no_sleep_with_an_open_lid_or_on_a_dock(self):
+        self.keeper.device("a", self.HEADPHONES)
+        self.keeper.forget("a")
+        self.timer()
+        self.expect("hold", "on", "release")
+        self.dock = True
+        self.keeper.device("a", self.HEADPHONES)
+        self.close()
+        self.keeper.forget("a")
+        self.timer()
+        self.expect("hold", "on", "release")
+
+    def test_other_devices_do_not_count(self):
+        self.keeper.device("pad", {"Connected": True, "UUIDs": ["00001124-0000-1000-8000-00805f9b34fb"]})
+        self.keeper.device("phone", {"Connected": True, "UUIDs": ["0000110a-0000-1000-8000-00805f9b34fb"]})
+        self.keeper.device("away", {**self.HEADPHONES, "Connected": False})
+        self.close()
+        self.expect()
+
+    def test_two_of_them(self):
+        self.keeper.device("a", self.HEADPHONES)
+        self.keeper.device("b", self.HEADPHONES)
+        self.keeper.forget("a")
+        self.assertIsNone(self.timer)
+        self.expect("hold", "on")
+
+
+class LidScreensTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.put("bin/niri", """#!/bin/bash
+shift
+case "$*" in
+    "-j version") [[ $NIRI_SOCKET != *old* ]] ;;
+    "-j outputs") cat "$ROOT/outputs" ;;
+    *power-o*) echo "$*" >>"$ROOT/log"
+        [[ $1 == output ]] || exit 0
+        off=false; [[ $3 != power-off ]] || off=true
+        jq --arg name "$2" --argjson off "$off" '.[$name].is_powered_off = $off' "$ROOT/outputs" >"$ROOT/new"
+        mv "$ROOT/new" "$ROOT/outputs" ;;
+esac
+""", 0o755)
+        self.put("bin/gamescopectl", '#!/bin/bash\necho "$GAMESCOPE_WAYLAND_DISPLAY $2" >>"$ROOT/log"\n', 0o755)
+        self.put("bin/armada-rgb", '#!/bin/bash\necho "lights $1" >>"$ROOT/log"\n', 0o755)
+        self.put("bin/device-env", "#!/bin/bash\necho ARMADA_PRIMARY_CONNECTOR=DSI-2 ARMADA_SECONDARY_CONNECTOR=DSI-1\n", 0o755)
+
+    def outputs(self, **off):
+        self.put("outputs", json.dumps({name.replace("_", "-"): {"name": name.replace("_", "-"), "logical": {}, "is_powered_off": dark}
+                                        for name, dark in off.items()}))
+
+    def turn(self, state):
+        self.put("log", "")
+        result = self.run_tool(LID_SCREENS, state, ROOT=str(self.root), THOR_HEADPHONES_DIR=str(self.root),
+                               THOR_RUNTIMES=str(self.root / "user"), ARMADA_DEVICE_ENV=str(self.root / "bin/device-env"),
+                               PATH=f"{self.root / 'bin'}:{os.environ['PATH']}")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        return (self.root / "log").read_text().splitlines()
+
+    def test_desktop(self):
+        self.put("user/1000/niri.wayland-1.7.sock", "")
+        self.put("user/1000/niri.old.6.sock", "")
+        self.outputs(DSI_1=False, DSI_2=False, DP_1=False)
+        self.assertEqual(self.turn("on"), [])
+        self.assertEqual(self.turn("off"), ["output DSI-1 power-off", "output DSI-2 power-off", "lights sleep"])
+        self.assertEqual(self.turn("off"), ["lights sleep"])
+        self.assertEqual(self.turn("on"), ["action power-on-monitors", "output DSI-1 power-on", "output DSI-2 power-on", "lights wake"])
+        self.assertEqual(self.turn("on"), [])
+
+    def test_a_screen_that_was_off_stays_off(self):
+        self.put("user/1000/niri.wayland-1.7.sock", "")
+        self.outputs(DSI_1=True, DSI_2=False)
+        self.turn("off")
+        self.assertNotIn("output DSI-1 power-on", self.turn("on"))
+
+    def test_game_mode(self):
+        for name in ("gamescope-0", "gamescope-0.lock", "gamescope-1", "gamescope-0-ei"):
+            self.put(f"user/1000/{name}", "")
+        self.assertEqual(self.turn("off"), ["gamescope-0 1", "gamescope-1 1", "lights sleep"])
+        self.assertEqual(self.turn("on"), ["gamescope-0 0", "gamescope-1 0", "lights wake"])
 
 
 class SuspendTest(Case):

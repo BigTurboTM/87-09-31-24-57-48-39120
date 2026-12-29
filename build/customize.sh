@@ -178,15 +178,18 @@ rm -rf "$runtime"
 [[ $(systemd-analyze cat-config systemd/logind.conf | grep '^HoldoffTimeoutSec=' | tail -n 1) == HoldoffTimeoutSec=5s ]] ||
     die "something else sets how long the lid is ignored"
 
-# --- The lid while docked ---
-# In Game Mode, Steam sleeps for a closed lid. Not while a monitor is connected.
+# --- The lid while docked, or while listening ---
+# In Game Mode, Steam sleeps for a closed lid. Not while a monitor or a Bluetooth audio
+# device is connected.
 buttond=/usr/libexec/armada/powerbuttond
 [[ $(grep -cx ' *\*"(SW_LID), value 1"\*)' "$buttond") -eq 1 ]] || die "$buttond changed"
-sed -i 's|^\( *\)\*"(SW_LID), value 1"\*)$|&\n\1    /usr/libexec/thor/docked \&\& continue|' "$buttond"
+sed -i 's|^\( *\)\*"(SW_LID), value 1"\*)$|&\n\1    /usr/libexec/thor/docked \&\& continue\n\1    [[ ! -e /run/thor-headphones/connected ]] \|\| continue|' "$buttond"
 bash -n "$buttond"
 logind=$(systemd-analyze cat-config systemd/logind.conf | grep '^HandleLidSwitchDocked=' | tail -n 1)
 [[ $logind == HandleLidSwitchDocked=ignore ]] || die "a docked Thor would sleep when the lid closes: $logind"
-systemd-analyze verify /usr/lib/systemd/system/thor-dock.service
+ln -sf ../thor-headphones.service /usr/lib/systemd/system/multi-user.target.wants/
+systemd-analyze verify /usr/lib/systemd/system/thor-{dock,headphones}.service
+for tool in gamescopectl armada-rgb; do command -v "$tool" >/dev/null || die "$tool is gone"; done
 udevadm verify --no-summary /usr/lib/udev/rules.d/60-thor-dock.rules
 
 # --- Updates ---

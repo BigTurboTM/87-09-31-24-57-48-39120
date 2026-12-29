@@ -135,6 +135,11 @@ def screen(*args):
     return done.returncode == 0 and (done.stdout.strip() or True)
 
 
+def lid_screens(state):
+    env = os.environ | {"ARMADA_DEVICE_ENV": "/test/device-env", "THOR_HEADPHONES_DIR": os.environ["XDG_RUNTIME_DIR"]}
+    subprocess.run(["/usr/libexec/thor/lid-screens", state], env=env, check=False)
+
+
 def layers(output):
     return {layer["namespace"]: layer["layer"] for layer in niri("layers") if layer["output"] == output}
 
@@ -887,6 +892,12 @@ def main():
     reported("and so does a text field that gets the focus otherwise", lambda got: got == "e", tap(*e))
     top_tile, bottom_tile = (0.17, 0.89), (0.5, 0.89)
     wait("both screens are lit", lambda: lit(TOP) and lit(BOTTOM), 1)
+    lid_screens("off")
+    wait("both go dark in a closed lid", lambda: not lit(TOP) and not lit(BOTTOM), 3)
+    touch("top", 0.6, 0.3)
+    wait("and nothing wakes them", lambda: not lit(TOP) and not lit(BOTTOM), 1)
+    lid_screens("on")
+    wait("opening the lid does", lambda: lit(TOP) and lit(BOTTOM), 3)
     ayn()
     touch("bottom", *bottom_tile)
     wait("the bottom screen can be turned off there", lambda: screen("bottom") == "off", 5)
