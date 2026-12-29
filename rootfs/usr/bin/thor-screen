@@ -36,7 +36,7 @@ report() {
 # Off and on sets up the panel and the connection to it from the start. Twice, because the panel's
 # driver can't say goodbye to a stuck panel, and then ignores the brightness until the next time.
 restart_top() {
-    local bottom
+    local bottom focused
     if ! niri msg -j outputs >/dev/null 2>&1; then
         for want in off on off on; do
             "${THOR_GAME_TOP_SCREEN:-/usr/libexec/thor/game-top-screen}" "$want"
@@ -45,12 +45,15 @@ restart_top() {
         return
     fi
     bottom=$("$0" bottom)
+    focused=$(niri msg -j focused-output | jq -r .name)
     # One screen has to stay on.
     "$0" bottom on
     for want in off on off on; do
         "$0" top "$want"
         sleep 1
     done
+    # Typing goes to the other screen while this one is off.
+    niri msg action focus-monitor "$focused" >/dev/null || true
     [[ "$bottom" == on ]] || "$0" bottom off
 }
 
