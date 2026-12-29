@@ -41,7 +41,7 @@ def react(what):
 def flow(screen):
     print(f"# {screen}", flush=True)
     for one in d.windows(): subprocess.run(["niri", "msg", "action", "close-window", "--id", str(one["id"])], check=False)
-    time.sleep(1); quiet("am force-stop thor.check; logcat -b all -c")
+    time.sleep(1); quiet("am force-stop thor.check; logcat -b main,system,events -c")
     quiet(f"settings put global thorscreen {screen}")
     subprocess.Popen(["thor-android", "open", "thor.check"])
     if not d.wait("its window opens", ours, 20): return
@@ -72,7 +72,7 @@ def save(name):
     """Name and password, then the prompt that asks whether to save them."""
     print(f"# {name}", flush=True)
     for one in d.windows(): subprocess.run(["niri", "msg", "action", "close-window", "--id", str(one["id"])], check=False)
-    time.sleep(1); quiet("am force-stop thor.check; logcat -b all -c")
+    time.sleep(1); quiet("am force-stop thor.check; logcat -b main,system,events -c")
     quiet("settings put secure autofill_service thor.check/.Fill; settings put global thorscreen Login")
     subprocess.Popen(["thor-android", "open", "thor.check"])
     if not d.wait("its window opens", ours, 20): return
@@ -97,7 +97,7 @@ def pin(screen):
     """An app asks for the PIN. Is the prompt there, and does it take the PIN?"""
     print(f"# {screen}", flush=True)
     for one in d.windows(): subprocess.run(["niri", "msg", "action", "close-window", "--id", str(one["id"])], check=False)
-    time.sleep(1); quiet("am force-stop thor.check; logcat -b all -c")
+    time.sleep(1); quiet("am force-stop thor.check; logcat -b main,system,events -c")
     quiet(f"settings put global thorscreen {screen}")
     subprocess.Popen(["thor-android", "open", "thor.check"])
     if not d.wait("its window opens", ours, 20): return
@@ -114,21 +114,35 @@ def pin(screen):
     react(f"{screen}, the app after it") if screen == "Confirm" else None
 
 
+def crashes(what):
+    """Did Android itself start over?"""
+    print(f"RESULT {what}: Android's processes {quiet('pidof system_server surfaceflinger').split()}", flush=True)
+    print(quiet("logcat -d -b crash | cut -c1-200 | tail -60; logcat -b crash -c; for t in /data/tombstones/tombstone_??; do head -60 $t; done; rm -f /data/tombstones/*"), flush=True)
+
+
 def main():
     begin()
     if not d.wait("Android is ready", READY.exists, 120):
         android("logcat -d -b all -t 4000 | grep -E ' [EF] |FATAL|died|exited|crash|hwcomposer|linker' | tail -80")
     time.sleep(20)
-    print(quiet("ls -la /odm/lib64/hw /vendor/lib64/hw/hwcomposer*; grep hwcomposer /proc/*/maps 2>/dev/null | awk '{print $1,$2,$6}' | sort -u | head; logcat -d | grep -iE 'hwcomposer|linker' | head -20"), flush=True)
+    crashes("start")
     sh("waydroid app install /way/check.apk"); time.sleep(5)
+    crashes("app installed")
+    for n in range(8):
+        quiet("settings put global thorscreen Plain")
+        subprocess.Popen(["thor-android", "open", "thor.check"]); d.wait("its window opens", ours, 20); time.sleep(3)
+        d.touch("top", 0.6, 0.62); time.sleep(2)
+        for one in d.windows(): subprocess.run(["niri", "msg", "action", "close-window", "--id", str(one["id"])], check=False)
+        time.sleep(2)
+    crashes("opened and closed 8 times"); time.sleep(10)
     save("save prompt")
+    for n in range(4): picture(f"prompt-later-{n}")
     for x, y in ((0.93, 0.93), (0.9, 0.9), (0.5, 0.2)):
         d.touch("top", x, y); time.sleep(2)
         print(f"RESULT tap {x} {y}: {'SAVED' if 'SAVED' in log() else 'not saved'}", quiet("dumpsys window | grep mCurrentFocus"), flush=True)
-    state("saved"); react("after the save prompt")
+    state("saved"); react("after the save prompt"); crashes("save prompt")
     print(quiet("cmd lock_settings set-pin 1234; svc power stayon true"), flush=True)
-    pin("Pin"); pin("Confirm")
-    print(quiet("logcat -d | grep -iE 'hwcomposer|SurfaceFlinger|biometric' | tail -30"), flush=True)
+    for screen in ("Pin", "Confirm", "Pin"): pin(screen); crashes(screen)
 
 
 main()
