@@ -265,6 +265,8 @@ if grep -qF "$label" "$control"; then
 else
     echo "::warning::Armada Control describes its bottom screen switch differently now"
 fi
+# The keyboard is there to sign in to Steam with, too.
+"$repo/build/unlock-before-sign-in.py"
 
 # --- Background programs ---
 # tuned sets its own CPU governor over the chosen power profile. Armada dropped
