@@ -33,19 +33,14 @@ cp "$repo/desktop/updates/State.qml" shell/updates/
 cp "$repo/desktop/updates/Page.qml" shell/settings/system/Updates.qml
 cp -r shell screenshot wallpaper config "$pond/"
 cp -r "$repo/desktop/deck" "$pond/shell/deck"
-# The backgrounds: ours, and the ones of Pond's that our list keeps.
-cp "$repo"/desktop/wallpapers/*.jpg "$pond/wallpaper/included/"
+# The backgrounds: only ours.
+rm -rf "$pond/wallpaper/included"
+install -D -m 0644 -t "$pond/wallpaper/included" "$repo"/desktop/wallpapers/*.jpg
 cp "$repo/desktop/wallpapers/catalog.json" "$pond/wallpaper/"
-/usr/bin/python3 -I - "$pond/wallpaper" <<'PY'
-import json, pathlib, sys
-folder = pathlib.Path(sys.argv[1])
-listed = {picture["file"] for picture in json.loads((folder / "catalog.json").read_text())}
-there = {path.name for path in (folder / "included").iterdir()}
-if listed - there:
-    sys.exit(f"ERROR: no such background: {sorted(listed - there)}")
-for name in there - listed:
-    (folder / "included" / name).unlink()
-PY
+[[ $(jq -r '.[].file' "$pond/wallpaper/catalog.json" | sort) == $(ls "$pond/wallpaper/included" | sort) ]] || {
+    echo "ERROR: catalog.json doesn't list exactly the backgrounds there are" >&2
+    exit 1
+}
 cp "$repo/desktop/game-mode.qml" "$pond/shell/"
 # Our theme, for the shell, the terminal, KDE's apps and GTK's.
 theme=$repo/desktop/theme

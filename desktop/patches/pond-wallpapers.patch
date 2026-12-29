@@ -32,7 +32,7 @@ index 2e832a7..dffd1fd 100644
 -  property string wallpaperPath: ""
 -  property string wallpaperUrl: ""
 +  // Shown until the user chooses one, and when the chosen one is gone.
-+  readonly property string defaultWallpaper: "/usr/share/pond-interface/wallpaper/included/steel ribbon.jpg"
++  readonly property string defaultWallpaper: "/usr/share/pond-interface/wallpaper/included/deer.jpg"
 +  readonly property string defaultWallpaperUrl: encodeURI("file://" + defaultWallpaper)
 +  property string wallpaperPath: defaultWallpaper
 +  property string wallpaperUrl: defaultWallpaperUrl

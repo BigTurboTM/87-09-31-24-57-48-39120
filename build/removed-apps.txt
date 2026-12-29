@@ -58,5 +58,7 @@ python3-abrt-addon
 /usr/libexec/armada/installer-visibility
 /usr/share/applications/armada-installer.desktop
 
-# Plasma's purple wallpaper. Its default is Fedora's.
+# Wallpapers. Ours takes the place of Fedora's in customize.sh.
+/usr/share/backgrounds
+/usr/share/wallpapers/F44
 /usr/share/wallpapers/Next

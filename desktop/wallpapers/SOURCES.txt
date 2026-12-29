@@ -1,12 +1,40 @@
-The backgrounds that we add to Pond's. catalog.json lists all that are installed, Pond's own included.
+The backgrounds, in the order in which Settings shows them. catalog.json has their titles and authors.
 
-steel ribbon.jpg
-    Ours: the background of the installer (installer/app), drawn as a still picture.
+All are from Unsplash under the Unsplash License (https://unsplash.com/license), which allows changing and
+distributing them. Never add one marked Unsplash+, which doesn't. Most are upright, so each is cut to 16:9
+around its subject, at most 2560x1440.
 
-arkville landscape_alexander h wyant.jpg
-    Alexander H. Wyant, Arkville Landscape, about 1890. The Cleveland Museum of Art, CC0.
-    https://clevelandart.org/art/1927.389
-
-a cottage in the woods_meindert hobbema.jpg
-    Meindert Hobbema, A Cottage in the Woods, about 1662. The Cleveland Museum of Art, CC0.
-    https://clevelandart.org/art/1942.641
+deer.jpg
+    Wenhao Ruan, https://unsplash.com/photos/6G4KbQFjiRU
+alpine meadow.jpg
+    Julia Whisper, https://unsplash.com/photos/tu3lnHiZ0_U
+alpine lake.jpg
+    Daniel Seßler, https://unsplash.com/photos/zX1T5sOQWLo
+mount fuji.jpg
+    rishi, https://unsplash.com/photos/f1id2_gEPQc
+green leaves.jpg
+    B S, https://unsplash.com/photos/LXTPbDy-dT0
+moss.jpg
+    Emma Swoboda, https://unsplash.com/photos/u_A6BXz4uRE
+tetrapods.jpg
+    Jason Chung, https://unsplash.com/photos/-ONzChUrATI
+kino.jpg
+    Josip Ivanković, https://unsplash.com/photos/BISUOzgwTr0
+weathered buildings.jpg
+    Hanna Lazar, https://unsplash.com/photos/juUnGxOhETg
+sunlit cafe.jpg
+    Eileen Feng, https://unsplash.com/photos/pEPgur8Wzak
+museum stairs.jpg
+    Piyathath Patiparnprasert, https://unsplash.com/photos/0MVrODRw07A
+museum hall.jpg
+    Adrien Olichon, https://unsplash.com/photos/YQsW12IPnts
+passage.jpg
+    Elio Santos, https://unsplash.com/photos/U62eyGnSErw
+corridor.jpg
+    Ethan Chan, https://unsplash.com/photos/gjzZaLfC-3w
+harpa.jpg
+    Polina Kuzovkova, https://unsplash.com/photos/jeIyMCkBFZ8
+glass hall.jpg
+    Zhouxing Lu, https://unsplash.com/photos/00HFMgUfkG0
+light streaks.jpg
+    Lofi 718, https://unsplash.com/photos/YOXbVKToSYc

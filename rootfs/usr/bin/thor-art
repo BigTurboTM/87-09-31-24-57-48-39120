@@ -14,7 +14,7 @@ WALLPAPER = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "pond-
 DETAILS = Path(os.environ.get("THOR_DETAILS", "/usr/share/pond-interface/xdg/fastfetch/config.jsonc"))
 DETAILS_COLOR = "a3797e"
 # The same as defaultWallpaper in Pond's shell/settings/appearance/State.qml.
-DEFAULT_WALLPAPER = Path("/usr/share/pond-interface/wallpaper/included/steel ribbon.jpg")
+DEFAULT_WALLPAPER = Path("/usr/share/pond-interface/wallpaper/included/deer.jpg")
 # For a wallpaper that can't be read.
 GREY = "b0b3b8"
 # The details show terminal-art.png. terminal-shell draws frame.png and passes details.jsonc to fastfetch.
