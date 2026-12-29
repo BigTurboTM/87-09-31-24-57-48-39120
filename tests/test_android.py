@@ -58,7 +58,15 @@ class WindowsTest(Case):
         self.log = self.put("log", "")
         self.tasks = self.put("tasks", "  taskId=7: com.example.app/com.example.app.Main bounds=[0,0][9,9]\n"
                                        "  taskId=8: com.example.app2/com.example.app2.Main bounds=[0,0][9,9]\n")
+        self.focus = self.put("focus", "")
+        self.window = self.put("window", "")
         attach = self.put("attach", f"""#!/bin/bash
+[[ $* == *logcat* ]] && exec tail -n +1 -f {self.focus}
+dumpsys() {{
+    cat {self.window}
+    [[ -e {self.root}/typing ]] && echo '  mInputShown=true' || echo '  mInputShown=false'
+}}
+input() {{ echo "input $*" >>{self.log}; }}
 getprop() {{ [[ $1 == sys.boot_completed ]] && echo 1 || echo 2.25; }}
 setprop() {{ echo "$*" >>{self.log}; }}
 service() {{
@@ -67,7 +75,6 @@ service() {{
         1) touch {self.root}/copied; echo "$*" >>{self.log} ;;
     esac
 }}
-dumpsys() {{ [[ -e {self.root}/typing ]] && echo "  mShowForced=false mInputShown=true" || echo "  mShowForced=false mInputShown=false"; }}
 cmd() {{
     case "$*" in
         "activity stack list") cat {self.tasks} ;;
@@ -113,6 +120,7 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
     def test_apps_get_the_size_of_their_window(self):
         self.wait((self.root / "run/ready").exists)
         self.assertIn("settings put secure show_ime_with_hard_keyboard 0", self.log.read_text())
+        self.assertIn("settings put global hide_error_dialogs 1", self.log.read_text())
         self.send("WindowsChanged", windows=[window(1, "kitty")])
         self.send("WindowOpenedOrChanged", window=window(2, "waydroid.com.example.app"))
         self.wait(self.done)
@@ -157,6 +165,31 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
         (self.root / "copied").unlink()
         self.send("WindowFocusChanged", id=1)
         self.wait(lambda: described() == 2)
+
+    def test_a_prompt_that_nobody_sees_is_closed(self):
+        def focused(name, now=None):
+            self.window.write_text(f"  mCurrentFocus=Window{{cf59c0a u0 {now or name}}}\n")
+            with self.focus.open("a") as log:
+                log.write(f"[Focus request cf59c0a {name},reason=UpdateInputWindows]\n"
+                          f"[Focus entering cf59c0a {name} (server),reason=Window became focusable]\n")
+
+        def back():
+            return self.log.read_text().count("input keyevent 4\n")
+
+        self.wait((self.root / "run/ready").exists)
+        # An app's window, Android's own that show, and a prompt that closed by itself.
+        focused("com.example.app/com.example.app.Main")
+        focused("android/com.android.internal.app.ResolverActivity")
+        focused("Autofill UI")
+        focused("android", "com.example.app/com.example.app.Main")
+        time.sleep(1)
+        self.assertEqual(back(), 0)
+        focused("android")
+        self.wait(back)
+        time.sleep(1)
+        self.assertEqual(back(), 1)
+        focused("android")
+        self.wait(lambda: back() == 2)
 
     def test_android_gets_the_larger_screen(self):
         self.assertIn("persist.waydroid.width 853\npersist.waydroid.height 480\n", self.log.read_text())

@@ -1,6 +1,5 @@
 systemctl mask --now -q thor-android-setup.service || true
 systemctl stop thor-android-setup.service || true
-cp /built/usr/bin/niri /usr/bin/niri
 cp -r /built/usr/lib64/qt6/qml/Thor/Input/. /usr/lib64/qt6/qml/Thor/Input/
 cp /repo/rootfs/usr/libexec/thor/android-windows /usr/libexec/thor/
 cp /repo/desktop/deck/*.qml /usr/share/pond-interface/shell/deck/
@@ -25,6 +24,5 @@ run env PYTHONPATH=/test timeout 1200 /test/android.py || status=$?
 journalctl -b -u thor-android-windows -u waydroid-container --no-pager -o cat | tail -40
 journalctl -b -u inputplumber --no-pager -o cat | grep -i profile | tail
 set +e
-sha256sum /usr/bin/niri /built/usr/bin/niri
 { cat /results/*.log; journalctl -b --no-pager -o cat; journalctl --user-unit niri --no-pager -o cat; runuser -u armada -- journalctl --user -b --no-pager -o cat; } 2>/dev/null | grep -a THORDBG | cut -c1-200 | uniq -c | head -300
 exit "${status:-0}"
