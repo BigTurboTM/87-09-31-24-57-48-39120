@@ -4,7 +4,9 @@ cd /repo/rootfs
 install -m 0755 usr/libexec/thor/android-windows /usr/libexec/thor/
 install -m 0644 usr/lib/systemd/system/thor-android-windows.service /usr/lib/systemd/system/
 cp /repo/desktop/deck/State.qml /usr/share/pond-interface/shell/deck/
-patch -p1 -d /usr/share/pond-interface </repo/desktop/patches/pond-android.patch
+grep '^+  ' /repo/desktop/patches/pond-android.patch | cut -c2- >/tmp/keys
+sed -i '/^    XF86Launch6 /r /tmp/keys' /usr/share/pond-interface/config/niri/shell/config.kdl
+grep XF86 /usr/share/pond-interface/config/niri/shell/config.kdl
 { echo 'die() { echo "DIE $*"; exit 1; }'; sed -n '/^# --- Home and Back in/,/^YAML/p' /repo/build/customize.sh; } >/tmp/part.sh
 bash -euo pipefail /tmp/part.sh
 systemctl daemon-reload
