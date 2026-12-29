@@ -31,6 +31,7 @@ else
     sed -i '/android-prompts.so/d' /usr/lib/systemd/system/thor-android-windows.service
 fi
 systemctl daemon-reload
+install -m 0755 /way/niri /usr/bin/niri
 mkdir -p /etc/systemd/user/niri.service.d
 { echo "[Service]"; [[ ! -e /way/debug ]] || echo "Environment=WAYLAND_DEBUG=server"; echo "StandardError=append:/results/niri.log"; echo "StandardOutput=append:/results/niri.log"; } >/etc/systemd/user/niri.service.d/log.conf
 touch /results/niri.log; chmod 0666 /results/niri.log
@@ -47,9 +48,14 @@ c["properties"].update({"ro.hardware.gralloc": "default", "ro.hardware.egl": "sw
     "persist.waydroid.multi_windows": "true", "persist.wm.debug.caption_on_shell": "true", "persist.waydroid.suspend": "false"})
 with open(p, "w") as f: c.write(f)
 END
+if [[ -e /way/gbm ]]; then
+    ls -l /dev/dri /usr/lib/waydroid/tools; grep -rn "gralloc" /usr/lib/waydroid /usr/libexec/armada /etc/waydroid* 2>/dev/null | head -40; find /usr/share /usr/lib -ipath '*waydroid*' -name '*.so' | head -40
+    sed -i '/ro.hardware.gralloc/d; /ro.hardware.egl/d' /var/lib/waydroid/waydroid.cfg
+fi
 waydroid upgrade --offline 2>&1 | tail -3
 mount -o remount,rw /sys/fs/cgroup 2>/dev/null || true
 chown -R armada: /var/home/armada
+[[ ! -e /way/gbm ]] || grep -iE 'gralloc|egl|vulkan' /var/lib/waydroid/waydroid_base.prop /var/lib/waydroid/waydroid.prop || true
 SEATD_VTBOUND=0 seatd -g video >/results/seatd.log 2>&1 &
 loginctl enable-linger armada
 systemctl start user@1000.service
@@ -60,3 +66,4 @@ echo "== logs"
 journalctl -b -u thor-android-windows -u waydroid-container --no-pager -o cat | tail -40
 echo "== wayland error"; cat /var/lib/waydroid/data/waydroid_hwc_wayland_error.txt /var/home/armada/.local/share/waydroid/data/waydroid_hwc_wayland_error.txt || true
 journalctl -b _UID=1000 --no-pager -o short-precise | grep -iE "niri|protocol" | grep -viE "pond-shell|qml" | tail -60 || true
+echo "== wrong sizes that niri corrected: $(grep -c 'Android shows' /results/niri.log)"; grep 'Android shows' /results/niri.log | head -20 || true

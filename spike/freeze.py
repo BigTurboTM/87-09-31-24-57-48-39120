@@ -144,22 +144,23 @@ def main():
     time.sleep(20)
     sh("waydroid app install /way/check.apk"); time.sleep(5)
     quiet("svc power stayon true; settings put global thorscreen Plain")
-    pid = quiet("pidof surfaceflinger"); bad = 0; rounds = int(os.environ.get("ROUNDS", "60"))
+    if pathlib.Path("/way/gbm").exists(): print(quiet("getprop | grep -iE 'gralloc|egl|hwc'; logcat -d | grep -iE 'gralloc|gbm|hwcomposer|EGL|mesa' | tail -40"), flush=True)
+    pid = quiet("pidof surfaceflinger"); bad = 0; rounds = int(os.environ.get("ROUNDS", "110"))
     for n in range(rounds):
-        mark = NIRI.stat().st_size; quiet("logcat -b main -c")
+        mark = NIRI.stat().st_size; quiet("logcat -b main,events -c")
         subprocess.Popen(["thor-android", "open", "thor.check"])
         end = time.time() + 15
         while not ours() and time.time() < end: time.sleep(0.2)
-        opened = bool(ours()); time.sleep(1.5)
-        d.touch("top", 0.6, 0.62); time.sleep(1)
+        opened = bool(ours()); time.sleep(1)
+        d.touch("top", 0.6, 0.62); time.sleep(0.6)
         for one in d.windows(): subprocess.run(["niri", "msg", "action", "close-window", "--id", str(one["id"])], check=False)
-        time.sleep(1)
+        time.sleep(0.6)
         now = quiet("pidof surfaceflinger")
         if now != pid or not opened:
             bad += 1
             print(f"RESULT round {n}: opened {opened}, {pid.strip()} -> {now.strip()}", flush=True)
             wayland("so far"); niri_says(mark)
-            print(quiet("logcat -d | grep -iE 'wayland|hwc|gralloc' | tail -40"), flush=True)
+            print(quiet("logcat -d | grep -iE 'wayland-hwc|hwcomposer|AndroidRuntime|thorcheck| F ' | tail -30; cmd activity stack list | grep -E 'taskId|bounds' | cut -c1-200; dumpsys window | grep mCurrentFocus; dumpsys SurfaceFlinger --list | grep TID; logcat -d -b events | grep -E 'wm_|am_' | tail -25 | cut -c1-200; logcat -d -b crash | tail -30"), flush=True); show()
             time.sleep(20); pid = quiet("pidof surfaceflinger")
             if bad >= 6: break
     print(f"RESULT in all: {bad} of {n + 1} rounds went wrong", flush=True)
