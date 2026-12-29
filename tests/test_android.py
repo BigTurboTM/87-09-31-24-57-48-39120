@@ -298,6 +298,16 @@ class ToolTest(Case):
         self.tool("news")
         self.assertEqual(self.said().count("notify-send"), 1)
 
+    def test_passkeys_open_the_page_of_play_services(self):
+        self.open_up()
+        self.assertNotEqual(self.tool("passkeys").returncode, 0)
+        self.installed()
+        self.open_up()
+        done = self.tool("passkeys")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("waydroid app intent android.intent.action.VIEW market://details?id=com.google.android.gms", self.said())
+        self.assertIn("different phone or tablet", done.stdout)
+
     def test_says_once_that_there_is_no_space(self):
         self.open_up()
         self.tool("news")
