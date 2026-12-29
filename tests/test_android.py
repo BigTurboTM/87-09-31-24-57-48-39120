@@ -55,41 +55,102 @@ def window(number, app, size=(709, 480), focused=True, full=False):
             "layout": {"window_size": list(size)}}
 
 
-class PromptsTest(Case):
-    """The library that gives Android's own prompts a window. It works the same on any computer."""
+class LayersTest(Case):
+    """The library that chooses which window shows each of Android's layers. It works the same
+    on any computer."""
+
+    SET_NAME = "_ZN6vendor8waydroid7display4V1_214implementation15WaydroidDisplay12setLayerNameEjRKN7android8hardware11hidl_stringE"
+    # What Waydroid does with a name.
+    WAYDROID = """
+        #include <string.h>
+        struct name { const char *text; unsigned int size; };
+        struct result { long space[5]; };
+        char names[300][600];
+        struct result %s(void *display, unsigned int place, const struct name *name) {
+            memcpy(names[place], name->text, name->size);
+            names[place][name->size] = 0;
+            return (struct result){{(long)display, place, 3, 4, 5}};
+        }""" % SET_NAME
 
     class Given(ctypes.Structure):
-        _fields_ = [("text", ctypes.c_char_p), ("size", ctypes.c_uint32)]
+        _fields_ = [("text", ctypes.c_char_p), ("size", ctypes.c_uint32), ("owned", ctypes.c_bool)]
 
-    class String(ctypes.Structure):
-        _fields_ = [("capacity", ctypes.c_size_t), ("size", ctypes.c_size_t), ("text", ctypes.c_char_p)]
+    class Result(ctypes.Structure):
+        _fields_ = [("space", ctypes.c_long * 5)]
 
     def setUp(self):
         super().setUp()
-        library = self.root / "prompts.so"
-        subprocess.run(["cc", "-shared", "-fPIC", "-Wall", "-Werror", "-o", library, REPO / "desktop/android/prompts.c", "-l:libstdc++.so.6"], check=True)
-        self.convert = ctypes.CDLL(str(library))["_ZNK7android8hardware11hidl_stringcvNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEEv"]
-        self.convert.restype = self.String
+        self.put("waydroid.c", self.WAYDROID)
+        waydroid, library = self.root / "waydroid.so", self.root / "prompts.so"
+        subprocess.run(["cc", "-shared", "-fPIC", "-o", waydroid, self.root / "waydroid.c"], check=True)
+        subprocess.run(["cc", "-shared", "-fPIC", "-Os", "-Wall", "-Werror", "-o", library,
+                        REPO / "desktop/android/prompts.c", "-Wl,--no-as-needed", waydroid], check=True)
+        self.names = (ctypes.c_char * 600 * 300).in_dll(ctypes.CDLL(str(waydroid)), "names")
+        self.function = ctypes.CDLL(str(library))[self.SET_NAME]
+        self.function.restype = self.Result
 
-    def name(self, text):
-        string = self.convert(ctypes.byref(self.Given(text, len(text))))
-        inside = bytes(string)
-        if not inside[0] & 1:
-            size = inside[0] >> 1
-            self.assertEqual(inside[1 + size], 0)
-            return inside[1:1 + size]
-        self.assertGreater(string.capacity & ~1, string.size)
-        self.assertEqual(len(string.text), string.size)
-        return string.text
+    def tell(self, place, name):
+        """Android tells a name, and gets what Waydroid returns."""
+        given = self.Given(name, len(name))
+        result = self.function(ctypes.c_void_p(7), ctypes.c_uint32(place), ctypes.byref(given))
+        self.assertEqual(list(result.space), [7, place, 3, 4, 5])
+
+    def shown(self, *names):
+        for place, name in enumerate(names):
+            self.tell(place, name)
+        return [self.names[place].value for place in range(len(names))]
 
     def test_prompts_get_a_task_of_their_own(self):
-        self.assertEqual(self.name(b"BiometricPrompt#134"), b"TID:0#prompt/BiometricPrompt#134")
-        self.assertEqual(self.name(b"#164"), b"TID:0#prompt/#164")
+        self.assertEqual(self.shown(b"BiometricPrompt#134", b"#164"), [b"TID:0#prompt/BiometricPrompt#134", b"TID:0#prompt/#164"])
 
     def test_other_names_stay(self):
-        for name in (b"", b"a", b"InputMethod#111", b"TID:11#Autofill UI#149", b"BiometricPrompt", b"StatusBar#94",
-                     b"TID:7#com.example.app/com.example.app.Main#99", *(b"x" * size for size in range(20, 50))):
-            self.assertEqual(self.name(name), name)
+        names = [b"", b"a", b"InputMethod#111", b"TID:11#Autofill UI#149", b"BiometricPrompt", b"StatusBar#94", b"x" * 500,
+                 b"TID:7#com.example.app/com.example.app.Main#99", b"com.example.apps/com.example.app.Main(BLAST)#98"]
+        self.assertEqual(self.shown(*names), names)
+
+    def test_videos_and_pages_get_the_task_of_their_app(self):
+        # From a real Thor: a page in Edge, and a video in YouTube.
+        edge, youtube = b"com.microsoft.emmx/", b"com.google.android.youtube/"
+        video = youtube + b"com.google.android.youtube.app.honeycomb.Shell$HomeActivity"
+        names = [b"TID:35#" + edge + b"Background#102", b"TID:35#" + edge + b"com.microsoft.ruby.Main(BLAST)#112",
+                 edge + b"ChromeNativeWindowSurface#114", edge + b"ChromeChildSurface#115", b"TID:35#" + edge + b"com.microsoft.ruby.Main#106",
+                 b"Caption of Task=35#104", b"TID:36#" + youtube + b"Background#126", video + b"$Background#137", video + b"(BLAST)#136",
+                 b"TID:36#" + video + b"#132", b"StatusBar#94"]
+        shown = names.copy()
+        for place, task in ((2, b"35"), (3, b"35"), (7, b"36"), (8, b"36")):
+            shown[place] = b"TID:" + task + b"#" + names[place]
+        self.assertEqual(self.shown(*names), shown)
+
+    def test_the_window_above_counts_if_an_app_has_several(self):
+        page, main = b"com.example.web/ChromeChildSurface#%d", b"TID:%d#com.example.web/com.example.web.Main#%d"
+        self.assertEqual(self.shown(page % 51, main % (5, 44), page % 62, main % (8, 60)),
+                         [b"TID:5#" + page % 51, main % (5, 44), b"TID:8#" + page % 62, main % (8, 60)])
+        # The first one closes, and Android tells what moved.
+        self.assertEqual(self.shown(page % 62, main % (8, 60)), [b"TID:8#" + page % 62, main % (8, 60)])
+        # A new task with the same picture.
+        self.tell(1, main % (9, 70))
+        self.assertEqual(self.names[0].value, b"TID:9#" + page % 62)
+
+    def test_layers_inside_a_task_belong_to_it(self):
+        names = [b"Wallpaper BBQ wrapper#110", b"TID:13#com.example.home/com.example.Home#123", b"TID:14#com.example.video/Background#145",
+                 b"bbq-wrapper#171", b"TID:14#com.example.video/com.example.Watch#158", b"InputMethod#111",
+                 b"Caption of Task=14#147", b"TID:14#com.example.video/com.example.Dialog#160", b"StatusBar#104", b"Sprite#90"]
+        shown = names.copy()
+        shown[3] = b"TID:14#" + names[3]
+        self.assertEqual(self.shown(*names), shown)
+        # Two layers close. Android doesn't tell that the highest places are empty now.
+        del names[5:7], shown[5:7]
+        self.assertEqual(self.shown(*names), shown)
+        del names[5], shown[5]
+        self.assertEqual(self.shown(*names), shown)
+        # The app closes, and its layers are still told above.
+        names[2:5] = shown[2:5] = []
+        self.assertEqual(self.shown(*names), shown)
+
+    def test_many_layers(self):
+        self.tell(255, b"TID:7#a.b/c#1")
+        self.tell(299, b"a.b/c#2")
+        self.assertEqual(self.names[299].value, b"a.b/c#2")
 
 
 class WindowsTest(Case):
