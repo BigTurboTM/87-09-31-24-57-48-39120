@@ -42,8 +42,7 @@ def look(name, fresh=True):
 
 
 def restart():
-    READY.unlink(missing_ok=True)
-    sh("systemctl --user restart thor-android"); d.wait("Android is ready", READY.exists, 180); time.sleep(8)
+    sh("systemctl --user stop thor-android; sleep 5; systemctl --user start thor-android", 120); d.wait("Android is ready", READY.exists, 180); time.sleep(8)
 
 
 def main():
@@ -67,6 +66,10 @@ def main():
     sh(f"niri msg output {d.TOP} scale 2; sleep 3"); look("5-scale-2", False); look("5b-new-window")
     sh(f"niri msg output {d.TOP} scale 2.25; sleep 3"); look("6-scale-back", False); look("6b-new-window")
     restart(); look("7-restarted")
+    quiet("settings put global thorscreen Confirm"); d.touch("top", 0.6, 0.62); time.sleep(6); picture("8-prompt")
+    print("RESULT prompt:", [w["app_id"] for w in d.windows()], flush=True)
+    quiet("input text 1205; input keyevent 66"); time.sleep(4); print("RESULT", quiet("logcat -d -s thorcheck | tail -5"), flush=True)
+    print("RESULT Android's processes", quiet("pidof surfaceflinger; cat /data/waydroid_hwc_wayland_error.txt"), flush=True)
 
 
 main()
