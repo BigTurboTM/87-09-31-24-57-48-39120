@@ -1,0 +1,407 @@
+#!/usr/bin/python3 -I
+"""Let Android apps find a phone nearby, so that they can use the passkeys on it.
+
+An app shows a QR code, and the phone that scanned it sends out a short Bluetooth
+message to prove that it is here. Everything else goes through the internet. So this
+only passes on that one kind of message. Linux keeps the Bluetooth adapter and all of
+its devices, and Android never learns about any other device.
+
+Android has its own Bluetooth software, which wants to talk to a chip. This plays the
+part of that chip, one that can't do anything but listen, and asks BlueZ to do so.
+It needs root to talk to Android. thor-android-bluetooth.service runs it.
+
+Usage: android-bluetooth [prepare]
+  prepare   put the files that Android needs in place, before it starts
+"""
+
+import configparser
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import time
+
+DATA = pathlib.Path(os.environ.get("THOR_WAYDROID_DIR", "/var/lib/waydroid"))
+FILES = pathlib.Path(os.environ.get("THOR_ANDROID_FILES", "/usr/share/thor/android"))
+ATTACH = os.environ.get("THOR_ATTACH", "lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/sh").split()
+# Our copy of Android's Bluetooth app only fits the Android that it was built with.
+BUILD = "TQ3A.230901.001"
+APEX = "system/apex/com.android.btservices"
+APP = f"{APEX}/app/Bluetooth@{BUILD}/Bluetooth.apk"
+LIBRARY = f"{APEX}/lib64/libbluetooth_jni.so"
+
+# The two kinds of message from a phone that scanned a passkey's QR code.
+PASSKEY = {"0000fff9-0000-1000-8000-00805f9b34fb": 0xFFF9, "0000fde2-0000-1000-8000-00805f9b34fb": 0xFDE2}
+# Google's services listen now and then all day, for other things. Someone who waits for
+# a passkey listens all the time.
+BUSY = 0.5
+# Android stops and starts listening whenever something about it changes.
+LINGER = 5
+# Closing the lid turns Bluetooth off for a while.
+SETTLE = 5
+
+HCI = "android.hardware.bluetooth@1.0::IBluetoothHci"
+CALLBACKS = "android.hardware.bluetooth@1.0::IBluetoothHciCallbacks"
+
+
+class Chip:
+    """A Bluetooth chip that can listen, as far as Android can tell."""
+
+    # What each command answers after its status. All others only answer with a status.
+    ANSWERS = {
+        0x0C12: bytes(2),  # Delete Stored Link Key
+        0x0C14: b"Thor".ljust(248, b"\0"),  # Read Local Name
+        0x0C23: bytes(3),  # Read Class of Device
+        0x0C25: b"\x60\0",  # Read Voice Setting
+        0x1001: b"\x09\0\0\x09\xff\xff\0\0",  # Read Local Version: Bluetooth 5.0
+        0x1003: b"\xff\xfe\x8f\xfe\xdb\xff\x7b\x87",  # Read Local Supported Features
+        0x1004: b"\0\0\xff\xfe\x8f\xfe\xdb\xff\x7b\x87",  # The same, page 0 of 0
+        0x1005: b"\xa0\x02\xff\x08\0\x01\0",  # Read Buffer Size
+        0x1009: bytes.fromhex("010000000002"),  # Read BD_ADDR: 02:00:00:00:00:01
+        0x2002: b"\xfb\0\x06",  # LE Read Buffer Size
+        0x2003: b"\x01" + bytes(7),  # LE Read Local Supported Features
+        0x2007: b"\0",  # LE Read Advertising Channel Tx Power
+        0x200F: b"\x10",  # LE Read Filter Accept List Size
+        0x201C: b"\xff" * 5 + bytes(3),  # LE Read Supported States
+    }
+    # Commands for connections. They are refused, in the form that Android waits for.
+    REFUSED = {0x0401, 0x0405, 0x0406, 0x0411, 0x0419, 0x041B, 0x041C, 0x041D, 0x200D, 0x2013, 0x2016, 0x2019}
+    UNKNOWN, DISALLOWED = 0x01, 0x0C
+
+    def __init__(self, listen):
+        # Called with whether to listen.
+        self.listen = listen
+        self.scanning = False
+        self.duty = 0.0
+
+    @staticmethod
+    def commands():
+        """The list of the commands that there are. Without the newer ones, Android uses
+        the old and simple ones."""
+        bits = bytearray(64)
+        for octet, mask in ((5, 0xC0), (14, 0xE8), (15, 0x02), (24, 0x60), (25, 0xF7), (26, 0xFF), (27, 0xFF), (28, 0x0F)):
+            bits[octet] = mask
+        return bytes(bits)
+
+    def command(self, packet):
+        """What the chip answers to a command."""
+        if len(packet) < 3:
+            return None
+        code, values = int.from_bytes(packet[:2], "little"), bytes(packet[3:3 + packet[2]])
+        if code in self.REFUSED:
+            return bytes((0x0F, 4, self.DISALLOWED, 1)) + packet[:2]
+        status = 0
+        if code == 0x0C03:  # Reset
+            self.scan(False)
+        elif code == 0x200B and len(values) >= 5:  # LE Set Scan Parameters
+            pause, window = int.from_bytes(values[1:3], "little"), int.from_bytes(values[3:5], "little")
+            self.duty = window / pause if pause else 0.0
+        elif code == 0x200C and values:  # LE Set Scan Enable
+            self.scan(values[0] == 1)
+        elif code == 0x2018:  # LE Rand
+            return self.done(packet, 0, os.urandom(8))
+        elif code == 0x1002:  # Read Local Supported Commands
+            return self.done(packet, 0, self.commands())
+        elif code >> 10 == 0x3F:  # The maker's own
+            status = self.UNKNOWN
+        return self.done(packet, status, self.ANSWERS.get(code, b"") if status == 0 else b"")
+
+    @staticmethod
+    def done(packet, status, values):
+        return bytes((0x0E, 4 + len(values), 1)) + packet[:2] + bytes((status,)) + values
+
+    def scan(self, on):
+        self.scanning = on
+        self.listen(on and self.duty >= BUSY)
+
+    @staticmethod
+    def report(address, random, strength, service, data):
+        """An LE Advertising Report of a message with this service data."""
+        message = bytes((3 + len(data), 0x16)) + service.to_bytes(2, "little") + data
+        if len(message) > 31:
+            return None
+        body = b"\x02\x01\x03" + bytes((1 if random else 0,)) + bytes.fromhex(address.replace(":", ""))[::-1]
+        body += bytes((len(message),)) + message + max(-127, min(20, strength)).to_bytes(1, "little", signed=True)
+        return bytes((0x3E, len(body))) + body
+
+
+def image(name):
+    """What a file in the installed Android holds."""
+    config = configparser.ConfigParser(strict=False)
+    config.read(DATA / "waydroid.cfg")
+    path = config.get("waydroid", "images_path", fallback=f"{DATA}/images")
+    return subprocess.run(["debugfs", "-R", f"cat /{name}", f"{path}/system.img"], capture_output=True, check=False).stdout
+
+
+# In Android's library: timerfd_create(CLOCK_BOOTTIME_ALARM, 0). The first instruction
+# sets the clock, the last one makes the call.
+ALARM = re.compile(rb"\x20\x01\x80\x52\xe1\x03\x1f\x2a(?:....)?(...[\x94-\x97])", re.DOTALL)
+
+
+def without_alarms(library):
+    """Android's Bluetooth uses timers that wake the Thor. It may not have these, and
+    would crash. The usual ones do, and don't wake it."""
+    library = bytearray(library)
+    calls = {}
+    for found in ALARM.finditer(library):
+        # The last 26 bits are the distance to what it calls, in instructions.
+        distance = int.from_bytes(found[1], "little") & 0x3FFFFFF
+        calls.setdefault((found.start(1) // 4 + distance) % (1 << 26), []).append(found.start())
+    # Nothing else is called like this three times.
+    timers = [places for places in calls.values() if len(places) == 3]
+    if len(timers) != 1 or any(place % 4 for place in timers[0]):
+        return None
+    for place in timers[0]:
+        library[place:place + 4] = b"\xe0\x00\x80\x52"  # CLOCK_BOOTTIME
+    return bytes(library)
+
+
+def prepare():
+    """Add what Android lacks, or take it away again if it doesn't fit."""
+    overlay = DATA / "overlay"
+    extra = [path.relative_to(FILES / "overlay") for path in (FILES / "overlay").rglob("*") if path.is_file()]
+    names = [APP, LIBRARY, *map(str, extra)]
+    said = image("system/build.prop").decode(errors="replace").splitlines()
+    fits = f"ro.system.build.id={BUILD}" in said
+    library = without_alarms(image(LIBRARY)) if fits else None
+    if library is None:
+        for name in names:
+            (overlay / name).unlink(missing_ok=True)
+        sys.exit("this is another Android than the one we know: it gets no Bluetooth")
+    files = [(FILES / "Bluetooth.apk").read_bytes(), library, *((FILES / "overlay" / name).read_bytes() for name in extra)]
+    for name, wanted in zip(names, files):
+        path = overlay / name
+        if not path.exists() or path.read_bytes() != wanted:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(wanted)
+            path.chmod(0o644)
+
+
+def android(command):
+    try:
+        return subprocess.run([*ATTACH, "-c", f"export PATH=/system/bin; {command}"], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=10, check=False).stdout.strip()
+    except subprocess.TimeoutExpired:
+        return ""
+
+
+class Radio:
+    """The real Bluetooth adapter, through BlueZ."""
+
+    def __init__(self, bus, glib, dbus, found, power):
+        self.bus, self.glib, self.dbus = bus, glib, dbus
+        # Called for each message from a phone, and when Bluetooth goes on or off.
+        self.found, self.power = found, power
+        self.path = None
+        self.listening = False
+        self.stopping = None
+        bus.add_signal_receiver(self.added, "InterfacesAdded", "org.freedesktop.DBus.ObjectManager", "org.bluez")
+        bus.add_signal_receiver(self.removed, "InterfacesRemoved", "org.freedesktop.DBus.ObjectManager", "org.bluez")
+        bus.add_signal_receiver(self.changed, "PropertiesChanged", "org.freedesktop.DBus.Properties", "org.bluez",
+                                path_keyword="path")
+        bus.watch_name_owner("org.bluez", self.owner)
+
+    def owner(self, name):
+        self.path, self.listening = None, False
+        if name:
+            try:
+                everything = self.bus.get_object("org.bluez", "/").GetManagedObjects(
+                    dbus_interface="org.freedesktop.DBus.ObjectManager")
+            except self.dbus.DBusException as error:
+                print(error, flush=True)
+                everything = {}
+            for path, interfaces in everything.items():
+                self.adapter(path, interfaces)
+        if self.path is None:
+            self.power(False)
+
+    def adapter(self, path, interfaces):
+        if self.path is None and "org.bluez.Adapter1" in interfaces:
+            self.path = path
+            self.power(bool(interfaces["org.bluez.Adapter1"].get("Powered")))
+
+    def added(self, path, interfaces):
+        self.adapter(path, interfaces)
+        self.device(path, interfaces.get("org.bluez.Device1", {}))
+
+    def removed(self, path, interfaces):
+        if path == self.path and "org.bluez.Adapter1" in interfaces:
+            self.path, self.listening = None, False
+            self.power(False)
+
+    def changed(self, interface, values, _gone, path):
+        if interface == "org.bluez.Adapter1" and path == self.path and "Powered" in values:
+            if not values["Powered"]:
+                self.listening = False
+            self.power(bool(values["Powered"]))
+        elif interface == "org.bluez.Device1":
+            self.device(path, values)
+
+    def device(self, path, values):
+        if not self.listening or not (messages := values.get("ServiceData")):
+            return
+        for uuid, data in messages.items():
+            if service := PASSKEY.get(str(uuid).lower()):
+                address = path.rpartition("/dev_")[2].replace("_", ":")
+                self.found(address, True, int(values.get("RSSI", -60)), service, bytes(data))
+
+    def call(self, method, *values, interface="org.bluez.Adapter1"):
+        try:
+            self.bus.get_object("org.bluez", self.path).get_dbus_method(method, interface)(*values)
+            return True
+        except self.dbus.DBusException as error:
+            print(f"{method}: {error}", flush=True)
+            return False
+
+    def turn_on(self):
+        if self.path:
+            self.call("Set", "org.bluez.Adapter1", "Powered", self.dbus.Boolean(True),
+                      interface="org.freedesktop.DBus.Properties")
+
+    def listen(self, on):
+        if self.stopping:
+            self.glib.source_remove(self.stopping)
+            self.stopping = None
+        if on and not self.listening and self.path:
+            # Every message, not only the first one from each phone.
+            self.call("SetDiscoveryFilter", self.dbus.Dictionary(
+                {"Transport": "le", "DuplicateData": self.dbus.Boolean(True)}, signature="sv"))
+            self.listening = self.call("StartDiscovery")
+            print("listening for a phone", flush=True)
+        elif not on and self.listening:
+            self.stopping = self.glib.timeout_add_seconds(LINGER, self.stop)
+
+    def stop(self):
+        self.stopping = None
+        if self.listening and self.path:
+            self.call("StopDiscovery")
+            print("stopped listening", flush=True)
+        self.listening = False
+        return False
+
+
+class Bluetooth:
+    """What Android's Bluetooth software talks to."""
+
+    def __init__(self, gbinder, glib, dbus, device):
+        self.gbinder, self.glib = gbinder, glib
+        self.android = self.remote = None
+        self.waiting = []
+        self.on = False
+        # Whether Android has started, and so follows the adapter.
+        self.started = False
+        self.settling = None
+        self.chip = Chip(lambda on: self.radio.listen(on))
+        self.radio = Radio(dbus.SystemBus(), glib, dbus, self.found, self.power)
+        self.manager = gbinder.ServiceManager(device, "hidl", "hidl")
+        self.service = self.manager.new_local_object(HCI, self.request)
+        self.manager.add_presence_handler(self.offer)
+        self.offer()
+
+    def offer(self):
+        if self.manager.is_present():
+            status = self.manager.add_service_sync("default", self.service)
+            print(f"offered to Android: {status}", flush=True)
+            self.started = False
+            self.glib.timeout_add_seconds(1, self.wait_for_android)
+
+    def wait_for_android(self):
+        if self.started:
+            return False
+        if android("getprop sys.boot_completed") != "1":
+            return True
+        self.started = True
+        self.follow()
+        return False
+
+    def power(self, on):
+        """Android's switch follows the one of Linux."""
+        self.on = on
+        if self.settling:
+            self.glib.source_remove(self.settling)
+        self.settling = self.glib.timeout_add_seconds(SETTLE, self.follow)
+
+    def follow(self):
+        self.settling = None
+        if self.started:
+            android(f"cmd bluetooth_manager {'enable' if self.on else 'disable'}")
+        return False
+
+    def request(self, request, code, _flags):
+        reader = request.init_reader()
+        if code == 1:  # initialize
+            self.remote = reader.read_object()
+            self.remote.add_death_handler(self.gone)
+            self.android = self.gbinder.Client(self.remote, CALLBACKS)
+            self.say(1, None)
+            # Someone turned Bluetooth on in Android, where an app asked for it.
+            if self.started and not self.on:
+                self.glib.idle_add(self.radio.turn_on)
+        elif code == 2:  # sendHciCommand
+            data = reader.read_hidl_vec1(1)
+            if data is not None and (answer := self.chip.command(bytes(data))):
+                self.say(2, answer)
+        elif code == 5:  # close
+            self.gone()
+        reply = self.service.new_reply()
+        reply.append_int32(0)
+        return reply, 0
+
+    def gone(self):
+        self.android = self.remote = None
+        self.waiting.clear()
+        self.chip.scan(False)
+
+    def found(self, *message):
+        if self.chip.scanning and (report := Chip.report(*message)):
+            self.say(2, report)
+
+    def say(self, code, data):
+        """Tell Android something, once it has its reply to what it is asking now."""
+        if not self.waiting:
+            self.glib.idle_add(self.deliver)
+        self.waiting.append((code, data))
+
+    def deliver(self):
+        while self.waiting and self.android:
+            code, data = self.waiting.pop(0)
+            request = self.android.new_request()
+            if data is None:
+                request.append_int32(0)
+            else:
+                request.init_writer().append_hidl_vec(data, len(data), 1)
+            _, status = self.android.transact_sync_reply(code, request)
+            if status:
+                print(f"Android didn't take it: {status}", flush=True)
+        self.waiting.clear()
+        return False
+
+
+def main():
+    import dbus
+    import dbus.mainloop.glib
+    import gbinder
+    from gi.repository import GLib
+
+    config = configparser.ConfigParser(strict=False)
+    config.read(DATA / "waydroid.cfg")
+    device = f"/dev/{config.get('waydroid', 'hwbinder', fallback='hwbinder')}"
+    # Waydroid makes this when it starts.
+    for _ in range(60):
+        if os.path.exists(device):
+            break
+        time.sleep(1)
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bluetooth = Bluetooth(gbinder, GLib, dbus, device)
+    GLib.MainLoop().run()
+    del bluetooth
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["prepare"]:
+        prepare()
+    elif sys.argv[1:]:
+        sys.exit(__doc__)
+    else:
+        main()
