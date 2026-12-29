@@ -30,9 +30,9 @@ FLINGER = "dumpsys media.audio_flinger | grep -E 'Stream volumes|Tracks|G db|  y
 def play(what):
     d.wait("Android is ready", READY.exists, 120)
     time.sleep(6)
-    sh(f"sudo cp /tmp/tone.wav {DATA}/tone.wav; sudo chmod 644 {DATA}/tone.wav")
+    sh(f"sudo cp /tmp/tone.opus {DATA}/tone.opus; sudo chmod 644 {DATA}/tone.opus")
     android("cmd media_session volume --stream 3 --get")
-    android("am start -a android.intent.action.VIEW -d file:///data/data/org.lineageos.eleven/tone.wav -t audio/x-wav"); time.sleep(6)
+    android("am start -a android.intent.action.VIEW -d file:///data/data/org.lineageos.eleven/tone.opus -t audio/ogg"); time.sleep(6)
     level(what); android(FLINGER); sh("pactl list sink-inputs | grep -E 'Specification|Volume|application.name|Mute'")
 
 
@@ -40,6 +40,7 @@ def main():
     begin()
     sh("pactl load-module module-null-sink sink_name=probe rate=48000; pactl set-default-sink probe; pactl set-sink-volume probe 100%")
     tone("/tmp/tone.wav")
+    sh("opusenc --quiet --bitrate 160 /tmp/tone.wav /tmp/tone.opus; ls -l /tmp/tone.*")
     subprocess.Popen(["paplay", "/tmp/tone.wav"]); time.sleep(2)
     level("played on the desktop itself"); sh("pkill paplay")
     sh("systemctl --user start thor-android", 90)
