@@ -74,7 +74,14 @@ def phone():
         if p.poll() is None or any("payload" in l for l in lines): return p
     return None
 
+def stay_awake():
+    """The desktop turns its screens off when nobody touches them."""
+    while True:
+        subprocess.run(["niri", "msg", "action", "power-on-monitors"], capture_output=True, check=False)
+        d.touch("top", 0.09, 0.65); time.sleep(45)
+
 def main():
+    threading.Thread(target=stay_awake, daemon=True).start()
     sh('sudo dnf5 -yq install tesseract python3-pillow', 200)
     begin()
     sh("sudo ln -sf /usr/bin/true /usr/bin/xdg-open")
@@ -121,16 +128,15 @@ cat $d/shared_prefs/{PKG}_preferences.xml"""
     if "webauthn" not in script("document.title + ' ' + location.href + ' ' + document.visibilityState + ' ' + document.hasFocus() + ' ' + !!window.PublicKeyCredential"): return
     script("PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(a => window.uv = a)"); time.sleep(3); script("'platform: ' + window.uv")
     known = "[{type: 'public-key', id: Uint8Array.from('KEY'.match(/../g), x => parseInt(x, 16)), transports: ['hybrid', 'internal']}]".replace("KEY", key)
-    for label, allow, verify in (("any", "[]", "discouraged"), ("known", known, "preferred"), ("pin", "[]", "preferred"), ("pinknown", known, "preferred")):
-        if label == "pin": print("LOCK", raw("locksettings set-pin 1357 2>&1; locksettings get-disabled; dumpsys lock_settings | grep -iE 'quality|type' | head -5"), flush=True); time.sleep(5)
-        if label != "any": print(raw(f"am start -a android.intent.action.VIEW -d https://webauthn.io/?{label} {PKG} 2>&1")); time.sleep(10)
+    print("LOCK", raw("locksettings set-pin 1357 2>&1"), flush=True); time.sleep(5)
+    for label, allow, verify in (("pin", "[]", "preferred"), ("known", known, "preferred")):
         if sign_in(label, allow, verify): break
-        if "waiting" in script("window.result"): raw("input keyevent BACK"); time.sleep(3)
+        script("window.stop.abort()"); time.sleep(3); picture(f"{label}-end")
     sh("journalctl -u thor-android-bluetooth -u fake-bluez -o cat --no-pager | tail -40")
     android("logcat -d -v time | grep -iE 'fido|cable|hybrid|passkey|bt_btm|le_scan|GattService|ScanManager' | grep -v 'BoundBrokerSvc\\|Phenotype' | tail -100")
 
 def sign_in(label, allow, verify):
-    script("""window.result = 'waiting'; h = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); navigator.credentials.get({publicKey: {rpId: 'webauthn.io', challenge: crypto.getRandomValues(new Uint8Array(32)), timeout: 290000, userVerification: 'VERIFY', allowCredentials: ALLOW}}).then(c => window.result = 'PASSKEY ' + c.id + ' ' + c.authenticatorAttachment + ' ' + h(c.response.authenticatorData) + ' ' + h(c.response.clientDataJSON) + ' ' + h(c.response.signature), e => window.result = 'ERROR ' + e); 1""".replace("ALLOW", allow).replace("VERIFY", verify))
+    script("""window.result = 'waiting'; window.stop = new AbortController(); h = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); navigator.credentials.get({signal: window.stop.signal, publicKey: {rpId: 'webauthn.io', challenge: crypto.getRandomValues(new Uint8Array(32)), timeout: 290000, userVerification: 'VERIFY', allowCredentials: ALLOW}}).then(c => window.result = 'PASSKEY ' + c.id + ' ' + c.authenticatorAttachment + ' ' + h(c.response.authenticatorData) + ' ' + h(c.response.clientDataJSON) + ' ' + h(c.response.signature), e => window.result = 'ERROR ' + e); 1""".replace("ALLOW", allow).replace("VERIFY", verify))
     done = set(); p = None; time.sleep(5)
     for n in range(8):
         time.sleep(3); texts = ui(); picture(f"{label}-{n}")
