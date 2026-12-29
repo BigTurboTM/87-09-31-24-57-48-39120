@@ -191,7 +191,7 @@ udevadm verify --no-summary /usr/lib/udev/rules.d/60-thor-dock.rules
 
 # --- Screens ---
 systemd-analyze verify /usr/lib/systemd/system/thor-{display-state,screen-check}.service
-systemd-analyze verify --user /usr/lib/systemd/user/thor-screen-fix.service
+XDG_RUNTIME_DIR=/tmp systemd-analyze verify --user /usr/lib/systemd/user/thor-screen-fix.service
 
 # --- Updates ---
 "$repo/build/own-updates.py" "$THOR_IMAGE" "$THOR_VERSION"
