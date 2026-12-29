@@ -43,7 +43,7 @@ SETTINGS = (
     # The prompts for an app that crashed or hangs belong to no app's window, so nobody would
     # see them, but they take every tap. An app that hangs is ended instead.
     "cmd settings put global hide_error_dialogs 1",
-    # Android has a volume of its own for media. It starts at a third, about 30 dB too quiet,
+    # Android has a volume of its own for media. It starts at 5 of 15, which takes 33 dB away,
     # and the desktop's volume is applied after it. At full, only the desktop's counts.
     "cmd media_session volume --stream 3 --set 15",
 )
