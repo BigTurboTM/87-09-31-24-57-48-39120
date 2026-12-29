@@ -213,7 +213,7 @@ To use a passkey from your phone in an Android app:
   3. In the app, choose to use a different device, then a different phone or tablet.
      Scroll down if the QR code is cut off, and scan it with the phone's camera.
 
-Android also needs a PIN for this.
+Android needs a PIN for this. It has the one of the Thor, see Settings, System.
 END
 }
 
