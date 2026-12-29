@@ -1,8 +1,8 @@
 diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
-index 230f1a7..e2d11e0 100644
+index f2a0f9f..7a0b7ce 100644
 --- a/niri-ipc/src/lib.rs
 +++ b/niri-ipc/src/lib.rs
-@@ -1708,6 +1708,21 @@ pub enum Event {
+@@ -1702,6 +1702,21 @@ pub enum Event {
          /// be converted to a `String` (e.g. contained invalid UTF-8 bytes).
          path: Option<String>,
      },
@@ -94,7 +94,7 @@ index b603dfc..bfc3634 100644
      fn replicate(&self) -> Vec<Event> {
          vec![Event::ConfigLoaded {
 diff --git a/src/input/mod.rs b/src/input/mod.rs
-index d394627..3a9bdd1 100644
+index aef45b2..d9ff074 100644
 --- a/src/input/mod.rs
 +++ b/src/input/mod.rs
 @@ -52,7 +52,7 @@ use self::spatial_movement_grab::SpatialMovementGrab;
@@ -138,7 +138,7 @@ index d394627..3a9bdd1 100644
          // Don't hide overlays if consumed by a11y, so that you can use the screen reader
          // navigation keys.
          if consumed_by_a11y {
-@@ -4150,6 +4161,11 @@ impl State {
+@@ -4148,6 +4159,11 @@ impl State {
          let serial = SERIAL_COUNTER.next_serial();
  
          let under = self.niri.contents_under(pos);
@@ -150,7 +150,7 @@ index d394627..3a9bdd1 100644
  
          let mod_key = self.backend.mod_key(&self.niri.config.borrow());
  
-@@ -4267,6 +4283,19 @@ impl State {
+@@ -4265,6 +4281,19 @@ impl State {
              self.niri.focus_layer_surface_if_on_demand(under.layer);
          };
  
@@ -170,7 +170,7 @@ index d394627..3a9bdd1 100644
          handle.down(
              self,
              under.surface,
-@@ -4300,7 +4329,21 @@ impl State {
+@@ -4298,7 +4327,21 @@ impl State {
                  serial,
                  time: evt.time_msec(),
              },
@@ -193,7 +193,7 @@ index d394627..3a9bdd1 100644
      }
      fn on_touch_motion<I: InputBackend>(&mut self, evt: I::TouchMotionEvent) {
          let Some(handle) = self.niri.seat.get_touch() else {
-@@ -4311,6 +4354,11 @@ impl State {
+@@ -4309,6 +4352,11 @@ impl State {
          };
          let slot = evt.slot();
  
@@ -205,7 +205,7 @@ index d394627..3a9bdd1 100644
          if let Some(output) = self.niri.screenshot_ui.selection_output().cloned() {
              let geom = self.niri.global_space.output_geometry(&output).unwrap();
              let mut point = (pos - geom.loc.to_f64())
-@@ -4359,6 +4407,8 @@ impl State {
+@@ -4357,6 +4405,8 @@ impl State {
          let Some(handle) = self.niri.seat.get_touch() else {
              return;
          };
@@ -215,10 +215,10 @@ index d394627..3a9bdd1 100644
      }
  
 diff --git a/src/ipc/client.rs b/src/ipc/client.rs
-index e8cf850..d572b48 100644
+index e00c30c..d14ed0f 100644
 --- a/src/ipc/client.rs
 +++ b/src/ipc/client.rs
-@@ -511,6 +511,12 @@ pub fn handle_msg(mut msg: Msg, json: bool) -> anyhow::Result<()> {
+@@ -497,6 +497,12 @@ pub fn handle_msg(mut msg: Msg, json: bool) -> anyhow::Result<()> {
                          let description = parts.join(" and ");
                          println!("Screenshot captured: {description}");
                      }
@@ -232,7 +232,7 @@ index e8cf850..d572b48 100644
                          println!("Casts changed: {casts:?}");
                      }
 diff --git a/src/ipc/server.rs b/src/ipc/server.rs
-index 48e2dab..7584dcf 100644
+index cbc482e..d9aab6d 100644
 --- a/src/ipc/server.rs
 +++ b/src/ipc/server.rs
 @@ -29,6 +29,7 @@ use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
@@ -243,7 +243,7 @@ index 48e2dab..7584dcf 100644
  
  use crate::backend::IpcOutputMap;
  use crate::input::pick_window_grab::PickWindowGrab;
-@@ -603,6 +604,7 @@ impl State {
+@@ -590,6 +591,7 @@ impl State {
          self.ipc_refresh_workspaces();
          self.ipc_refresh_windows();
          self.ipc_refresh_overview();
@@ -251,7 +251,7 @@ index 48e2dab..7584dcf 100644
      }
  
      fn ipc_refresh_workspaces(&mut self) {
-@@ -964,4 +966,33 @@ impl State {
+@@ -951,4 +953,32 @@ impl State {
          state.apply(event.clone());
          server.send_event(event);
      }
@@ -266,7 +266,6 @@ index 48e2dab..7584dcf 100644
 +        let mut in_use = false;
 +        let text_input = self.niri.seat.text_input();
 +        text_input.with_active_text_input(|_, _| in_use = true);
-+        let in_use = in_use || self.niri.is_android_text_field_in_use();
 +
 +        if state.in_use == in_use {
 +            return;
@@ -286,7 +285,7 @@ index 48e2dab..7584dcf 100644
 +    }
  }
 diff --git a/src/niri.rs b/src/niri.rs
-index 4c1a18c..6a7bc2e 100644
+index 4c1a18c..b2d7833 100644
 --- a/src/niri.rs
 +++ b/src/niri.rs
 @@ -19,7 +19,7 @@ use niri_config::{
@@ -298,15 +297,6 @@ index 4c1a18c..6a7bc2e 100644
  use smithay::backend::renderer::damage::OutputDamageTracker;
  use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
  use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
-@@ -179,7 +179,7 @@ use crate::utils::xwayland::satellite::Satellite;
- use crate::utils::{
-     center, center_f64, expand_home, get_monotonic_time, ipc_transform_to_smithay, is_mapped,
-     logical_output, make_screenshot_path, output_matches_name, output_size, panel_orientation,
--    send_scale_transform, write_png_rgba8, xwayland,
-+    send_scale_transform, with_toplevel_role, write_png_rgba8, xwayland,
- };
- use crate::window::mapped::MappedId;
- use crate::window::{InitialConfigureState, Mapped, ResolvedWindowRules, Unmapped, WindowRef};
 @@ -361,6 +361,10 @@ pub struct Niri {
      /// which passes it down through grabs, which decide what to do with it as they see fit.
      pub pointer_contents: PointContents,
@@ -334,34 +324,7 @@ index 4c1a18c..6a7bc2e 100644
  impl PointerVisibility {
      pub fn is_visible(&self) -> bool {
          matches!(self, Self::Visible)
-@@ -2260,6 +2273,26 @@ impl State {
- }
- 
- impl Niri {
-+    /// Android doesn't tell about its text fields, but has a window for its own keyboard while one
-+    /// is in use. See the commit handler, which keeps that from showing.
-+    pub fn is_android_text_field_in_use(&self) -> bool {
-+        let app_id = |toplevel| with_toplevel_role(toplevel, |role| role.app_id.clone());
-+        let has_keyboard = || {
-+            self.unmapped_windows.iter().any(|(surface, unmapped)| {
-+                is_mapped(surface)
-+                    && unmapped.window.toplevel().and_then(app_id).as_deref()
-+                        == Some("waydroid.InputMethod")
-+            })
-+        };
-+        matches!(self.keyboard_focus, KeyboardFocus::Layout { .. })
-+            && has_keyboard()
-+            && self
-+                .layout
-+                .focus()
-+                .and_then(|mapped| app_id(mapped.toplevel()))
-+                .is_some_and(|id| id.starts_with("waydroid."))
-+    }
-+
-     pub fn new(
-         config: Rc<RefCell<Config>>,
-         event_loop: LoopHandle<'static, State>,
-@@ -2613,6 +2646,8 @@ impl Niri {
+@@ -2613,6 +2626,8 @@ impl Niri {
              dnd_icon: None,
              pointer_contents: PointContents::default(),
              pointer_visibility: PointerVisibility::Visible,
