@@ -28,7 +28,7 @@ def keys(what):
     print(f"-- {what}:", android("dumpsys input | sed -n '/RecentQueue/,/PendingEvent/p' | grep Key | tail -4 | cut -c1-230"), flush=True)
 
 
-window = lambda: next((w for w in d.windows() if w["app_id"] == "waydroid.com.android.settings"), None)
+window = lambda: next((w for w in d.windows() if w["app_id"] == "waydroid.com.android.settings" and w["is_focused"]), None)
 is_open = lambda: d.niri("overview-state")["is_open"]
 sub = lambda: "SubSettings" in resumed()
 main_page = lambda: "com.android.settings/" in resumed() and not sub()
@@ -80,7 +80,14 @@ d.wait("in a window, the desktop has the controller", pathlib.Path("/run/thor-an
 d.pad(button, HOME, 1); d.wait("Home still opens the overview", is_open, 5)
 d.pad(button, HOME, 1); d.wait("and closes it", lambda: not is_open(), 5)
 # A text field, where Escape may be lost.
-android("am start -a android.settings.APP_SEARCH_SETTINGS"); time.sleep(4); print(resumed()); d.picture("a-search")
-d.pad(button, BACK, 1); time.sleep(2); print("after Back:", resumed()); d.picture("a-search-back")
+search = lambda: "SearchActivity" in resumed()
+def about(what):
+    print("--", what, [(w["app_id"], w["is_focused"]) for w in d.windows()], resumed()[:120], flush=True)
+    print(android("dumpsys input_method | grep -E 'mInputShown|mImeWindowVis|mBackDisposition|mWindowVisible|mDecorViewVisible' | head; dumpsys window | grep -E 'mCurrentFocus|mTopFocused'"), flush=True)
+for name, code in (("Back", BACK), ("Escape", B)):
+    android("am start -a android.settings.APP_SEARCH_SETTINGS"); time.sleep(4); d.picture("a-search"); about(f"search, for {name}")
+    for n in range(3):
+        d.pad(button, code, 1); time.sleep(2); about(f"{name} {n + 1}")
+        if not search(): break
 print(sh("systemctl --user stop thor-android; sleep 3; journalctl -b --no-pager -o cat | grep -i 'profile' | tail -5"))
 sys.exit(f"{len(d.failures)} checks failed" if d.failures else 0)
