@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import sys
-import time
 from zlib import crc32
 
 ART = Path(os.environ.get("THOR_ART", "/usr/share/thor/terminal-art"))
@@ -13,7 +12,11 @@ CHOICE = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "thor/ter
 WALLPAPER = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "pond-interface/wallpaper.json"
 # desktop/fastfetch.jsonc in the repository, with the colors it has there.
 DETAILS = Path(os.environ.get("THOR_DETAILS", "/usr/share/pond-interface/xdg/fastfetch/config.jsonc"))
-DETAILS_SKY = "a3797e"
+DETAILS_COLOR = "a3797e"
+# The same as defaultWallpaper in Pond's shell/settings/appearance/State.qml.
+DEFAULT_WALLPAPER = Path("/usr/share/pond-interface/wallpaper/included/steel ribbon.jpg")
+# For a wallpaper that can't be read.
+GREY = "b0b3b8"
 # The details show terminal-art.png. terminal-shell draws frame.png and passes details.jsonc to fastfetch.
 CACHE = HOME / ".cache/thor"
 USAGE = """usage: thor-art [mono|color]
@@ -23,10 +26,6 @@ USAGE = """usage: thor-art [mono|color]
 
 Without a choice, shows the current one.
 """
-# The second color of Pond's daylight sky, from the hour on.
-SKY = ((0, "514c50"), (4, "a3797e"), (6, "bf948a"), (8, "bca4a0"), (11, "b3b1bc"),
-       (14, "bdaba3"), (17, "bf948a"), (19, "a3797e"), (20, "62586b"), (22, "514c50"))
-
 
 def to_lab(rgb):
     """Oklab: Björn Ottosson, https://bottosson.github.io/posts/oklab/ (public domain)."""
@@ -79,23 +78,18 @@ def readable(lab):
 
 
 def wallpaper():
-    """The path of the wallpaper, or None for the daylight sky."""
+    """The path of the wallpaper, or None if there is none."""
     try:
         saved = json.loads(WALLPAPER.read_text())
         if saved.get("mode") == "custom" and os.path.isfile(saved["path"]):
             return saved["path"]
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
         pass
-    return None
-
-
-def sky():
-    hour = time.localtime().tm_hour
-    return next(color for start, color in reversed(SKY) if hour >= start)
+    return str(DEFAULT_WALLPAPER) if DEFAULT_WALLPAPER.is_file() else None
 
 
 def from_wallpaper(path):
-    """The terminal's color for a picture, or for the sky if it can't be read."""
+    """The terminal's color for a picture, or grey if it can't be read."""
     from PyQt6.QtCore import QSize, Qt
     from PyQt6.QtGui import QImage, QImageReader
     reader = QImageReader(path)
@@ -104,7 +98,7 @@ def from_wallpaper(path):
         reader.setScaledSize(size.scaled(QSize(192, 192), Qt.AspectRatioMode.KeepAspectRatio).expandedTo(QSize(1, 1)))
     image = reader.read()
     if image.isNull():
-        return from_sky(sky())
+        return from_hex(GREY)
     image = image.scaled(48, 48, transformMode=Qt.TransformationMode.SmoothTransformation)
     image = image.convertToFormat(QImage.Format.Format_RGB888)
     data, step = image.constBits().asstring(image.sizeInBytes()), image.bytesPerLine()
@@ -112,7 +106,7 @@ def from_wallpaper(path):
                                   for y in range(48) for x in range(48)]))
 
 
-def from_sky(color):
+def from_hex(color):
     return readable(to_lab(bytes.fromhex(color)))
 
 
@@ -135,7 +129,7 @@ def shades(color):
 
 
 def recolor(details, color):
-    for old, new in zip(shades(from_sky(DETAILS_SKY)), shades(color)):
+    for old, new in zip(shades(from_hex(DETAILS_COLOR)), shades(color)):
         details = details.replace(old, new)
     return details
 
@@ -146,14 +140,14 @@ def update():
     details = DETAILS.read_text()
     art, frame = (ART / f"{version}.png").read_bytes(), (ART / "frame.png").read_bytes()
     key = f"{version} {crc32(details.encode() + art + frame)} "
-    key += f"{path} {os.stat(path).st_mtime_ns}" if path else sky()
+    key += f"{path} {os.stat(path).st_mtime_ns}" if path else GREY
     seen = CACHE / "key"
     try:
         if seen.read_text() == key and (CACHE / "terminal-art.png").exists():
             return
     except OSError:
         pass
-    color = from_wallpaper(path) if path else from_sky(sky())
+    color = from_wallpaper(path) if path else from_hex(GREY)
     CACHE.mkdir(parents=True, exist_ok=True)
     for name, data in (("terminal-art.png", tint(art, color) if version == "mono" else art),
                        ("frame.png", tint(frame, color, shine=0)),

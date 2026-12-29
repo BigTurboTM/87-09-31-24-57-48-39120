@@ -15,7 +15,7 @@ git init -q "$work"
 cd "$work"
 git fetch -q --depth 1 https://github.com/bflycomputer/pond-interface "$POND_COMMIT"
 git checkout -q FETCH_HEAD
-git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup}.patch
+git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-wallpapers}.patch
 
 find . -name __pycache__ -prune -exec rm -r {} +
 rm wallpaper/included/*.jpg
@@ -33,6 +33,19 @@ cp "$repo/desktop/updates/State.qml" shell/updates/
 cp "$repo/desktop/updates/Page.qml" shell/settings/system/Updates.qml
 cp -r shell screenshot wallpaper config "$pond/"
 cp -r "$repo/desktop/deck" "$pond/shell/deck"
+# The backgrounds: ours, and the ones of Pond's that our list keeps.
+cp "$repo"/desktop/wallpapers/*.jpg "$pond/wallpaper/included/"
+cp "$repo/desktop/wallpapers/catalog.json" "$pond/wallpaper/"
+/usr/bin/python3 -I - "$pond/wallpaper" <<'PY'
+import json, pathlib, sys
+folder = pathlib.Path(sys.argv[1])
+listed = {picture["file"] for picture in json.loads((folder / "catalog.json").read_text())}
+there = {path.name for path in (folder / "included").iterdir()}
+if listed - there:
+    sys.exit(f"ERROR: no such background: {sorted(listed - there)}")
+for name in there - listed:
+    (folder / "included" / name).unlink()
+PY
 cp "$repo/desktop/game-mode.qml" "$pond/shell/"
 # Our theme, for the shell, the terminal, KDE's apps and GTK's.
 theme=$repo/desktop/theme

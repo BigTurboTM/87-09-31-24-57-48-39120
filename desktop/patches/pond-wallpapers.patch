@@ -1,0 +1,158 @@
+diff --git a/shell/settings/appearance/Panel.qml b/shell/settings/appearance/Panel.qml
+index 5805951..d60db4b 100644
+--- a/shell/settings/appearance/Panel.qml
++++ b/shell/settings/appearance/Panel.qml
+@@ -53,16 +53,12 @@ Settings.Modal {
+           objectName: "wallpaperTile" + index
+           width: grid.tileWidth
+           adding: !!modelData.adding
+-          dynamic: !!modelData.dynamic
+           title: modelData.title || ""
+           subtitle: modelData.subtitle || ""
+           source: modelData.thumbnail || modelData.url || ""
+-          selected: dynamic ? Appearance.State.wallpaperMode === "dynamic"
+-              : !adding && Appearance.State.wallpaperMode === "custom"
+-                  && Appearance.State.wallpaperPath === modelData.path
++          selected: !adding && Appearance.State.wallpaperPath === modelData.path
+           onClicked: {
+             if (adding) Appearance.State.pickWallpaper();
+-            else if (dynamic) Appearance.State.selectDynamic();
+             else Appearance.State.selectWallpaper(modelData.path);
+           }
+           onActiveFocusChanged: if (activeFocus) root.reveal(this)
+diff --git a/shell/settings/appearance/State.qml b/shell/settings/appearance/State.qml
+index 2e832a7..dffd1fd 100644
+--- a/shell/settings/appearance/State.qml
++++ b/shell/settings/appearance/State.qml
+@@ -7,9 +7,11 @@ import Quickshell.Io
+ 
+ Singleton {
+   id: root
+-  property string wallpaperMode: "dynamic"
+-  property string wallpaperPath: ""
+-  property string wallpaperUrl: ""
++  // Shown until the user chooses one, and when the chosen one is gone.
++  readonly property string defaultWallpaper: "/usr/share/pond-interface/wallpaper/included/steel ribbon.jpg"
++  readonly property string defaultWallpaperUrl: encodeURI("file://" + defaultWallpaper)
++  property string wallpaperPath: defaultWallpaper
++  property string wallpaperUrl: defaultWallpaperUrl
+   property var wallpapers: []
+   property bool wallpaperRefreshPending: false
+   property var display: ({})
+@@ -47,9 +49,9 @@ Singleton {
+     onLoaded: {
+       try {
+         const state = JSON.parse(text());
+-        root.wallpaperMode = state.mode === "custom" ? "custom" : "dynamic";
+-        root.wallpaperPath = state.path || "";
+-        root.wallpaperUrl = state.url || "";
++        const chosen = state.mode === "custom" && !!state.path && !!state.url;
++        root.wallpaperPath = chosen ? state.path : root.defaultWallpaper;
++        root.wallpaperUrl = chosen ? state.url : root.defaultWallpaperUrl;
+       } catch(e) { console.warn("Appearance wallpaper:", e); }
+     }
+   }
+@@ -141,7 +143,6 @@ Singleton {
+     action.running = true;
+   }
+   function applyWallpaper(args) { apply(args, "../wallpaper/control.py"); }
+-  function selectDynamic() { applyWallpaper(["set", "dynamic"]); }
+   function selectWallpaper(path) { applyWallpaper(["set", "custom", path]); }
+   function loadWallpapers() {
+     wallpaperRefreshPending = action.running || picker.running;
+diff --git a/shell/settings/appearance/WallpaperTile.qml b/shell/settings/appearance/WallpaperTile.qml
+index d7ed04b..924f622 100644
+--- a/shell/settings/appearance/WallpaperTile.qml
++++ b/shell/settings/appearance/WallpaperTile.qml
+@@ -1,12 +1,10 @@
+ import QtQuick
+ import Quickshell.Widgets
+-import Pond.Daylight as Daylight
+ import "../.." as Shell
+ 
+ Item {
+   id: root
+   property bool adding: false
+-  property bool dynamic: false
+   property bool selected: false
+   property string title
+   property string subtitle
+@@ -35,11 +33,6 @@ Item {
+       asynchronous: true
+       autoTransform: true
+     }
+-    Loader {
+-      anchors.fill: parent
+-      active: root.dynamic
+-      sourceComponent: Daylight.Sky {}
+-    }
+     Image {
+       visible: root.adding
+       x: (parent.width - width) / 2; y: parent.height / 2 - 24; width: 26; height: 26
+diff --git a/shell/shell.qml b/shell/shell.qml
+index 02b4e9a..dee8277 100644
+--- a/shell/shell.qml
++++ b/shell/shell.qml
+@@ -62,9 +62,10 @@ ShellRoot {
+       Deck.Pill { screen: modelData; output: modelData.name }
+       Wallpaper.Window {
+         screen: modelData
+-        custom: Appearance.State.wallpaperMode === "custom"
++        custom: true
+         dimmed: Theme.translucent && !Theme.glass
+         imageSource: Appearance.State.wallpaperUrl
++        fallback: Appearance.State.defaultWallpaperUrl
+       }
+       Settings.Window { menuScreen: modelData }
+     }
+diff --git a/wallpaper/control.py b/wallpaper/control.py
+index b97b4ad..dc2fb9a 100755
+--- a/wallpaper/control.py
++++ b/wallpaper/control.py
+@@ -126,8 +126,7 @@ def wallpapers():
+         atomic_write(CONFIG / "pond-interface/wallpaper.json", json.dumps(state) + "\n")
+     added = list(imported.values()) + list(discovered.values())
+     add_thumbnails(added + included)
+-    dynamic = {"dynamic": True, "title": "Daylight (dynamic)", "subtitle": "Changes through the day"}
+-    return dict(state, wallpapers=added + [dynamic] + included)
++    return dict(state, wallpapers=added + included)
+ 
+ 
+ def wallpaper(mode, path=""):
+diff --git a/wallpaper/desktop/Content.qml b/wallpaper/desktop/Content.qml
+index 8b68177..d54d09e 100644
+--- a/wallpaper/desktop/Content.qml
++++ b/wallpaper/desktop/Content.qml
+@@ -6,6 +6,10 @@ Rectangle {
+   property bool custom: false
+   property bool dimmed: false
+   property url imageSource: ""
++  // Shown when imageSource is gone.
++  property url fallback: ""
++  property bool lost: false
++  onImageSourceChanged: lost = false
+   property alias now: sky.now
+   property alias live: sky.live
+   readonly property bool ready: !custom || photo.status === Image.Ready
+@@ -23,7 +27,8 @@ Rectangle {
+     objectName: "wallpaperImage"
+     anchors.fill: parent
+     visible: !root.dimmed
+-    source: root.custom ? root.imageSource : ""
++    source: !root.custom ? "" : root.lost ? root.fallback : root.imageSource
++    onStatusChanged: if (status === Image.Error && !root.lost) Qt.callLater(() => root.lost = true)
+     sourceSize: Qt.size(Math.ceil(width * sky.pixelRatio), Math.ceil(height * sky.pixelRatio))
+     fillMode: Image.PreserveAspectCrop
+     asynchronous: true
+diff --git a/wallpaper/desktop/Window.qml b/wallpaper/desktop/Window.qml
+index 31a6fb7..bd09afc 100644
+--- a/wallpaper/desktop/Window.qml
++++ b/wallpaper/desktop/Window.qml
+@@ -6,6 +6,7 @@ PanelWindow {
+   property alias custom: background.custom
+   property alias dimmed: background.dimmed
+   property alias imageSource: background.imageSource
++  property alias fallback: background.fallback
+   property alias now: background.now
+   anchors { top: true; bottom: true; left: true; right: true }
+   color: "#0b101c"

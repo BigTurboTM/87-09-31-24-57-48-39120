@@ -1,0 +1,12 @@
+The backgrounds that we add to Pond's. catalog.json lists all that are installed, Pond's own included.
+
+steel ribbon.jpg
+    Ours: the background of the installer (installer/app), drawn as a still picture.
+
+arkville landscape_alexander h wyant.jpg
+    Alexander H. Wyant, Arkville Landscape, about 1890. The Cleveland Museum of Art, CC0.
+    https://clevelandart.org/art/1927.389
+
+a cottage in the woods_meindert hobbema.jpg
+    Meindert Hobbema, A Cottage in the Woods, about 1662. The Cleveland Museum of Art, CC0.
+    https://clevelandart.org/art/1942.641
