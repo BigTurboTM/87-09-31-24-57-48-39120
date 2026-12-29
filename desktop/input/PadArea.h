@@ -32,6 +32,8 @@ class PadArea : public QQuickItem, private PadOutput {
     Q_PROPERTY(bool readsText MEMBER m_readsText WRITE setReadsText)
     // Something else is shown in place of the letters.
     Q_PROPERTY(bool lettersHidden MEMBER m_lettersHidden WRITE setLettersHidden NOTIFY arranged)
+    // Digits in place of the letters, for a PIN. They have no symbols.
+    Q_PROPERTY(bool digits MEMBER m_digits WRITE setDigits NOTIFY arranged)
     // False leaves out the keys that do something here instead of typing.
     Q_PROPERTY(bool hasActions MEMBER m_hasActions WRITE setHasActions NOTIFY arranged)
 
@@ -76,6 +78,7 @@ public:
     void setPixelScale(qreal scale);
     void setReadsText(bool reads);
     void setLettersHidden(bool hidden);
+    void setDigits(bool digits);
     void setHasActions(bool has);
     void setPanes(const QList<QRectF> &panes);
     QVariantList keys() const { return m_keyMaps; }
@@ -183,7 +186,7 @@ private:
     QPointer<InputSink> m_output;
     qreal m_scale = 1, m_topScale = 1;
     QString m_words;
-    bool m_corrects = true, m_readsText = false, m_lettersHidden = false, m_hasActions = true, m_symbols = false, m_typing = false;
+    bool m_corrects = true, m_readsText = false, m_lettersHidden = false, m_digits = false, m_hasActions = true, m_symbols = false, m_typing = false;
     QTimer m_typingEnds;
 
     QList<Slot> m_slots;

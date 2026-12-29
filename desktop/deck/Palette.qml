@@ -85,8 +85,10 @@ PanelWindow {
       TextInput {
         id: field
         x: 52
-        anchors.verticalCenter: parent.verticalCenter
+        // As high as the row, so that a tap anywhere in it moves the text cursor.
         width: parent.width - x - 16
+        height: parent.height
+        verticalAlignment: TextInput.AlignVCenter
         clip: true
         color: Shell.Theme.colors.text
         selectionColor: Shell.PanelStyle.accentText

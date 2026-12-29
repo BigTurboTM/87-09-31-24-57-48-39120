@@ -193,33 +193,36 @@ def first_setup():
                               env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg"},
                               capture_output=True, text=True, check=False).stdout.strip()
 
-    def pin(digits):
-        for digit in digits:
-            row, column = (3, 1) if digit == "0" else divmod(int(digit) - 1, 3)
-            tap(570 + 84 * column, 173 + 62 * row)
-        tap(738, 359)
+    def pin(keys):
+        """On the bottom screen, where digits take the place of the letters. "<" is Bksp and "." is Enter."""
+        for key in keys:
+            row, column = divmod("123456789<0.".index(key), 3)
+            touch("bottom", 0.174 + 0.326 * column, 0.443 + 0.1555 * row)
 
-    first, second = (130, 396), (232, 396)
+    # The buttons are in the middle: one, or two of them.
+    only, second = (426, 435), (470, 435)
     wait("the first start opens the setup", lambda: layers(TOP).get("pond-setup") == "Overlay")
     if step() == "network":
         picture("0-network")
-        tap(*first)
+        tap(*only)
     wait("it asks for a name", lambda: step() == "name", 5)
     type_fast("alex", 250, 60)
+    # Close to the upper edge of the field, before the first letter.
+    tap(283, 182)
+    type_fast("b", 250, 60)
     picture("0-name")
     tap(*second)
     wait("and then for a PIN", lambda: step() == "pin", 10)
-    pin("1205")
+    pin("129<05")
     picture("0-pin")
+    pin(".")
     wait("twice", lambda: step() == "again", 5)
-    pin("1204")
+    pin("1204.")
     wait("two different ones don't count", lambda: step() == "pin", 5)
-    pin("1205")
-    pin("1205")
-    wait("the PIN is saved", lambda: step() == "end" and pathlib.Path("/var/lib/thor/pin").exists(), 15)
-    wait("the name too", lambda: pwd.getpwnam("armada").pw_gecos.lower() == "alex", 1)
-    picture("0-end")
-    tap(*first)
+    pin("1205.1205.")
+    wait("the PIN is saved", lambda: step() == "" and pathlib.Path("/var/lib/thor/pin").exists(), 15)
+    wait("the name too, with a letter where the field was tapped",
+         lambda: pwd.getpwnam("armada").pw_gecos.lower() == "balex", 1)
     wait("then the desktop is there", lambda: "pond-setup" not in layers(TOP), 5)
 
 
@@ -652,6 +655,8 @@ def main():
     down()
     picture("4-gamepad-settings")
     enter()
+    # Enter takes the way through niri and Back doesn't, so while the machine is busy, Back can be first.
+    time.sleep(1)
     back()
     time.sleep(1)
     wait("the d-pad and Enter went to a page in them, and Back only left that", settings, 1)

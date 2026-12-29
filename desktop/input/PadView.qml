@@ -12,6 +12,7 @@ Item {
   property alias corrects: area.corrects
   property alias readsText: area.readsText
   property alias lettersHidden: area.lettersHidden
+  property alias digits: area.digits
   property alias hasActions: area.hasActions
   property alias panes: area.panes
   property alias paneRadius: area.paneRadius
@@ -164,7 +165,7 @@ Item {
           verticalAlignment: Text.AlignVCenter
           font.family: root.fontFamily
           font.weight: Font.Medium
-          font.pixelSize: Math.max(1, Math.round((slot.modelData.named ? 3 : 5.2 * (1 - 0.4 * slot.swipe)) * area.unit))
+          font.pixelSize: Math.max(1, Math.round((slot.modelData.named ? 3 : (area.digits ? 5.6 : 5.2) * (1 - 0.4 * slot.swipe)) * area.unit))
           fontSizeMode: Text.HorizontalFit
           minimumPixelSize: 8
         }

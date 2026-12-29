@@ -4,7 +4,6 @@ import Quickshell
 import Quickshell.Wayland
 import "." as Deck
 import ".." as Shell
-import "../settings/system" as System
 import "../wifi" as Wifi
 
 // The first setup, one question at a time, over everything else on the top screen.
@@ -13,34 +12,36 @@ PanelWindow {
   id: root
   readonly property var account: Deck.Account
   readonly property string step: account.step
-  readonly property bool pins: ["old", "pin", "again"].includes(step)
+  readonly property bool pins: account.takesPin
+  readonly property var network: step === "network" ? account.network : null
+  readonly property bool lists: step === "zone" || step === "network" && !network && Wifi.State.enabled
+  readonly property bool fields: step === "name" || !!network || step === "old" && !pins
+  readonly property bool padHere: pins && !Deck.State.hasOwnScreen
 
-  readonly property var words: ({
-    network: {title: "Connect to Wi-Fi", text: "Android and updates come over it."},
-    zone: {title: "Where are you?", text: "Pick a city in your time zone."},
-    name: {title: account.first ? "What's your name?" : "Your name",
-      text: "It's only shown on this Thor."},
-    old: account.first
-      ? {title: "Your current password", text: "This account already has one. Type it on the keyboard once, and the PIN replaces it."}
-      : {title: "Your current PIN", text: ""},
-    pin: {title: account.first ? "Choose a PIN" : "Choose a new PIN",
-      text: "4 to 8 digits. It's your password on this Thor" + (account.android ? ", and unlocks passkeys in Android apps." : ".")},
-    again: {title: "Once more", text: "Enter the same PIN again."},
-    end: {title: account.name ? "Welcome, " + account.name : "Welcome",
-      text: account.android ? "Android sets itself up in the background with the same PIN, and tells you when it's ready." : "Everything is set up."}
-  })[step] ?? {title: "", text: ""}
+  readonly property string title: ({
+    network: network ? `Enter the password for “${network.ssid}”` : "Connect to Wi-Fi",
+    zone: "Pick your timezone",
+    name: "Pick an account name",
+    old: pins ? "Enter your current PIN" : "Enter your current password",
+    pin: !account.first && account.hasPin ? "Enter a new PIN" : "Enter a PIN",
+    again: "Enter your PIN again"
+  })[step] ?? ""
 
-  visible: account.shown
-  color: "#1B1B1C"
+  visible: account.shown || ribbon.opacity > 0
+  color: "transparent"
   anchors { left: true; right: true; top: true; bottom: true }
   WlrLayershell.layer: WlrLayer.Overlay
   WlrLayershell.namespace: "pond-setup"
-  WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+  WlrLayershell.keyboardFocus: account.shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
   WlrLayershell.exclusionMode: ExclusionMode.Ignore
+  // What is below gets the taps while this fades out.
+  mask: account.shown ? null : nothing
+  Region { id: nothing }
   // Otherwise it would take the taps on the on-screen keyboard.
   margins.bottom: Deck.Keyboard.height
 
   onStepChanged: Qt.callLater(focusStep)
+  onNetworkChanged: Qt.callLater(focusStep)
   onVisibleChanged: if (visible) Qt.callLater(focusStep)
   function focusStep() {
     guide.used = false;
@@ -48,11 +49,27 @@ PanelWindow {
     else sheet.forceActiveFocus();
   }
 
+  Deck.Ribbon {
+    id: ribbon
+    width: parent.width
+    // It stays as it is beside the on-screen keyboard.
+    height: root.screen?.height ?? parent.height
+    opacity: 0
+    readonly property bool wanted: root.account.shown
+    onWantedChanged: show()
+    Component.onCompleted: show()
+    function show() {
+      fade.stop();
+      if (wanted) opacity = 1;
+      else if (opacity > 0) fade.start();
+    }
+    NumberAnimation { id: fade; target: ribbon; property: "opacity"; to: 0; duration: 400; easing.type: Easing.InOutQuad }
+  }
+
   Item {
     id: sheet
-    anchors.centerIn: parent
-    width: Math.min(700, root.width - 48)
-    height: Math.min(400, root.height - 32)
+    anchors.fill: parent
+    visible: root.account.shown
     focus: true
     Keys.onPressed: event => {
       if (event.key === Qt.Key_Escape) root.account.back();
@@ -70,124 +87,201 @@ PanelWindow {
     }
     Deck.Guide { id: guide; area: sheet; start: part }
 
-    Column {
-      id: left
-      width: 300
-      anchors.top: parent.top
-      anchors.topMargin: 24
-      spacing: 10
-      Text {
-        objectName: "setupTitle"
-        width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
-        text: root.words.title
-        color: Shell.Theme.colors.text
-        font.family: Shell.Theme.titleFontFamily; font.weight: Font.DemiBold; font.pixelSize: 27; font.letterSpacing: -0.4
-      }
-      Text {
-        width: parent.width; wrapMode: Text.Wrap; visible: text !== ""
-        text: root.words.text
-        color: Shell.Theme.colors.text; opacity: 0.65
-        font.family: Shell.Theme.fontFamily; font.pixelSize: 15; lineHeight: 1.25
-      }
-      Text {
-        objectName: "setupError"
-        width: parent.width; wrapMode: Text.Wrap; visible: text !== ""
-        text: root.account.error || (root.step === "network" && Wifi.State.phase !== "idle" ? Wifi.State.statusText : "")
-        color: root.account.error || Wifi.State.phase === "failed" ? Shell.Theme.colors.errorText : Shell.Theme.colors.secondText
-        font.family: Shell.Theme.fontFamily; font.pixelSize: 14; lineHeight: 1.2
-      }
+    Text {
+      id: title
+      objectName: "setupTitle"
+      anchors.horizontalCenter: parent.horizontalCenter
+      // Higher up where the on-screen keyboard leaves less room.
+      y: root.padHere ? 36 : root.lists ? sheet.height < 400 ? 16 : note.visible ? 36 : 54
+          : root.step === "network" && !root.network ? 178 : Math.max(16, Math.min(112, sheet.height - 214))
+      width: Math.min(720, sheet.width - 48); height: 34
+      horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+      text: root.title; textFormat: Text.PlainText; elide: Text.ElideRight
+      fontSizeMode: Text.HorizontalFit; minimumPixelSize: 18
+      color: "white"
+      font.family: Shell.Theme.titleFontFamily; font.weight: Font.DemiBold; font.pixelSize: 27; font.letterSpacing: -0.4
     }
-    Row {
-      anchors.bottom: parent.bottom
-      anchors.bottomMargin: 24
-      spacing: 8
-      Button {
-        objectName: "setupBack"
-        visible: root.account.canGoBack
-        label: root.account.done.length ? "Back" : "Cancel"
-        onChosen: root.account.back()
-      }
-      Button {
-        objectName: "setupNext"
-        visible: !root.pins && root.step !== "zone"
-        primary: root.step !== "network" || root.account.online
-        ready: root.step !== "name" || !root.account.busy && (part.item?.text ?? "").trim() !== ""
-        label: root.step === "end" ? "Start" : root.step === "name" && !root.account.first ? "Save"
-            : root.step === "network" && !root.account.online ? "Skip for now" : "Continue"
-        onChosen: root.go()
-      }
-      Button {
-        objectName: "setupSkip"
-        visible: root.account.failed && root.account.first && root.step !== "network" && root.step !== "end"
-        label: "Skip for now"
-        onChosen: {
-          root.account.failed = false;
-          if (root.step === "zone") root.account.next();
-          else root.account.leave();
-        }
-      }
+    Text {
+      id: note
+      objectName: "setupError"
+      readonly property string error: root.account.error
+      anchors.horizontalCenter: parent.horizontalCenter
+      y: title.y + (root.fields ? 120 : 38)
+      height: 20
+      visible: text !== ""
+      text: error || (root.step === "pin" ? `${root.account.least} to ${root.account.most} digits` : "")
+      color: error ? Shell.Theme.colors.errorText : Qt.rgba(1, 1, 1, 0.86)
+      font.family: Shell.Theme.fontFamily; font.weight: error ? Font.Medium : Font.Normal; font.pixelSize: 15
     }
 
     Loader {
       id: part
+      anchors.left: parent.left
       anchors.right: parent.right
-      width: 320
-      height: parent.height
-      active: root.visible
-      sourceComponent: ({network: networkPart, zone: zonePart, name: namePart})[root.step] ?? (root.pins ? pinPart : null)
+      y: root.padHere ? 116 : root.pins ? title.y + (note.visible ? 84 : 60) : title.y + (root.lists ? note.visible ? 78 : 60 : root.fields ? 66 : 58)
+      height: buttons.y - y
+      active: root.account.shown
+      sourceComponent: ({network: root.network ? passwordPart : Wifi.State.enabled ? networkPart : offPart,
+        zone: zonePart, name: namePart, old: root.pins ? pinPart : oldPart, pin: pinPart, again: pinPart})[root.step] ?? null
+    }
+
+    Row {
+      id: buttons
+      anchors.horizontalCenter: parent.horizontalCenter
+      y: parent.height - 64
+      spacing: 10
+      Button {
+        objectName: "setupBack"
+        visible: root.account.canGoBack
+        label: root.account.done.length || root.network ? "Back" : "Cancel"
+        onChosen: root.account.back()
+      }
+      Button {
+        objectName: "setupSkip"
+        visible: root.step === "network" ? !root.network && !root.account.online : root.account.failed && root.account.first
+        label: "Skip"
+        onChosen: root.account.skip()
+      }
+      Button {
+        objectName: "setupNext"
+        visible: root.step === "network" ? !!root.network || root.account.online : root.step !== "zone"
+        main: true
+        ready: root.pins ? root.account.complete
+            : !root.account.busy && !(root.network && root.account.joining) && (!root.fields || (part.item?.text ?? "").trim() !== "")
+        label: root.network ? root.account.joining ? "Connecting…" : "Connect"
+            : root.step === "name" && !root.account.first ? "Save" : "Continue"
+        onChosen: root.go()
+      }
     }
   }
 
-  // Continue, for the button and for Enter.
+  // The last button, also for Enter.
   function go() {
+    const text = part.item?.text ?? "";
     if (pins) account.enter();
-    else if (step === "name") account.setName(part.item.text);
-    else if (step === "network" || step === "end") account.next();
+    else if (step === "name") account.setName(text);
+    else if (step === "old") account.enterPassword(text);
+    else if (network) account.join(network, text);
+    else if (step === "network" && account.online) account.next();
   }
 
-  component Button: Rectangle {
+  component Button: Item {
     id: button
     property string label
-    property bool primary: false
+    property bool main: false
     property bool ready: true
+    readonly property real radius: height / 2
     signal chosen
     function tap() { if (ready) chosen(); }
-    width: Math.max(96, text.width + 36); height: 40; radius: 12
-    color: press.pressed && ready ? Shell.PanelStyle.drawerHover : primary ? Shell.PanelStyle.accent : Shell.PanelStyle.drawerFill
-    opacity: ready ? 1 : 0.35
+    width: text.width + 44; height: 38
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: label
     Accessible.onPressAction: tap()
+    Deck.Glass { anchors.fill: parent; ribbon: ribbon; radius: button.radius; lift: press.pressed && button.ready ? 0.12 : 0 }
     Text {
       id: text
       anchors.centerIn: parent
       text: button.label
-      color: button.primary && !press.pressed ? Shell.PanelStyle.accentText : Shell.Theme.colors.text
-      font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 15
+      color: Qt.rgba(1, 1, 1, button.ready ? 1 : 0.38)
+      font.family: Shell.Theme.fontFamily; font.weight: button.main ? Font.DemiBold : Font.Medium; font.pixelSize: 14
     }
     MouseArea { id: press; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: button.tap() }
+  }
+
+  // Pages
+
+  component Field: Item {
+    id: entry
+    property alias text: field.text
+    property alias name: field.objectName
+    property alias password: field.password
+    function focusFirst() { field.focusEditor(); }
+    Deck.Glass { anchors.fill: field; ribbon: ribbon; radius: field.radius }
+    Shell.Field {
+      id: field
+      anchors.horizontalCenter: parent.horizontalCenter
+      width: 320; height: 44; radius: 12
+      color: "transparent"
+      textSize: 15
+      onAccepted: root.go()
+    }
+  }
+  Component {
+    id: namePart
+    Field { name: "setupName"; text: root.account.name }
+  }
+  Component {
+    id: oldPart
+    Field {
+      id: old
+      name: "setupOld"; password: true
+      Connections { target: root.account; function onErrorChanged() { if (root.account.error) old.text = ""; } }
+    }
+  }
+  Component {
+    id: passwordPart
+    Field {
+      id: secret
+      name: "setupWifiPassword"; password: true
+      Connections { target: root.account; function onRefused() { secret.text = ""; } }
+    }
   }
 
   Component {
     id: pinPart
     Item {
-      Deck.PinPad { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter }
+      Row {
+        anchors.horizontalCenter: parent.horizontalCenter
+        spacing: 14
+        Repeater {
+          // The least that it takes is there from the start.
+          model: Math.max(root.account.least, root.account.typed.length)
+          delegate: Rectangle {
+            required property int index
+            readonly property bool on: index < root.account.typed.length
+            width: 12; height: 12; radius: 6
+            color: on ? "white" : "transparent"
+            border.width: 1.5; border.color: Qt.rgba(1, 1, 1, on ? 1 : 0.55)
+          }
+        }
+      }
+      Loader {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 40
+        active: root.padHere
+        sourceComponent: Deck.PinPad { ribbon: ribbon }
+      }
     }
   }
 
   Component {
-    id: namePart
+    id: offPart
     Item {
-      readonly property alias text: field.text
-      function focusFirst() { field.focusEditor(); }
-      Shell.Field {
-        id: field
-        objectName: "setupName"
-        y: 24; width: parent.width
-        placeholderText: "Name"
-        Component.onCompleted: text = root.account.name
-        onAccepted: root.go()
+      Button {
+        objectName: "setupWifiOn"
+        anchors.horizontalCenter: parent.horizontalCenter
+        main: true
+        label: "Turn on Wi-Fi"
+        onChosen: Wifi.State.setWifiEnabled(true)
+      }
+    }
+  }
+
+  Component {
+    id: networkPart
+    Item {
+      Card {
+        model: Wifi.State.networks.filter(network => network.ssid)
+        hint: "Searching…"
+        delegate: Line {
+          required property var modelData
+          label: modelData.ssid
+          note: root.account.joining && root.account.asked?.ssid === modelData.ssid ? "Connecting…"
+              : modelData.connected ? "Connected" : modelData.known ? "Known" : modelData.locked ? "" : "Open"
+          bars: modelData.bars
+          onChosen: root.account.pick(modelData)
+        }
       }
     }
   }
@@ -197,15 +291,10 @@ PanelWindow {
     Item {
       readonly property string query: search.text.trim().toLowerCase()
       readonly property var rows: root.account.zones.filter(zone => (zone.search + " " + zone.id).toLowerCase().replace(/_/g, " ").includes(query))
-      function focusFirst() { search.focusEditor(); }
-      Shell.Field {
-        id: search
-        y: 24; width: parent.width
-        placeholderText: "Search"
-        onAccepted: if (parent.query && parent.rows.length) root.account.setZone(parent.rows[0].id)
-      }
-      List {
-        y: 76; width: parent.width; height: parent.height - y
+      function focusFirst() { search.forceActiveFocus(); }
+      Card {
+        visible: root.account.zones.length > 0
+        head: 46
         model: parent.rows
         delegate: Line {
           required property var modelData
@@ -213,84 +302,70 @@ PanelWindow {
           note: modelData.offset
           onChosen: root.account.setZone(modelData.id)
         }
+        Image {
+          x: 18; y: 12; width: 18; height: 18; sourceSize: Qt.size(54, 54)
+          source: Shell.Theme.icon("search.svg")
+          opacity: 0.85
+        }
+        Text {
+          x: 50; height: 42; verticalAlignment: Text.AlignVCenter
+          visible: !search.text
+          text: "Search"
+          color: Qt.rgba(1, 1, 1, 0.6)
+          font: search.font
+        }
+        TextInput {
+          id: search
+          objectName: "setupSearch"
+          x: 50; width: parent.width - x - 16; height: 42
+          verticalAlignment: TextInput.AlignVCenter
+          clip: true
+          // It needs no ring.
+          readonly property bool highlighted: true
+          activeFocusOnTab: true
+          color: "white"
+          selectionColor: Shell.PanelStyle.accentText
+          font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 15
+          inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+          onAccepted: if (parent.parent.query && parent.parent.rows.length) root.account.setZone(parent.parent.rows[0].id)
+        }
+        Rectangle { y: 41; width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.12) }
       }
     }
   }
 
-  Component {
-    id: networkPart
-    Item {
-      id: networks
-      // The one whose password is asked for.
-      property var chosen: null
-      function pick(network) {
-        chosen = null;
-        if (network.connected) root.account.next();
-        else if (network.enterprise && !network.known) root.account.error = "Networks with a user name are set up later, in the sidebar.";
-        else if (network.locked && !network.known) chosen = network;
-        else Wifi.State.connectNetwork(network.ssid, "", false);
-      }
-      List {
-        y: 24; width: parent.width; height: parent.height - y
-        visible: !networks.chosen
-        model: Wifi.State.enabled ? Wifi.State.networks.filter(network => network.ssid) : []
-        delegate: Line {
-          required property var modelData
-          label: modelData.ssid
-          note: modelData.connected ? "Connected" : modelData.known ? "Known" : modelData.locked ? "" : "Open"
-          bars: modelData.bars
-          onChosen: networks.pick(modelData)
-        }
-      }
-      Text {
-        y: 34; visible: !networks.chosen && Wifi.State.enabled && !Wifi.State.networks.length
-        text: "Looking for networks…"
-        color: Shell.Theme.colors.text; opacity: 0.65
-        font.family: Shell.Theme.fontFamily; font.pixelSize: 15
-      }
-      Line {
-        y: 24; width: parent.width
-        visible: !Wifi.State.enabled
-        label: "Wi-Fi is off"; note: "Turn on"
-        onChosen: Wifi.State.setWifiEnabled(true)
-      }
-      Column {
-        y: 24; width: parent.width; spacing: 10
-        visible: !!networks.chosen && Wifi.State.enabled
-        Line {
-          width: parent.width
-          label: networks.chosen?.ssid ?? ""
-          note: "Change"
-          bars: networks.chosen?.bars ?? 0
-          onChosen: networks.chosen = null
-        }
-        Shell.Field {
-          id: password
-          objectName: "setupWifiPassword"
-          width: parent.width; password: true
-          placeholderText: "Password"
-          onVisibleChanged: { text = ""; if (visible) focusEditor(); else sheet.forceActiveFocus(); }
-          onAccepted: join.tap()
-        }
-        Button {
-          id: join
-          primary: true
-          ready: password.text.length > 0 && Wifi.State.phase !== "connecting"
-          label: "Connect"
-          onChosen: Wifi.State.connectNetwork(networks.chosen.ssid, password.text, false)
-        }
-      }
+  // A list as high as its rows, up to what there is room for.
+  component Card: Item {
+    id: card
+    property alias model: list.model
+    property alias delegate: list.delegate
+    // What is above the rows takes this much.
+    property real head: 0
+    property string hint
+    readonly property real rows: list.count ? list.count * 42 : hint ? 42 : 0
+    anchors.horizontalCenter: parent.horizontalCenter
+    width: 340
+    height: Math.min(parent.height - 9, head + rows + (rows ? 12 : -4))
+    Deck.Glass { anchors.fill: parent; ribbon: ribbon; radius: 14 }
+    ListView {
+      id: list
+      x: 6; y: card.head + (card.head ? 0 : 1)
+      width: parent.width - 12; height: card.height - y - 1
+      topMargin: card.head ? 2 : 5; bottomMargin: 5
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+      // The guide moves through it.
+      keyNavigationEnabled: false
+      onCountChanged: if (!moving) positionViewAtBeginning()
+      Shell.ScrollWheel { view: list }
     }
-  }
-
-  component List: ListView {
-    id: list
-    clip: true
-    boundsBehavior: Flickable.StopAtBounds
-    spacing: 2
-    // The guide moves through it.
-    keyNavigationEnabled: false
-    Shell.ScrollWheel { view: list }
+    Text {
+      x: 18; y: 6; height: 42; verticalAlignment: Text.AlignVCenter
+      visible: !list.count && !card.head
+      text: card.hint
+      color: "#E0E2E6"
+      font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+    }
   }
   component Line: Rectangle {
     id: line
@@ -300,25 +375,25 @@ PanelWindow {
     signal chosen
     function tap() { chosen(); }
     width: ListView.view?.width ?? 0
-    height: 42; radius: 10
-    color: press.pressed ? Shell.PanelStyle.drawerHover : Shell.PanelStyle.controlFill
+    height: 42; radius: 9
+    color: Qt.rgba(1, 1, 1, press.pressed ? 0.12 : 0)
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: label
     Accessible.onPressAction: tap()
-    Wifi.SignalIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; visible: line.bars > 0; bars: line.bars }
+    Wifi.SignalIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; visible: line.bars > 0; bars: line.bars }
     Text {
-      x: line.bars > 0 ? 42 : 14
+      x: line.bars > 0 ? 44 : 12
       width: note.x - x - 8; anchors.verticalCenter: parent.verticalCenter
       text: line.label; textFormat: Text.PlainText; elide: Text.ElideRight
-      color: Shell.Theme.colors.text
+      color: "white"
       font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 15
     }
     Text {
       id: note
-      x: parent.width - width - 14; anchors.verticalCenter: parent.verticalCenter
+      x: parent.width - width - 12; anchors.verticalCenter: parent.verticalCenter
       text: line.note
-      color: Shell.Theme.colors.secondText; opacity: 0.8
+      color: "#E0E2E6"
       font.family: Shell.Theme.fontFamily; font.pixelSize: 13
     }
     MouseArea { id: press; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: line.tap() }
