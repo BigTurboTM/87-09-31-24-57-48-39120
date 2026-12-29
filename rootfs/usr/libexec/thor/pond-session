@@ -53,12 +53,6 @@ write_device_config() {
         echo "    match app-id=r\"^waydroid\\.\""
         echo "    open-maximized-to-edges false"
         echo "}"
-        echo
-        echo "// Android's own prompts, see desktop/android/prompts.c. They use its whole screen."
-        echo "window-rule {"
-        echo "    match app-id=r\"^waydroid\\.prompt$\""
-        echo "    open-fullscreen true"
-        echo "}"
     } >"$file.new"
     mv -f "$file.new" "$file"
 }
