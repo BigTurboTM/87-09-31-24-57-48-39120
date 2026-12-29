@@ -677,6 +677,37 @@ def main():
     time.sleep(1)
     reported("after the game, the controller works again", lambda got: got == "\r", enter)
 
+    # A stand-in for a full-screen Android app, which reads the controller itself.
+    android = HOME / "typed-android"
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty", "--class", "waydroid.org.example.app", "-o", "background_opacity=1",
+                    "sh", "-c", f"stty raw -echo; cat > {android}"], check=True, stdout=subprocess.DEVNULL)
+    wait("an Android app opens", lambda: niri("focused-window")["app_id"] == "waydroid.org.example.app" and android.exists(), 30)
+    app = niri("focused-window")["id"]
+    subprocess.run(["niri", "msg", "action", "fullscreen-window", "--id", str(app)], check=False)
+    time.sleep(1)
+
+    def buttons(profile):
+        """What android-windows does, with an Android to talk to."""
+        subprocess.run(["sudo", "busctl", "call", "org.shadowblip.InputPlumber", "/org/shadowblip/InputPlumber/CompositeDevice0",
+                        "org.shadowblip.Input.CompositeDevice", "LoadProfilePath", "s", profile], check=False)
+
+    buttons("/usr/share/thor/android-buttons.yaml")
+    enter()
+    wait("a full-screen Android app has the controller for itself", lambda: not android.read_bytes(), 1)
+    home()
+    wait("but Home opens the overview over it", is_open, 5)
+    back()
+    wait("and Back closes that", lambda: not is_open(), 5)
+    back()
+    time.sleep(1)
+    wait("Back goes to the app and types nothing else", lambda: not is_open() and not android.read_bytes(), 1)
+    subprocess.run(["sudo", "/usr/libexec/thor/android-windows", "stopped"], check=False)
+    subprocess.run(["pkill", "-f", "waydroid.org.example.app"], check=False)
+    wait("it closes", lambda: app not in [w["id"] for w in windows()], 5)
+    subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
+    time.sleep(1)
+    reported("after it, Back is the previous page again", lambda got: got == "\x1b[1;3D", back)
+
     reported("the Apps key brings the letters back too", lambda got: got == "e", tap(*apps), tap(*apps), tap(*e))
 
     def on_bottom():
