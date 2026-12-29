@@ -613,6 +613,16 @@ def main():
     reported("the right trigger clicks", lambda got: got.count(left) == 2 and got.endswith("m"), lambda: pad(stick, 5, 1408))
     reported("the left trigger right-clicks", lambda got: got.count(right) == 2 and left not in got, lambda: pad(stick, 2, 1408))
 
+    touch("top", 0.5, 0.5)
+    cursor = lambda: niri("output-under-cursor")
+    wait("a touch on the top screen puts the mouse away", lambda: cursor() is None, 1)
+    # Just past the dead zone, as a stick that drifts or a hand that shakes.
+    for value in (160, 200):
+        pad(stick, 0, value, 0.5)
+        wait("a stick that hardly moves leaves it away", lambda: cursor() is None, 1)
+    pad(stick, 0, 900, 0.3)
+    wait("and one that is pushed brings it back", lambda: cursor() == TOP, 1)
+
     is_open = lambda: niri("overview-state")["is_open"]
     select()
     wait("Select opens the overview", is_open, 5)
