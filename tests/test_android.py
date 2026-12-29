@@ -18,6 +18,7 @@ REPO = Path(__file__).resolve().parent.parent
 TOOL = REPO / "rootfs/usr/bin/thor-android"
 WINDOWS = REPO / "rootfs/usr/libexec/thor/android-windows"
 PIN = REPO / "rootfs/usr/libexec/thor/android-pin"
+MANIFEST = REPO / "rootfs/usr/libexec/thor/android-manifest"
 SLEEP = REPO / "rootfs/usr/lib/systemd/system-sleep/46-thor-android"
 BLUETOOTH = REPO / "rootfs/usr/libexec/thor/android-bluetooth"
 SETUP = REPO / "rootfs/usr/libexec/thor/android-setup"
@@ -188,6 +189,42 @@ while read -r line; do eval "${{line/export PATH=*bin; /}}"; done
         self.wait(lambda: not self.gamepad_withheld.exists())
         self.send("WindowClosed", id=2)
         self.wait(self.gamepad_withheld.exists)
+
+
+class ManifestTest(Case):
+    OMX = """    <hal format="hidl">
+        <name>android.hardware.media.omx</name>
+        <fqname>@1.0::IOmx/default</fqname>
+    </hal>
+"""
+    REST = """<manifest version="1.0">
+    <hal format="hidl">
+        <name>android.hardware.light</name>
+    </hal>
+%s    <hal format="hidl">
+        <name>android.hardware.power</name>
+    </hal>
+</manifest>
+"""
+
+    def given(self, services, omx=OMX):
+        self.put("list", self.REST % omx)
+        self.put("services", services)
+        self.put("bin/debugfs", f"#!/bin/bash\n[[ $3 == {self.root}/images/vendor.img ]] || exit 1\n"
+                                f"[[ $2 == cat* ]] && cat {self.root}/list || cat {self.root}/services\n", 0o755)
+        subprocess.run([MANIFEST], check=True, env={**os.environ, "PATH": f"{self.root}/bin:{os.environ['PATH']}",
+                                                    "THOR_WAYDROID_DIR": str(self.root)})
+        ours = self.root / "overlay/vendor/etc/vintf/manifest.xml"
+        return ours.read_text() if ours.exists() else None
+
+    def test_takes_the_missing_video_service_off_the_list(self):
+        self.assertEqual(self.given("/power/"), self.REST % "")
+
+    def test_goes_back_to_androids_own_list(self):
+        self.given("/power/")
+        self.assertIsNone(self.given("/android.hardware.media.omx@1.0-service/"))
+        self.given("/power/")
+        self.assertIsNone(self.given("/power/", omx=""))
 
 
 class PinTest(Case):
