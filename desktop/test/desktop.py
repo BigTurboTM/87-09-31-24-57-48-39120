@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import pathlib
+import pwd
 import struct
 import subprocess
 import sys
@@ -172,6 +173,47 @@ def start():
     }
     log = open(RESULTS / "session.log", "w", encoding="utf-8")
     return subprocess.Popen(["/usr/libexec/thor/pond-session"], env=env, stdout=log, stderr=log)
+
+
+def first_setup():
+    """The first start asks for a name and a PIN before anything else."""
+    # In the layout of the top screen, 853 x 480.
+    def tap(x, y):
+        touch("top", x / 853, y / 480)
+
+    def step():
+        return subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "account", "step"],
+                              env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg"},
+                              capture_output=True, text=True, check=False).stdout.strip()
+
+    def pin(digits):
+        for digit in digits:
+            row, column = (3, 1) if digit == "0" else divmod(int(digit) - 1, 3)
+            tap(570 + 84 * column, 173 + 62 * row)
+        tap(738, 359)
+
+    first, second = (130, 396), (232, 396)
+    wait("the first start opens the setup", lambda: layers(TOP).get("pond-setup") == "Overlay")
+    if step() == "network":
+        picture("0-network")
+        tap(*first)
+    wait("it asks for a name", lambda: step() == "name", 5)
+    type_fast("alex", 250, 60)
+    picture("0-name")
+    tap(*second)
+    wait("and then for a PIN", lambda: step() == "pin", 10)
+    pin("1205")
+    picture("0-pin")
+    wait("twice", lambda: step() == "again", 5)
+    pin("1204")
+    wait("two different ones don't count", lambda: step() == "pin", 5)
+    pin("1205")
+    pin("1205")
+    wait("the PIN is saved", lambda: step() == "end" and pathlib.Path("/var/lib/thor/pin").exists(), 15)
+    wait("the name too", lambda: pwd.getpwnam("armada").pw_gecos.lower() == "alex", 1)
+    picture("0-end")
+    tap(*first)
+    wait("then the desktop is there", lambda: "pond-setup" not in layers(TOP), 5)
 
 
 def reflection():
@@ -396,7 +438,8 @@ def main():
     wait("the sidebar is on the top screen", lambda: "pond-sidebar" in layers(TOP))
     wait("the keyboard is on the bottom screen", lambda: layers(BOTTOM).get("pond-deck") == "Top")
     wait("the sidebar is only on the top screen", lambda: "pond-sidebar" not in layers(BOTTOM))
-    time.sleep(4)
+    first_setup()
+    time.sleep(2)
     picture("1-start")
 
     def playstation():

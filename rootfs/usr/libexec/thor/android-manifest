@@ -1,0 +1,45 @@
+#!/usr/bin/python3 -I
+"""Take a video service off Android's list that isn't there.
+
+Waydroid's Android without 32-bit apps promises Android's old video service, which only
+exists as a 32-bit program. Whoever asks for it waits forever: every app that plays a
+video, and Android's media storage, which does so at its start. The shared storage of all
+apps then doesn't work, and Android's screen lock blocks everything while it opens.
+Android has newer video programs, and uses those once the old one isn't on the list.
+
+thor-android-windows.service runs this before Android starts."""
+
+import configparser
+import os
+import re
+import subprocess
+from pathlib import Path
+
+DATA = Path(os.environ.get("THOR_WAYDROID_DIR", "/var/lib/waydroid"))
+LIST = "etc/vintf/manifest.xml"
+SERVICE = re.compile(r"[ \t]*<hal\b(?:(?!</hal>).)*<name>android\.hardware\.media\.omx</name>.*?</hal>\n?", re.DOTALL)
+
+
+def ask(command):
+    """Look into the part of Android that belongs to the device."""
+    config = configparser.ConfigParser(strict=False)
+    config.read(DATA / "waydroid.cfg")
+    path = config.get("waydroid", "images_path", fallback=f"{DATA}/images")
+    return subprocess.run(["debugfs", "-R", command, f"{path}/vendor.img"], capture_output=True, text=True, check=False).stdout
+
+
+def main():
+    # Laid over Android's own file.
+    ours = DATA / "overlay/vendor" / LIST
+    theirs = ask(f"cat /{LIST}")
+    wanted = SERVICE.sub("", theirs)
+    if wanted == theirs or "media.omx" in ask("ls -p /bin/hw"):
+        ours.unlink(missing_ok=True)
+    elif not ours.exists() or ours.read_text(encoding="utf-8") != wanted:
+        ours.parent.mkdir(parents=True, exist_ok=True)
+        ours.write_text(wanted, encoding="utf-8")
+        ours.chmod(0o644)
+
+
+if __name__ == "__main__":
+    main()

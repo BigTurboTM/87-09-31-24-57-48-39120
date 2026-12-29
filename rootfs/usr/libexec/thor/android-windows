@@ -28,6 +28,7 @@ ASK_FOR_ID = 20
 # Waydroid's own shell, as sqlite3 needs all of Android's environment.
 ID = ("waydroid", "shell", "--", "sh", "-c", "sqlite3 /data/data/com.google.android.gsf/databases/gservices.db "
       "'select value from main where name = \"android_id\";'")
+PIN = os.environ.get("THOR_ANDROID_PIN", "/usr/libexec/thor/android-pin")
 SETTINGS = (
     # The desktop has a keyboard. niri hides the empty window that Android's own still has.
     "cmd settings put secure show_ime_with_hard_keyboard 0",
@@ -325,6 +326,11 @@ def main():
         if said := android.run(setting):
             print(said, flush=True)
     screen(android)
+    # No app opens before the screen lock is open.
+    try:
+        subprocess.run([PIN], stdin=subprocess.DEVNULL, timeout=120, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print("the PIN:", type(error).__name__, flush=True)
     events = desktop("EventStream")
     windows = Windows(android)
     windows.clipboard.describe()

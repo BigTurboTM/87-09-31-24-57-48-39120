@@ -14,6 +14,9 @@ usermod -aG video,render,input,wheel armada 2>/dev/null || true
 echo 'armada ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/zz-test
 chmod 0440 /etc/sudoers.d/zz-test
 
+# So that the first setup only asks for a name and a PIN.
+ln -sf ../usr/share/zoneinfo/Europe/Berlin /etc/localtime
+
 # The card with three connectors, and any other one, which niri has to ignore.
 for card in /dev/dri/card*; do
     connectors=("/sys/class/drm/${card##*/}"-Virtual-*)

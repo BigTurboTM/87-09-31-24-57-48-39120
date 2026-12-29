@@ -11,6 +11,8 @@ Type=exec
 RuntimeDirectory=thor-android
 # Android gets the controller only for a full-screen window.
 ExecStartPre=/usr/bin/touch /run/thor-android/no-gamepad
+# Android starts without this too, but hangs in places.
+ExecStartPre=-/usr/libexec/thor/android-manifest
 ExecStart=/usr/libexec/thor/android-windows
 # Home and Back are the controller's own again.
 ExecStopPost=/usr/libexec/thor/android-windows stopped
