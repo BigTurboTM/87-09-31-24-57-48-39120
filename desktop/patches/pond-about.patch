@@ -1,0 +1,52 @@
+diff --git a/shell/settings/information/Panel.qml b/shell/settings/information/Panel.qml
+index f741c0a..2a03544 100644
+--- a/shell/settings/information/Panel.qml
++++ b/shell/settings/information/Panel.qml
+@@ -15,6 +15,17 @@ Settings.Modal {
+   readonly property int pitch:Shell.Theme.glass ? 36 : 52
+   onBackRequested:Settings.State.back()
+   Keys.onEscapePressed:Settings.State.back()
++  // The controller goes from the map to what is below it, and back.
++  onActiveFocusChanged:if (activeFocus) map.forceActiveFocus()
++  Deck.ControllerMap {
++    id:map
++    objectName:"controllerMap"
++    // The page starts with only this.
++    x:Settings.Style.pageInset; width:root.width-2*x; height:root.scrollItem.height
++    activeFocusOnTab:true
++    // It needs no ring.
++    readonly property bool highlighted:true
++  }
+   readonly property var rows: [
+     {key:"os", label:"OS", y:92, line:130},
+     {key:"host", label:"Host", y:144, line:184},
+@@ -30,7 +41,7 @@ Settings.Modal {
+       id:row
+       required property var modelData
+       required property int index
+-      x:Settings.Style.pageInset; y:Shell.Theme.glass ? index*root.pitch+6 : modelData.y-82; width:root.width-2*x; height:24
++      x:Settings.Style.pageInset; y:map.height+(Shell.Theme.glass ? index*root.pitch+6 : modelData.y-82); width:root.width-2*x; height:24
+       Information.Label {
+         x:4; capY:7; text:row.modelData.label
+         font.pixelSize:15; font.weight:Font.Medium; font.letterSpacing:0
+@@ -57,11 +68,11 @@ Settings.Modal {
+   Settings.Field {
+     id:reset
+     objectName:"informationReset"
+-    x:Settings.Style.pageInset; y:Shell.Theme.glass ? 268 : 372; width:root.width-2*x
++    x:Settings.Style.pageInset; y:map.height+(Shell.Theme.glass ? 268 : 372); width:root.width-2*x
+     navigation:true; title:"Factory reset"
+     onClicked:question.active=true
+   }
+-  overlay:Loader {
++  overlay:[Settings.ModalScrollBar { view:root.scrollItem; y:root.bodyTop; height:parent.height-y-20 }, Loader {
+     id:question
+     // Over the tabs too.
+     x:-Settings.Style.tabsWidth; width:parent.width-x; height:parent.height
+@@ -70,5 +81,5 @@ Settings.Modal {
+       radius:root.radius
+       onClosed:{ reset.forceActiveFocus(); question.active=false; }
+     }
+-  }
++  }]
+ }
