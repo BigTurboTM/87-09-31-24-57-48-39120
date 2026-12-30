@@ -62,11 +62,127 @@ index 326fada..d9c9e25 100644
          Request::Output { output, action } => {
              action.validate()?;
  
+diff --git a/src/layout/floating.rs b/src/layout/floating.rs
+index 2c38585..4351bed 100644
+--- a/src/layout/floating.rs
++++ b/src/layout/floating.rs
+@@ -13,6 +13,7 @@ use smithay::utils::{Logical, Point, Rectangle, Scale, Serial, Size};
+ use super::closing_window::{ClosingWindow, ClosingWindowRenderElement};
+ use super::prompt::PromptGlass;
+ use super::scrolling::ColumnWidth;
++use super::spread::SharedSpread;
+ use super::tile::{Tile, TileRenderElement, TileRenderSnapshot};
+ use super::workspace::{InteractiveResize, ResolvedSize};
+ use super::{
+@@ -70,6 +71,9 @@ pub struct FloatingSpace<W: LayoutElement> {
+     /// The glass behind the prompts.
+     prompt_glass: RefCell<PromptGlass>,
+ 
++    /// Set while a panel beside the working area slides away, and as long as it is gone.
++    spread: Option<SharedSpread>,
++
+     /// View size for this space.
+     view_size: Size<f64, Logical>,
+ 
+@@ -235,6 +239,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
+             prompt_dim: None,
+             prompt_dim_buffer: SolidColorBuffer::new(view_size, [0., 0., 0., 1.]),
+             prompt_glass: RefCell::new(PromptGlass::new()),
++            spread: None,
+             view_size,
+             working_area,
+             scale,
+@@ -362,12 +367,20 @@ impl<W: LayoutElement> FloatingSpace<W> {
+         })
+     }
+ 
++    pub fn set_spread(&mut self, spread: Option<SharedSpread>) {
++        self.spread = spread;
++    }
++
++    fn shown_pos(&self, tile: &Tile<W>, pos: Point<f64, Logical>) -> Point<f64, Logical> {
++        shown_pos(self.spread.as_ref(), tile, pos)
++    }
++
+     pub fn tiles_with_render_positions(
+         &self,
+     ) -> impl Iterator<Item = (&Tile<W>, Point<f64, Logical>)> {
+         let scale = self.scale;
+         self.tiles_with_offsets().map(move |(tile, offset)| {
+-            let pos = offset + tile.render_offset();
++            let pos = self.shown_pos(tile, offset) + tile.render_offset();
+             // Round to physical pixels.
+             let pos = pos.to_physical_precise_round(scale).to_logical(scale);
+             (tile, pos)
+@@ -379,8 +392,9 @@ impl<W: LayoutElement> FloatingSpace<W> {
+         round: bool,
+     ) -> impl Iterator<Item = (&mut Tile<W>, Point<f64, Logical>)> {
+         let scale = self.scale;
++        let spread = self.spread.clone();
+         self.tiles_with_offsets_mut().map(move |(tile, offset)| {
+-            let mut pos = offset + tile.render_offset();
++            let mut pos = shown_pos(spread.as_ref(), tile, offset) + tile.render_offset();
+             // Round to physical pixels.
+             if round {
+                 pos = pos.to_physical_precise_round(scale).to_logical(scale);
+@@ -1533,3 +1547,15 @@ fn resolve_preset_size(preset: PresetSize, view_size: f64) -> ResolvedSize {
+         PresetSize::Fixed(width) => ResolvedSize::Window(f64::from(width)),
+     }
+ }
++
++fn shown_pos<W: LayoutElement>(
++    spread: Option<&SharedSpread>,
++    tile: &Tile<W>,
++    pos: Point<f64, Logical>,
++) -> Point<f64, Logical> {
++    match spread {
++        // Prompts cover the panel too.
++        Some(spread) if !tile.window().is_prompt() => spread.get().floating_pos(pos),
++        _ => pos,
++    }
++}
 diff --git a/src/layout/mod.rs b/src/layout/mod.rs
-index 40e341f..e97b77c 100644
+index 40e341f..68cd4c0 100644
 --- a/src/layout/mod.rs
 +++ b/src/layout/mod.rs
-@@ -2035,6 +2035,17 @@ impl<W: LayoutElement> Layout<W> {
+@@ -85,6 +85,7 @@ pub mod opening_window;
+ pub mod prompt;
+ pub mod scrolling;
+ pub mod shadow;
++pub mod spread;
+ pub mod tab_indicator;
+ pub mod tile;
+ pub mod workspace;
+@@ -416,6 +417,8 @@ pub struct Options {
+     pub disable_resize_throttling: bool,
+     pub disable_transactions: bool,
+     pub deactivate_unfocused_windows: bool,
++    /// Set for tiled windows while a panel slides away, and as long as it is gone.
++    pub spread: Option<spread::SharedSpread>,
+ }
+ 
+ #[allow(clippy::large_enum_variant)]
+@@ -677,6 +680,7 @@ impl Options {
+             disable_resize_throttling: config.debug.disable_resize_throttling,
+             disable_transactions: config.debug.disable_transactions,
+             deactivate_unfocused_windows: config.debug.deactivate_unfocused_windows,
++            spread: None,
+         }
+     }
+ 
+@@ -1582,6 +1586,11 @@ impl<W: LayoutElement> Layout<W> {
+                 if ws.activate_window(window) {
+                     *active_monitor_idx = monitor_idx;
+ 
++                    // Only slide up or down to another workspace, not sideways too.
++                    if workspace_idx != mon.active_workspace_idx && mon.workspace_switch.is_none() {
++                        ws.finish_view_animation();
++                    }
++
+                     // If currently in the middle of a vertical swipe between the target workspace
+                     // and some other, don't switch the workspace.
+                     match &mon.workspace_switch {
+@@ -2035,6 +2044,17 @@ impl<W: LayoutElement> Layout<W> {
          workspace.focus_column_left_or_last();
      }
  
@@ -84,11 +200,59 @@ index 40e341f..e97b77c 100644
      pub fn focus_column(&mut self, index: usize) {
          let Some(workspace) = self.active_workspace_mut() else {
              return;
+diff --git a/src/layout/monitor.rs b/src/layout/monitor.rs
+index fe3c494..d674437 100644
+--- a/src/layout/monitor.rs
++++ b/src/layout/monitor.rs
+@@ -14,7 +14,7 @@ use super::insert_hint_element::{InsertHintElement, InsertHintRenderElement};
+ use super::scrolling::{Column, ColumnWidth};
+ use super::tile::Tile;
+ use super::workspace::{
+-    compute_working_area, OutputId, Workspace, WorkspaceAddWindowTarget, WorkspaceId,
++    compute_free_area, OutputId, Workspace, WorkspaceAddWindowTarget, WorkspaceId,
+     WorkspaceRenderElement,
+ };
+ use super::{compute_overview_zoom, ActivateWindow, HitType, LayoutElement, Options};
+@@ -302,7 +302,7 @@ impl<W: LayoutElement> Monitor<W> {
+ 
+         let scale = output.current_scale();
+         let view_size = output_size(&output);
+-        let working_area = compute_working_area(&output);
++        let working_area = compute_free_area(&output);
+ 
+         // Prepare the workspaces: set output, empty first, empty last.
+         let mut active_workspace_idx = 0;
+@@ -1232,10 +1232,11 @@ impl<W: LayoutElement> Monitor<W> {
+     pub fn update_output_size(&mut self) {
+         self.scale = self.output.current_scale();
+         self.view_size = output_size(&self.output);
+-        self.working_area = compute_working_area(&self.output);
++        self.working_area = compute_free_area(&self.output);
+ 
+-        for ws in &mut self.workspaces {
+-            ws.update_output_size();
++        let all = self.workspace_switch.is_some() || self.overview_progress.is_some();
++        for (idx, ws) in self.workspaces.iter_mut().enumerate() {
++            ws.update_output_size(all || idx == self.active_workspace_idx);
+         }
+     }
+ 
 diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
-index 7acc50c..a9ecab8 100644
+index 7acc50c..b4c5a55 100644
 --- a/src/layout/scrolling.rs
 +++ b/src/layout/scrolling.rs
-@@ -68,6 +68,9 @@ pub struct ScrollingSpace<W: LayoutElement> {
+@@ -13,8 +13,9 @@ use smithay::utils::{Logical, Point, Rectangle, Scale, Serial, Size};
+ 
+ use super::closing_window::{ClosingWindow, ClosingWindowRenderElement};
+ use super::monitor::InsertPosition;
++use super::spread::Spread;
+ use super::tab_indicator::{TabIndicator, TabIndicatorRenderElement, TabInfo};
+-use super::tile::{Tile, TileRenderElement, TileRenderSnapshot};
++use super::tile::{Tile, TileRenderElement, TileRenderSnapshot, CUT_FADE};
+ use super::workspace::{InteractiveResize, ResolvedSize};
+ use super::{ConfigureIntent, HitType, InteractiveResizeData, LayoutElement, Options, RemovedTile};
+ use crate::animation::{Animation, Clock};
+@@ -68,6 +69,9 @@ pub struct ScrollingSpace<W: LayoutElement> {
      /// View offset to restore after unfullscreening or unmaximizing.
      view_offset_to_restore: Option<f64>,
  
@@ -98,7 +262,7 @@ index 7acc50c..a9ecab8 100644
      /// Windows in the closing animation.
      closing_windows: Vec<ClosingWindow>,
  
-@@ -304,6 +307,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+@@ -304,6 +308,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
              view_offset: ViewOffset::Static(0.),
              activate_prev_column_on_removal: None,
              view_offset_to_restore: None,
@@ -106,7 +270,70 @@ index 7acc50c..a9ecab8 100644
              closing_windows: Vec::new(),
              view_size,
              working_area,
-@@ -397,6 +401,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+@@ -324,8 +329,31 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+     ) {
+         let working_area = compute_working_area(parent_area, scale, options.layout.struts);
+ 
++        let was_spread = self.options.spread.as_ref().map(|spread| spread.get());
++        let is_spread = options.spread.as_ref().map(|spread| spread.get());
++        let spread_changed = was_spread.is_some() != is_spread.is_some();
++        // Where the view would be if things looked the same as now.
++        let view_when = |view: f64| match (was_spread, is_spread) {
++            (None, Some(spread)) => spread.view_to_full(view),
++            (Some(spread), None) => spread.view_from_full(view),
++            _ => view,
++        };
++        let target = view_when(self.target_view_pos_or_0());
++        let current = view_when(self.view_pos_or_0());
++
+         for (column, data) in zip(&mut self.columns, &mut self.data) {
++            if spread_changed {
++                for tile in &mut column.tiles {
++                    tile.start_settling();
++                }
++            }
+             column.update_config(view_size, working_area, parent_area, scale, options.clone());
++            if spread_changed {
++                // Go by the sizes that the windows just got.
++                for (tile, data) in zip(&column.tiles, &mut column.data) {
++                    data.update(tile);
++                }
++            }
+             data.update(column);
+         }
+ 
+@@ -335,8 +363,28 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         self.scale = scale;
+         self.options = options;
+ 
+-        // Apply always-center and such right away.
+-        if !self.columns.is_empty() && !self.view_offset.is_gesture() {
++        if self.columns.is_empty() {
++            return;
++        }
++
++        if spread_changed {
++            let idx = self.active_column_idx;
++            let to = self.compute_new_view_offset_for_column(Some(target), idx, None);
++            self.view_offset = ViewOffset::Static(to);
++            self.slide_from = None;
++
++            // Go on with a switch between windows.
++            if (current - target).abs() > 1. {
++                self.view_offset = ViewOffset::Animation(Animation::new(
++                    self.clock.clone(),
++                    to + current - target,
++                    to,
++                    0.,
++                    self.options.animations.horizontal_view_movement.0,
++                ));
++            }
++        } else if !self.view_offset.is_gesture() {
++            // Apply always-center and such right away.
+             self.animate_view_offset_to_column(None, self.active_column_idx, None);
+         }
+     }
+@@ -397,6 +445,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
  
      pub fn are_transitions_ongoing(&self) -> bool {
          !self.view_offset.is_static()
@@ -114,7 +341,7 @@ index 7acc50c..a9ecab8 100644
              || self.columns.iter().any(Column::are_transitions_ongoing)
              || !self.closing_windows.is_empty()
      }
-@@ -696,6 +701,8 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+@@ -696,6 +745,8 @@ impl<W: LayoutElement> ScrollingSpace<W> {
          new_view_offset: f64,
          config: niri_config::Animation,
      ) {
@@ -123,10 +350,31 @@ index 7acc50c..a9ecab8 100644
          let new_col_x = self.column_x(idx);
          let old_col_x = self.column_x(self.active_column_idx);
          let offset_delta = old_col_x - new_col_x;
-@@ -1590,6 +1597,79 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+@@ -1556,6 +1607,14 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+     }
+ 
+     pub fn start_open_animation(&mut self, id: &W::Id) -> bool {
++        // A window that opens beside others slides in with the view.
++        let is_beside = |col: &Column<W>| col.tiles.len() == 1 && col.contains(id);
++        if matches!(self.view_offset, ViewOffset::Animation(_))
++            && self.columns.iter().any(is_beside)
++        {
++            return true;
++        }
++
+         self.columns
+             .iter_mut()
+             .any(|col| col.start_open_animation(id))
+@@ -1590,6 +1649,85 @@ impl<W: LayoutElement> ScrollingSpace<W> {
          self.activate_column(self.columns.len() - 1);
      }
  
++    pub fn finish_view_animation(&mut self) {
++        if let ViewOffset::Animation(anim) = &self.view_offset {
++            self.view_offset = ViewOffset::Static(anim.to());
++        }
++    }
++
 +    /// Moves the view to a position in columns, see [`niri_ipc::Request::SlideWindows`].
 +    pub fn slide_windows(&mut self, position: f64, speed: Option<f64>) -> bool {
 +        if self.columns.is_empty() {
@@ -203,7 +451,60 @@ index 7acc50c..a9ecab8 100644
      pub fn focus_column(&mut self, index: usize) {
          if self.columns.is_empty() {
              return;
-@@ -2904,7 +2984,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+@@ -2308,6 +2446,20 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         self.column_x(self.active_column_idx) + self.view_offset.current()
+     }
+ 
++    fn view_pos_or_0(&self) -> f64 {
++        if self.columns.is_empty() {
++            return 0.;
++        }
++        self.view_pos()
++    }
++
++    fn target_view_pos_or_0(&self) -> f64 {
++        if self.columns.is_empty() {
++            return 0.;
++        }
++        self.target_view_pos()
++    }
++
+     pub fn target_view_pos(&self) -> f64 {
+         self.column_x(self.active_column_idx) + self.view_offset.target()
+     }
+@@ -2390,6 +2542,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+     pub fn tiles_with_render_positions(
+         &self,
+     ) -> impl Iterator<Item = (&Tile<W>, Point<f64, Logical>, bool)> {
++        let spread = self.spread();
+         let scale = self.scale;
+         let view_off = Point::from((-self.view_pos(), 0.));
+         self.columns_in_render_order()
+@@ -2400,6 +2553,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+                     .map(move |(tile, tile_off, visible)| {
+                         let pos =
+                             view_off + col_off + col_render_off + tile_off + tile.render_offset();
++                        let pos = shown_pos(spread, tile, pos);
+                         // Round to physical pixels.
+                         let pos = pos.to_physical_precise_round(scale).to_logical(scale);
+                         (tile, pos, visible)
+@@ -2411,6 +2565,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         &mut self,
+         round: bool,
+     ) -> impl Iterator<Item = (&mut Tile<W>, Point<f64, Logical>)> {
++        let spread = self.spread();
+         let scale = self.scale;
+         let view_off = Point::from((-self.view_pos(), 0.));
+         self.columns_in_render_order_mut()
+@@ -2421,6 +2576,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+                     .map(move |(tile, tile_off)| {
+                         let mut pos =
+                             view_off + col_off + col_render_off + tile_off + tile.render_offset();
++                        pos = shown_pos(spread, tile, pos);
+                         // Round to physical pixels.
+                         if round {
+                             pos = pos.to_physical_precise_round(scale).to_logical(scale);
+@@ -2904,7 +3060,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
              return false;
          }
  
@@ -212,7 +513,96 @@ index 7acc50c..a9ecab8 100644
              return false;
          }
  
-@@ -3069,6 +3149,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+@@ -2923,6 +3079,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+     ) {
+         self.overview.set(overview);
+         let scale = Scale::from(self.scale);
++        let spread = self.spread();
+ 
+         // Draw the closing windows on top of the other windows.
+         let view_rect = Rectangle::new(Point::from((self.view_pos(), 0.)), self.view_size);
+@@ -2954,6 +3111,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+             for (tile, tile_off, visible) in col.tiles_in_render_order() {
+                 let tile_pos =
+                     view_off + col_off + col_render_off + tile_off + tile.render_offset();
++                let tile_pos = shown_pos(spread, tile, tile_pos);
+                 // Round to physical pixels.
+                 let tile_pos = tile_pos.to_physical_precise_round(scale).to_logical(scale);
+ 
+@@ -2973,10 +3131,13 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+                     continue;
+                 }
+ 
+-                let uncovered = self.uncovered(tile_pos.x, tile.animated_tile_size().w);
+-                tile.uncovered.set(uncovered as f32);
+-                if uncovered == 0. {
+-                    continue;
++                if let Some(left) = self.panel_edge() {
++                    if tile_pos.x + tile.animated_tile_size().w <= left - CUT_FADE {
++                        continue;
++                    }
++                    if tile_pos.x + 1. < left {
++                        tile.cut.set(Some(left - tile_pos.x));
++                    }
+                 }
+ 
+                 let xray_pos = xray_pos.offset(tile_pos);
+@@ -2987,22 +3148,31 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         }
+     }
+ 
+-    /// How much of a tile shows beside a panel on the left, from 0 to 1.
++    /// Where tiles that scroll out to the left end, because of a panel there.
+     ///
+-    /// Tiles that scrolled past the working area would otherwise show through see-through panels
+-    /// and between them.
+-    fn uncovered(&self, x: f64, width: f64) -> f64 {
+-        let area = self.working_area;
+-        if area.loc.x <= 0. {
+-            return 1.;
+-        }
+-        let shown = (x + width - area.loc.x) / (f64::min(width, area.size.w) * 0.35);
+-        shown.clamp(self.overview.get().clamp(0., 1.), 1.)
++    /// They would otherwise show through see-through panels and between them.
++    fn panel_edge(&self) -> Option<f64> {
++        let left = match self.spread() {
++            Some(spread) => spread.left(),
++            None if self.working_area.loc.x > 0. => {
++                self.working_area.loc.x + self.options.layout.gaps
++            }
++            None => 0.,
++        };
++        // In the overview, they are beside each other.
++        let overview = self.overview.get().clamp(0., 1.);
++        (left > 0. && overview < 1.).then_some(left - overview * self.view_size.w)
++    }
++
++    fn spread(&self) -> Option<Spread> {
++        self.options.spread.as_ref().map(|spread| spread.get())
+     }
+ 
+     pub fn window_under(&self, pos: Point<f64, Logical>) -> Option<(&W, HitType)> {
+         // This matches self.tiles_with_render_positions().
+         let scale = self.scale;
++        let spread = self.spread();
++        let edge = self.panel_edge();
+         let view_off = Point::from((-self.view_pos(), 0.));
+         for (col, col_x) in self.columns_in_render_order() {
+             let col_off = Point::from((col_x, 0.));
+@@ -3033,10 +3203,11 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+ 
+                 let tile_pos =
+                     view_off + col_off + col_render_off + tile_off + tile.render_offset();
++                let tile_pos = shown_pos(spread, tile, tile_pos);
+                 // Round to physical pixels.
+                 let tile_pos = tile_pos.to_physical_precise_round(scale).to_logical(scale);
+ 
+-                if self.uncovered(tile_pos.x, tile.animated_tile_size().w) == 0. {
++                if edge.is_some_and(|edge| tile_pos.x + 1. < edge && pos.x < edge) {
+                     continue;
+                 }
+ 
+@@ -3069,6 +3240,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
              dnd_nonzero_start_time: None,
          };
          self.view_offset = ViewOffset::Gesture(gesture);
@@ -220,6 +610,160 @@ index 7acc50c..a9ecab8 100644
      }
  
      pub fn dnd_scroll_gesture_begin(&mut self) {
+@@ -3941,7 +4113,11 @@ impl TileData {
+     }
+ 
+     pub fn update<W: LayoutElement>(&mut self, tile: &Tile<W>) {
+-        self.size = tile.tile_size();
++        self.size = if tile.is_limited() {
++            tile.tile_expected_or_current_size()
++        } else {
++            tile.tile_size()
++        };
+         self.interactively_resizing_by_left_edge = tile
+             .window()
+             .interactive_resize_data()
+@@ -5528,6 +5704,19 @@ fn compute_new_view_offset(
+     }
+ }
+ 
++/// Where to draw a tile, given where it would be if the windows were fully spread.
++fn shown_pos<W: LayoutElement>(
++    spread: Option<Spread>,
++    tile: &Tile<W>,
++    pos: Point<f64, Logical>,
++) -> Point<f64, Logical> {
++    match spread {
++        // A full-screen window covers the panel.
++        Some(spread) if tile.sizing_mode().is_normal() => spread.pos(pos),
++        _ => pos,
++    }
++}
++
+ fn compute_working_area(
+     parent_area: Rectangle<f64, Logical>,
+     scale: f64,
+diff --git a/src/layout/spread.rs b/src/layout/spread.rs
+new file mode 100644
+index 0000000..17a3d20
+--- /dev/null
++++ b/src/layout/spread.rs
+@@ -0,0 +1,115 @@
++//! Windows that spread over the whole output while a panel on the left slides away.
++//!
++//! As soon as the panel starts to move, tiled windows are laid out as if it was gone: without
++//! gaps, borders, and the space for the panel. Until it is gone, they are only drawn smaller, by
++//! cutting off what is too much at the right and at the bottom. So, every window gets a new size
++//! once, no matter how often the panel moves, and still follows it.
++
++use std::cell::Cell;
++use std::rc::Rc;
++
++use smithay::desktop::layer_map_for_output;
++use smithay::output::Output;
++use smithay::utils::{Logical, Point, Rectangle, Size};
++
++/// The panel that slides away.
++///
++/// It is anchored to the left, so its right margin has no meaning of its own. It says how far
++/// the panel is away, in ten-thousandths, and arrives with the picture that shows the same.
++const PANEL: &str = "pond-sidebar";
++const AWAY: f64 = 10000.;
++
++/// How far the panel on an output is away, from 0 to 1.
++pub fn panel_away(output: &Output) -> f64 {
++    layer_map_for_output(output)
++        .layers()
++        .find(|layer| layer.namespace() == PANEL)
++        .map_or(0., |layer| {
++            (f64::from(layer.cached_state().margin.right) / AWAY).clamp(0., 1.)
++        })
++}
++
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub struct Spread {
++    /// How far the panel is away, from 0 to 1. Never 0, when nothing is spread.
++    pub progress: f64,
++    /// Where windows may be beside the panel.
++    area: Rectangle<f64, Logical>,
++    /// Where they are without the panel.
++    full: Rectangle<f64, Logical>,
++    /// The gap beside the panel.
++    gap: f64,
++}
++
++/// Shared by all windows in a workspace.
++pub type SharedSpread = Rc<Cell<Spread>>;
++
++/// The part of an output that is free once a panel on the left is gone.
++pub fn without_panel(mut area: Rectangle<f64, Logical>) -> Rectangle<f64, Logical> {
++    area.size.w += area.loc.x;
++    area.loc.x = 0.;
++    area
++}
++
++impl Spread {
++    pub fn new(progress: f64, area: Rectangle<f64, Logical>, gap: f64) -> Self {
++        Self {
++            progress,
++            area,
++            full: without_panel(area),
++            gap,
++        }
++    }
++
++    pub fn with_progress(self, progress: f64) -> Self {
++        Self { progress, ..self }
++    }
++
++    /// How much smaller things are beside the panel, together with the gap after them.
++    fn ratio(&self) -> (f64, f64) {
++        (
++            (self.area.size.w - self.gap) / self.full.size.w,
++            (self.area.size.h - self.gap) / self.full.size.h,
++        )
++    }
++
++    /// Where a window's left edge is while its column is the first in view.
++    pub fn left(&self) -> f64 {
++        (self.area.loc.x + self.gap) * (1. - self.progress)
++    }
++
++    /// Where to draw something that is at `pos` in the view when spread.
++    pub fn pos(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
++        let (rx, ry) = self.ratio();
++        let beside = Point::from((
++            self.area.loc.x + self.gap + pos.x * rx,
++            self.area.loc.y + self.gap + (pos.y - self.full.loc.y) * ry,
++        ));
++        beside + (pos - beside).upscale(self.progress)
++    }
++
++    /// How much to draw of a window that has this size when spread.
++    pub fn size(&self, size: Size<f64, Logical>) -> Size<f64, Logical> {
++        let (rx, ry) = self.ratio();
++        let size_at = |full: f64, ratio: f64| {
++            let beside = full * ratio - self.gap;
++            f64::max(1., beside + (full - beside) * self.progress)
++        };
++        Size::from((size_at(size.w, rx), size_at(size.h, ry)))
++    }
++
++    /// Where to draw a floating window. These keep their size and their place in the free area.
++    pub fn floating_pos(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
++        let beside = self.area.loc.x + pos.x * self.area.size.w / self.full.size.w;
++        Point::from((beside + (pos.x - beside) * self.progress, pos.y))
++    }
++
++    /// Where the view is when spread, for a view beside the panel.
++    pub fn view_to_full(&self, view: f64) -> f64 {
++        (view + self.area.loc.x + self.gap) / self.ratio().0
++    }
++
++    pub fn view_from_full(&self, view: f64) -> f64 {
++        view * self.ratio().0 - self.area.loc.x - self.gap
++    }
++}
 diff --git a/src/layout/tests.rs b/src/layout/tests.rs
 index 31265dd..420dbac 100644
 --- a/src/layout/tests.rs
@@ -234,10 +778,10 @@ index 31265dd..420dbac 100644
      fn default() -> Self {
 diff --git a/src/layout/tests/slide.rs b/src/layout/tests/slide.rs
 new file mode 100644
-index 0000000..53633de
+index 0000000..4df357c
 --- /dev/null
 +++ b/src/layout/tests/slide.rs
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,106 @@
 +use super::*;
 +
 +/// Two windows on a row, as wide as given, with gaps of 10, and the second one has the focus.
@@ -251,12 +795,8 @@ index 0000000..53633de
 +    };
 +    let ops = [
 +        Op::AddOutput(1),
-+        Op::AddWindow {
-+            params: params(1),
-+        },
-+        Op::AddWindow {
-+            params: params(2),
-+        },
++        Op::AddWindow { params: params(1) },
++        Op::AddWindow { params: params(2) },
 +        Op::Communicate(1),
 +        Op::Communicate(2),
 +        Op::CompleteAnimations,
@@ -348,14 +888,449 @@ index 0000000..53633de
 +    layout.slide_windows(&output, 1., Some(1.));
 +    layout.verify_invariants();
 +}
-diff --git a/src/layout/workspace.rs b/src/layout/workspace.rs
-index 954313f..0bd9019 100644
---- a/src/layout/workspace.rs
-+++ b/src/layout/workspace.rs
-@@ -960,6 +960,16 @@ impl<W: LayoutElement> Workspace<W> {
+diff --git a/src/layout/tile.rs b/src/layout/tile.rs
+index 62c2aa7..4cab57f 100644
+--- a/src/layout/tile.rs
++++ b/src/layout/tile.rs
+@@ -5,6 +5,7 @@ use std::rc::Rc;
+ use niri_config::utils::MergeWith as _;
+ use niri_config::{Color, CornerRadius, GradientInterpolation};
+ use niri_ipc::WindowLayout;
++use smithay::backend::renderer::element::utils::CropRenderElement;
+ use smithay::backend::renderer::element::{Element, Kind};
+ use smithay::backend::renderer::gles::GlesRenderer;
+ use smithay::utils::{Logical, Point, Rectangle, Scale, Size};
+@@ -12,6 +13,7 @@ use smithay::utils::{Logical, Point, Rectangle, Scale, Size};
+ use super::focus_ring::{FocusRing, FocusRingRenderElement};
+ use super::opening_window::{OpenAnimation, OpeningWindowRenderElement};
+ use super::shadow::Shadow;
++use super::spread::Spread;
+ use super::{
+     HitType, LayoutElement, LayoutElementRenderElement, LayoutElementRenderSnapshot, Options,
+     SizeFrac, RESIZE_ANIMATION_THRESHOLD,
+@@ -36,6 +38,10 @@ use crate::utils::{
+     baba_is_float_offset, round_logical_in_physical, round_logical_in_physical_max1,
+ };
+ 
++/// Width over which a tile fades out before a panel, and in how many steps.
++pub(super) const CUT_FADE: f64 = 10.;
++const CUT_STEPS: i32 = 8;
++
+ /// Toplevel window with decorations.
+ #[derive(Debug)]
+ pub struct Tile<W: LayoutElement> {
+@@ -97,9 +103,13 @@ pub struct Tile<W: LayoutElement> {
+     /// The animation of the tile's opacity.
+     pub(super) alpha_animation: Option<AlphaAnimation>,
+ 
+-    /// How much of the tile shows while it slides under a panel, from 0 to 1.
+-    pub(super) uncovered: Cell<f32>,
+-    uncovered_offscreen: OffscreenBuffer,
++    /// Where a panel starts to hide the tile that slides under it, from the tile's left edge.
++    pub(super) cut: Cell<Option<f64>>,
++    cut_offscreen: OffscreenBuffer,
++
++    /// Whether the window hasn't taken the size yet that it got when the windows started or ended
++    /// to be spread. Until then, it is drawn no larger than that.
++    is_settling: bool,
+ 
+     /// Offset during the initial interactive move rubberband.
+     pub(super) interactive_move_offset: Point<f64, Logical>,
+@@ -136,6 +146,7 @@ niri_render_elements! {
+         Shadow = ShadowRenderElement,
+         ClippedSurface = ClippedSurfaceRenderElement<R>,
+         Offscreen = OffscreenRenderElement,
++        CutOffscreen = CropRenderElement<OffscreenRenderElement>,
+         ExtraDamage = ExtraDamage,
+         BackgroundEffect = BackgroundEffectElement,
+     }
+@@ -210,8 +221,9 @@ impl<W: LayoutElement> Tile<W> {
+             move_x_animation: None,
+             move_y_animation: None,
+             alpha_animation: None,
+-            uncovered: Cell::new(1.),
+-            uncovered_offscreen: OffscreenBuffer::default(),
++            cut: Cell::new(None),
++            cut_offscreen: OffscreenBuffer::default(),
++            is_settling: false,
+             interactive_move_offset: Point::from((0., 0.)),
+             unmap_snapshot: None,
+             rounded_corner_damage: Default::default(),
+@@ -272,6 +284,11 @@ impl<W: LayoutElement> Tile<W> {
+         let prev_sizing_mode = self.sizing_mode;
+         self.sizing_mode = self.window.sizing_mode();
+ 
++        let size = self.window.size();
++        if self.window.expected_size().is_none_or(|x| x == size) {
++            self.is_settling = false;
++        }
++
+         if let Some(animate_from) = self.window.take_animation_snapshot() {
+             let params = if let Some(resize) = self.resize_animation.take() {
+                 // Compute like in animated_window_size(), but using the snapshot geometry (since
+@@ -698,16 +715,52 @@ impl<W: LayoutElement> Tile<W> {
+     }
+ 
+     fn expanded_progress(&self) -> f64 {
++        let mut progress = if self.sizing_mode.is_normal() { 0. } else { 1. };
+         if let Some(resize) = &self.resize_animation {
+             if let Some(anim) = &resize.expanded_progress {
+-                return anim.clamped_value().clamp(0., 1.);
++                progress = anim.clamped_value().clamp(0., 1.);
+             }
+         }
+ 
+-        if self.sizing_mode.is_normal() {
+-            0.
+-        } else {
+-            1.
++        // Spread windows reach the edges too.
++        let spread = self.spread().map_or(0., |spread| spread.progress);
++        1. - (1. - progress) * (1. - spread)
++    }
++
++    fn spread(&self) -> Option<Spread> {
++        self.options.spread.as_ref().map(|spread| spread.get())
++    }
++
++    /// Call this when windows start or end to be spread, before they get their new sizes.
++    pub fn start_settling(&mut self) {
++        self.is_settling = true;
++    }
++
++    /// Whether the tile is drawn no larger than [`Self::size_limit()`].
++    ///
++    /// Then the layout goes by the size that the window is about to have, so that nothing jumps
++    /// when it takes that size.
++    pub fn is_limited(&self) -> bool {
++        self.sizing_mode.is_normal()
++            && (self.is_settling || self.spread().is_some_and(|spread| spread.progress < 1.))
++    }
++
++    fn size_limit(&self) -> Option<Size<f64, Logical>> {
++        if !self.is_limited() {
++            return None;
++        }
++        let size = self.window_expected_or_current_size();
++        let size = self.spread().map_or(size, |spread| spread.size(size));
++        Some(
++            size.to_physical_precise_round(self.scale)
++                .to_logical(self.scale),
++        )
++    }
++
++    fn limited(&self, size: Size<f64, Logical>) -> Size<f64, Logical> {
++        match self.size_limit() {
++            Some(limit) => Size::from((f64::min(size.w, limit.w), f64::min(size.h, limit.h))),
++            None => size,
          }
      }
  
+@@ -838,7 +891,7 @@ impl<W: LayoutElement> Tile<W> {
+                 .to_logical(self.scale);
+         }
+ 
+-        size
++        self.limited(size)
+     }
+ 
+     pub fn animated_tile_size(&self) -> Size<f64, Logical> {
+@@ -855,7 +908,7 @@ impl<W: LayoutElement> Tile<W> {
+                 .to_logical(self.scale);
+         }
+ 
+-        size
++        self.limited(size)
+     }
+ 
+     pub fn buf_loc(&self) -> Point<f64, Logical> {
+@@ -1174,8 +1227,9 @@ impl<W: LayoutElement> Tile<W> {
+         // If we're not resizing, render the window itself.
+         let has_border_shader = BorderRenderElement::has_shader(ctx.renderer);
+         if !pushed_resize {
+-            let geo = Rectangle::new(window_render_loc, window_size);
+-            let radius = radius.fit_to(window_size.w as f32, window_size.h as f32);
++            let size = self.limited(window_size);
++            let geo = Rectangle::new(window_render_loc, size);
++            let radius = radius.fit_to(size.w as f32, size.h as f32);
+ 
+             let clip_shader = ClippedSurfaceRenderElement::shader(ctx.renderer).cloned();
+             // A full-screen window has no bars, only a video or a game.
+@@ -1319,7 +1373,7 @@ impl<W: LayoutElement> Tile<W> {
+                 .render(ctx.renderer, location, &mut |elem| push(elem.into()));
+         }
+ 
+-        let surface_anim_scale = animated_window_size / window_size;
++        let surface_anim_scale = animated_window_size / self.limited(window_size);
+         self.window.render_background_effect(
+             ctx.as_gles(),
+             area,
+@@ -1350,7 +1404,7 @@ impl<W: LayoutElement> Tile<W> {
+             .map_or(1., |alpha| alpha.anim.clamped_value()) as f32;
+ 
+         // Set just before by the space that the tile scrolls in.
+-        let uncovered = self.uncovered.replace(1.);
++        let cut = self.cut.take();
+ 
+         let mut pushed = false;
+         self.window().set_offscreen_data(None);
+@@ -1405,7 +1459,7 @@ impl<W: LayoutElement> Tile<W> {
+                     warn!("error rendering tile to offscreen for alpha animation: {err:?}");
+                 }
+             }
+-        } else if uncovered < 1. {
++        } else if let Some(cut) = cut {
+             let mut ctx = ctx.as_gles();
+             let mut elements = Vec::new();
+             self.render_inner(
+@@ -1415,18 +1469,33 @@ impl<W: LayoutElement> Tile<W> {
+                 focus_ring,
+                 &mut |elem| elements.push(elem),
+             );
+-            match self
+-                .uncovered_offscreen
+-                .render(ctx.renderer, scale, &elements)
+-            {
++            match self.cut_offscreen.render(ctx.renderer, scale, &elements) {
+                 Ok((elem, _sync, data)) => {
+                     let offset = elem.offset();
+-                    let elem = elem
+-                        .with_alpha(uncovered)
+-                        .with_offset(location + offset);
+-
++                    let elem = elem.with_offset(location + offset);
+                     self.window().set_offscreen_data(Some(data));
+-                    push(elem.into());
++
++                    let to_px = |x: f64| -> i32 {
++                        let x = Point::<f64, Logical>::from((location.x + x, 0.));
++                        x.to_physical_precise_round::<_, i32>(scale).x
++                    };
++                    let mut push_part = |from: i32, to: i32, alpha: f32| {
++                        let part = Rectangle::new(
++                            Point::from((from, i32::MIN / 4)),
++                            Size::from((to - from, i32::MAX / 2)),
++                        );
++                        let elem = elem.clone().with_alpha(alpha);
++                        if let Some(elem) = CropRenderElement::from_element(elem, scale, part) {
++                            push(elem.into());
++                        }
++                    };
++                    let (from, to) = (to_px(cut - CUT_FADE), to_px(cut));
++                    push_part(to, i32::MAX / 4, 1.);
++                    for i in 0..CUT_STEPS {
++                        let edge = |i| from + (to - from) * i / CUT_STEPS;
++                        let alpha = (i as f32 + 0.5) / CUT_STEPS as f32;
++                        push_part(edge(i), edge(i + 1), alpha);
++                    }
+                     pushed = true;
+                 }
+                 Err(err) => {
+diff --git a/src/layout/workspace.rs b/src/layout/workspace.rs
+index 954313f..287f585 100644
+--- a/src/layout/workspace.rs
++++ b/src/layout/workspace.rs
+@@ -1,3 +1,4 @@
++use std::cell::Cell;
+ use std::cmp::max;
+ use std::rc::Rc;
+ use std::time::Duration;
+@@ -22,6 +23,7 @@ use super::scrolling::{
+     Column, ColumnWidth, ScrollDirection, ScrollingSpace, ScrollingSpaceRenderElement,
+ };
+ use super::shadow::Shadow;
++use super::spread::{panel_away, without_panel, SharedSpread, Spread};
+ use super::tile::{Tile, TileRenderSnapshot};
+ use super::{
+     ActivateWindow, HitType, InsertPosition, InteractiveResizeData, LayoutElement, Options,
+@@ -103,6 +105,9 @@ pub struct Workspace<W: LayoutElement> {
+     /// Configurable properties of the layout with logical sizes adjusted for the current `scale`.
+     pub(super) options: Rc<Options>,
+ 
++    /// The options for tiled windows, which differ while they are spread.
++    tiling_options: Rc<Options>,
++
+     /// Optional name of this workspace.
+     pub(super) name: Option<String>,
+ 
+@@ -232,23 +237,29 @@ impl<W: LayoutElement> Workspace<W> {
+         );
+ 
+         let view_size = output_size(&output);
+-        let working_area = compute_working_area(&output);
++        let area = compute_working_area(&output);
++        let away = panel_away(&output);
++        let spread =
++            (away > 0.).then(|| Rc::new(Cell::new(Spread::new(away, area, options.layout.gaps))));
++        let working_area = area_with_panel_away(area, away);
++        let tiling_options = make_tiling_options(&options, spread.clone());
+ 
+         let scrolling = ScrollingSpace::new(
+             view_size,
+             working_area,
+             scale.fractional_scale(),
+             clock.clone(),
+-            options.clone(),
++            tiling_options.clone(),
+         );
+ 
+-        let floating = FloatingSpace::new(
++        let mut floating = FloatingSpace::new(
+             view_size,
+             working_area,
+             scale.fractional_scale(),
+             clock.clone(),
+             options.clone(),
+         );
++        floating.set_spread(spread);
+ 
+         let shadow_config =
+             compute_workspace_shadow_config(options.overview.workspace_shadow, view_size);
+@@ -268,6 +279,7 @@ impl<W: LayoutElement> Workspace<W> {
+             clock,
+             base_options,
+             options,
++            tiling_options,
+             name: config.map(|c| c.name.0),
+             layout_config,
+             id: WorkspaceId::next(),
+@@ -331,6 +343,7 @@ impl<W: LayoutElement> Workspace<W> {
+             background_buffer: SolidColorBuffer::new(view_size, options.layout.background_color),
+             clock,
+             base_options,
++            tiling_options: options.clone(),
+             options,
+             name: config.map(|c| c.name.0),
+             layout_config,
+@@ -400,11 +413,14 @@ impl<W: LayoutElement> Workspace<W> {
+                 .adjusted_for_scale(scale),
+         );
+ 
++        let spread = self.tiling_options.spread.clone();
++        let tiling_options = make_tiling_options(&options, spread);
++
+         self.scrolling.update_config(
+             self.view_size,
+             self.working_area,
+             self.scale.fractional_scale(),
+-            options.clone(),
++            tiling_options.clone(),
+         );
+ 
+         self.floating.update_config(
+@@ -423,6 +439,7 @@ impl<W: LayoutElement> Workspace<W> {
+ 
+         self.base_options = base_options;
+         self.options = options;
++        self.tiling_options = tiling_options;
+     }
+ 
+     pub fn update_layout_config(&mut self, layout_config: Option<niri_config::LayoutPart>) {
+@@ -507,7 +524,7 @@ impl<W: LayoutElement> Workspace<W> {
+                 self.original_output = OutputId::new(output);
+             }
+ 
+-            self.update_output_size();
++            self.update_output_size(true);
+ 
+             for win in self.windows() {
+                 self.enter_output_for_window(win);
+@@ -522,13 +539,19 @@ impl<W: LayoutElement> Workspace<W> {
+         }
+     }
+ 
+-    pub fn update_output_size(&mut self) {
++    /// While a panel slides away, only visible workspaces follow it. The others get their new
++    /// sizes when it has arrived.
++    pub fn update_output_size(&mut self, is_visible: bool) {
+         let output = self.output.as_ref().unwrap();
+         let scale = output.current_scale();
+         let transform = output.current_transform();
+         let view_size = output_size(output);
+-        let working_area = compute_working_area(output);
+-        self.set_view_size(scale, transform, view_size, working_area);
++        let area = compute_working_area(output);
++        let mut away = panel_away(output);
++        if !is_visible && away > 0. && away < 1. {
++            away = f64::from(self.tiling_options.spread.is_some());
++        }
++        self.set_view_size(scale, transform, view_size, area, away);
+     }
+ 
+     fn set_view_size(
+@@ -536,12 +559,44 @@ impl<W: LayoutElement> Workspace<W> {
+         scale: smithay::output::Scale,
+         transform: Transform,
+         size: Size<f64, Logical>,
+-        working_area: Rectangle<f64, Logical>,
++        area: Rectangle<f64, Logical>,
++        away: f64,
+     ) {
++        let working_area = area_with_panel_away(area, away);
++        let gap = self.options.layout.gaps;
++
++        let spread_changed = match &self.tiling_options.spread {
++            Some(spread) if away > 0. => {
++                // The panel's space is given back once it is gone, so remember where it was.
++                spread.set(if away < 1. {
++                    Spread::new(away, area, gap)
++                } else {
++                    spread.get().with_progress(away)
++                });
++                false
++            }
++            None if away > 0. => {
++                let spread = Rc::new(Cell::new(Spread::new(away, area, gap)));
++                self.floating.set_spread(Some(spread.clone()));
++                self.tiling_options = make_tiling_options(&self.options, Some(spread));
++                true
++            }
++            Some(_) => {
++                self.floating.set_spread(None);
++                self.tiling_options = self.options.clone();
++                true
++            }
++            None => false,
++        };
++
+         let scale_transform_changed = self.transform != transform
+             || self.scale.integer_scale() != scale.integer_scale()
+             || self.scale.fractional_scale() != scale.fractional_scale();
+-        if !scale_transform_changed && self.view_size == size && self.working_area == working_area {
++        if !scale_transform_changed
++            && !spread_changed
++            && self.view_size == size
++            && self.working_area == working_area
++        {
+             return;
+         }
+ 
+@@ -561,7 +616,7 @@ impl<W: LayoutElement> Workspace<W> {
+                 size,
+                 working_area,
+                 scale.fractional_scale(),
+-                self.options.clone(),
++                self.tiling_options.clone(),
+             );
+             self.floating.update_config(
+                 size,
+@@ -905,7 +960,7 @@ impl<W: LayoutElement> Workspace<W> {
+ 
+                 // Add border width since ColumnWidth includes borders.
+                 let rules = window.rules();
+-                let border = self.options.layout.border.merged_with(&rules.border);
++                let border = self.tiling_options.layout.border.merged_with(&rules.border);
+                 if !border.off {
+                     fixed += border.width * 2.;
+                 }
+@@ -960,6 +1015,20 @@ impl<W: LayoutElement> Workspace<W> {
+         }
+     }
+ 
++    pub fn finish_view_animation(&mut self) {
++        self.scrolling.finish_view_animation();
++    }
++
 +    pub fn slide_windows(&mut self, position: f64, speed: Option<f64>) -> bool {
 +        if !self.scrolling.slide_windows(position, speed) {
 +            return false;
@@ -369,3 +1344,295 @@ index 954313f..0bd9019 100644
      pub fn focus_column(&mut self, index: usize) {
          if self.floating_is_active.get() {
              self.focus_tiling();
+@@ -2044,7 +2113,7 @@ impl<W: LayoutElement> Workspace<W> {
+         assert_eq!(self.view_size, self.scrolling.view_size());
+         assert_eq!(self.working_area, self.scrolling.parent_area());
+         assert_eq!(&self.clock, self.scrolling.clock());
+-        assert!(Rc::ptr_eq(&self.options, self.scrolling.options()));
++        assert!(Rc::ptr_eq(&self.tiling_options, self.scrolling.options()));
+         self.scrolling.verify_invariants();
+ 
+         assert_eq!(self.view_size, self.floating.view_size());
+@@ -2091,7 +2160,32 @@ impl<W: LayoutElement> Workspace<W> {
+     }
+ }
+ 
+-pub(super) fn compute_working_area(output: &Output) -> Rectangle<f64, Logical> {
++fn area_with_panel_away(area: Rectangle<f64, Logical>, away: f64) -> Rectangle<f64, Logical> {
++    if away > 0. {
++        without_panel(area)
++    } else {
++        area
++    }
++}
++
++/// Where windows may be on an output now.
++pub(super) fn compute_free_area(output: &Output) -> Rectangle<f64, Logical> {
++    area_with_panel_away(compute_working_area(output), panel_away(output))
++}
++
++fn make_tiling_options(options: &Rc<Options>, spread: Option<SharedSpread>) -> Rc<Options> {
++    if spread.is_none() {
++        return options.clone();
++    }
++
++    let mut options = Options::clone(options);
++    options.layout.gaps = 0.;
++    options.layout.border.off = true;
++    options.spread = spread;
++    Rc::new(options)
++}
++
++fn compute_working_area(output: &Output) -> Rectangle<f64, Logical> {
+     layer_map_for_output(output).non_exclusive_zone().to_f64()
+ }
+ 
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+index d09dc5e..daf68e4 100644
+--- a/src/tests/mod.rs
++++ b/src/tests/mod.rs
+@@ -11,6 +11,7 @@ mod fullscreen;
+ mod keyboard_output;
+ mod layer_shell;
+ mod over_own_app;
++mod panel;
+ mod remove_output;
+ mod touch_cursor;
+ mod transactions;
+diff --git a/src/tests/panel.rs b/src/tests/panel.rs
+new file mode 100644
+index 0000000..ce45b4f
+--- /dev/null
++++ b/src/tests/panel.rs
+@@ -0,0 +1,231 @@
++use niri_config::Config;
++use smithay::reexports::wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
++use smithay::reexports::wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
++use wayland_client::protocol::wl_surface::WlSurface;
++
++use super::client::ClientId;
++use super::*;
++use crate::tests::client::{LayerConfigureProps, LayerMargin};
++
++const PANEL: i32 = 142;
++
++struct Rig {
++    f: Fixture,
++    id: ClientId,
++    panel: WlSurface,
++    /// With the number of sizes that each has heard of and taken.
++    windows: Vec<(WlSurface, usize)>,
++}
++
++impl Rig {
++    /// Windows beside a panel on the Thor's top screen. The last one has the focus.
++    fn new(count: usize, width: f64) -> Self {
++        let config = format!(
++            r#"layout {{
++                gaps 12
++                always-center-single-column
++                default-column-width {{ proportion {width:.1}; }}
++            }}"#
++        );
++        let mut f = Fixture::with_config(Config::parse_mem(&config).unwrap());
++        f.add_output(1, (853, 480));
++        let id = f.add_client();
++
++        let layer = f.client(id).create_layer(None, Layer::Top, "pond-sidebar");
++        let panel = layer.surface.clone();
++        layer.set_configure_props(LayerConfigureProps {
++            anchor: Some(Anchor::Left | Anchor::Top | Anchor::Bottom),
++            size: Some((156, 0)),
++            exclusive_zone: Some(PANEL),
++            ..Default::default()
++        });
++        layer.commit();
++        f.roundtrip(id);
++        let layer = f.client(id).layer(&panel);
++        layer.attach_new_buffer();
++        layer.set_size(156, 480);
++        layer.ack_last_and_commit();
++        f.double_roundtrip(id);
++
++        let mut rig = Self {
++            f,
++            id,
++            panel,
++            windows: Vec::new(),
++        };
++        for _ in 0..count {
++            rig.open();
++        }
++        rig
++    }
++
++    fn open(&mut self) {
++        let window = self.f.client(self.id).create_window();
++        self.windows.push((window.surface.clone(), 0));
++        window.commit();
++        self.f.roundtrip(self.id);
++        self.take_sizes();
++        self.f.niri_complete_animations();
++    }
++
++    /// Slides the panel away, in ten-thousandths.
++    fn away(&mut self, away: i32) {
++        let layer = self.f.client(self.id).layer(&self.panel);
++        layer.set_configure_props(LayerConfigureProps {
++            margin: Some(LayerMargin {
++                top: 0,
++                right: away,
++                bottom: 0,
++                left: 0,
++            }),
++            exclusive_zone: Some(if away == 10000 { 0 } else { PANEL }),
++            ..Default::default()
++        });
++        layer.commit();
++        self.f.double_roundtrip(self.id);
++    }
++
++    /// The windows draw themselves as large as they were told.
++    fn take_sizes(&mut self) {
++        for (surface, taken) in &mut self.windows {
++            let window = self.f.client(self.id).window(surface);
++            if *taken == window.configures_received.len() {
++                continue;
++            }
++            *taken = window.configures_received.len();
++            let (_, configure) = window.configures_received.last().unwrap();
++            let (w, h) = configure.size;
++            window.attach_new_buffer();
++            window.set_size(w as u16, h as u16);
++            window.ack_last_and_commit();
++        }
++        self.f.double_roundtrip(self.id);
++    }
++
++    fn configures(&mut self) -> usize {
++        let (surface, _) = self.windows.last().unwrap();
++        let window = self.f.client(self.id).window(surface);
++        window.configures_received.len()
++    }
++
++    /// Where the windows are drawn, from left to right: x, y, width, height.
++    fn places(&mut self) -> Vec<[i32; 4]> {
++        let ws = self.f.niri().layout.active_workspace().unwrap();
++        let mut places: Vec<_> = ws
++            .tiles_with_render_positions()
++            .map(|(tile, pos, _)| {
++                let size = tile.animated_tile_size();
++                [pos.x, pos.y, size.w, size.h].map(|x| x.round() as i32)
++            })
++            .collect();
++        places.sort();
++        places
++    }
++}
++
++#[test]
++fn window_spreads_with_the_panel() {
++    let mut rig = Rig::new(2, 1.);
++    let beside = [[-545, 12, 687, 456], [154, 12, 687, 456]];
++    assert_eq!(rig.places(), beside);
++
++    // At first, it is as large as before.
++    let count = rig.configures();
++    rig.away(1);
++    assert_eq!(rig.places(), beside);
++    rig.take_sizes();
++    assert_eq!(rig.places(), beside);
++
++    rig.away(5000);
++    assert_eq!(rig.places(), [[-699, 6, 770, 468], [77, 6, 770, 468]]);
++    rig.away(9999);
++    assert_eq!(rig.places(), [[-853, 0, 853, 480], [0, 0, 853, 480]]);
++    rig.away(10000);
++    assert_eq!(rig.places(), [[-853, 0, 853, 480], [0, 0, 853, 480]]);
++
++    // And back.
++    rig.away(9999);
++    rig.away(5000);
++    assert_eq!(rig.places(), [[-699, 6, 770, 468], [77, 6, 770, 468]]);
++    rig.away(1);
++    assert_eq!(rig.places(), beside);
++    // It was asked for a new size only once, besides changes that aren't about the size.
++    let window = rig.f.client(rig.id).window(&rig.windows[1].0);
++    let sizes: Vec<_> = window.configures_received[count..]
++        .iter()
++        .map(|(_, configure)| configure.size)
++        .collect();
++    assert!(sizes.iter().all(|size| *size == (853, 480)), "{sizes:?}");
++
++    // Nothing shows that the window is still too large.
++    rig.away(0);
++    assert_eq!(rig.places(), beside);
++    rig.take_sizes();
++    assert_eq!(rig.places(), beside);
++}
++
++#[test]
++fn window_that_is_slow_to_grow() {
++    let mut rig = Rig::new(1, 1.);
++    rig.away(5000);
++    assert_eq!(rig.places(), [[77, 6, 687, 456]]);
++    rig.away(10000);
++    assert_eq!(rig.places(), [[0, 0, 687, 456]]);
++    rig.take_sizes();
++    assert_eq!(rig.places(), [[0, 0, 853, 480]]);
++}
++
++#[test]
++fn halves_keep_their_places() {
++    let mut rig = Rig::new(2, 0.5);
++    let is_near = |places: Vec<[i32; 4]>, expected: [[i32; 4]; 2]| {
++        let differs = |(a, b): (&i32, &i32)| (a - b).abs() > 1;
++        assert!(
++            !std::iter::zip(places.as_flattened(), expected.as_flattened()).any(differs),
++            "{places:?}"
++        );
++    };
++    let beside = [[154, 12, 338, 456], [503, 12, 338, 456]];
++    is_near(rig.places(), beside);
++
++    // The focus is on the first one now.
++    let output = rig.f.niri_output(1);
++    let niri = rig.f.niri();
++    niri.layout.slide_windows(&output, 0., Some(0.));
++    rig.f.niri_complete_animations();
++    is_near(rig.places(), beside);
++
++    rig.away(1);
++    is_near(rig.places(), beside);
++    rig.take_sizes();
++    is_near(rig.places(), beside);
++    rig.away(10000);
++    is_near(rig.places(), [[0, 0, 426, 480], [426, 0, 426, 480]]);
++    rig.away(1);
++    is_near(rig.places(), beside);
++    rig.away(0);
++    is_near(rig.places(), beside);
++    rig.take_sizes();
++    is_near(rig.places(), beside);
++}
++
++#[test]
++fn new_window_fills_the_screen_without_the_panel() {
++    let mut rig = Rig::new(1, 1.);
++    rig.away(10000);
++    rig.take_sizes();
++    rig.open();
++    assert_eq!(rig.places(), [[-853, 0, 853, 480], [0, 0, 853, 480]]);
++
++    // Another row, which didn't see the panel leave.
++    rig.f.niri().layout.switch_workspace_down();
++    rig.f.niri_complete_animations();
++    rig.open();
++    assert_eq!(rig.places(), [[0, 0, 853, 480]]);
++    rig.away(5000);
++    rig.away(0);
++    rig.f.niri().layout.switch_workspace_up();
++    rig.f.niri_complete_animations();
++    rig.take_sizes();
++    assert_eq!(rig.places(), [[-545, 12, 687, 456], [154, 12, 687, 456]]);
++}
