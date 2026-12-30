@@ -1,13 +1,17 @@
 {
-  "extensions": {"theme": {"system_theme": 1}, "pinned_extensions": []},
+  "extensions": {"theme": {"system_theme": 1}, "pinned_extensions": ["hanaofaffnipoajfciilmcfepjfimech"],
+                 "settings": {"hanaofaffnipoajfciilmcfepjfimech": {"incognito": true}}},
   "browser": {"custom_chrome_frame": true, "show_home_button": false, "show_forward_button": false},
   "bookmark_bar": {"show_on_all_tabs": false},
   "helium": {
     "browser": {
-      "layout": 1,
+      "layout": 2,
+      "zen_mode": true,
+      "zen_mode_top_chrome_pinned": true,
       "minimal_location_bar": true,
       "show_avatar_button": false,
-      "show_extensions_button": false,
+      "show_back_button": false,
+      "show_menu_button": false,
       "show_media_button": false,
       "show_reload_button": false,
       "show_zoom_indicator": false,

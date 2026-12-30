@@ -1,5 +1,7 @@
 """Tests for the scripts that run on the Thor: python3 -m unittest discover tests"""
 
+import base64
+import hashlib
 import json
 import os
 import re
@@ -496,11 +498,20 @@ class HeliumTest(Case):
         profile = self.root / "config/net.imput.helium"
         self.run_tool(local, XDG_CONFIG_HOME=str(self.root / "config"))
         settings = profile / "Default/Preferences"
-        self.assertEqual(json.loads(settings.read_text())["helium"]["browser"]["layout"], 1)
+        self.assertEqual(json.loads(settings.read_text())["helium"]["browser"]["layout"], 2)
         self.assertEqual(json.loads((profile / "Local State").read_text())["helium"]["browser"]["ui_density"], 1)
         settings.write_text("the user's")
         self.run_tool(local, XDG_CONFIG_HOME=str(self.root / "config"))
         self.assertEqual(settings.read_text(), "the user's")
+
+    def test_the_tab_button_is_ours(self):
+        """Helium derives the name of our grid of tabs from its key."""
+        ours = REPO / "rootfs/usr/share/thor/helium"
+        key = base64.b64decode(json.loads((ours / "tabs/manifest.json").read_text())["key"])
+        name = "".join(chr(ord("a") + int(digit, 16)) for digit in hashlib.sha256(key).hexdigest()[:32])
+        extensions = json.loads((ours / "preferences.json").read_text())["extensions"]
+        self.assertEqual(extensions["pinned_extensions"], [name])
+        self.assertEqual(list(extensions["settings"]), [name])
 
     def test_one_grey(self):
         """niri only makes the exact color of Helium's theme see-through."""

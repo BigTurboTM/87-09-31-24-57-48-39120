@@ -23,6 +23,7 @@ onscroll=t.oninput=onpageshow=s;s()</script>"""
 loads = []
 PROFILE = HOME / ".config/net.imput.helium/Default/Preferences"
 # On the page, as parts of the top screen.
+TABS, FIRST_TAB, SECOND_TAB = (0.921, 0.056), (0.33, 0.31), (0.57, 0.31)
 FIELD, FILE, LINK, EMPTY = (0.35, 0.35), (0.75, 0.35), (0.3, 0.68), (0.8, 0.8)
 
 
@@ -87,6 +88,15 @@ def main():
          lambda: len(see_through) > len(bars) / 4, 1)
     wait("but not through the page", lambda: color(700, 400) == (255, 255, 255), 2)
 
+    # Its setup is the second tab.
+    touch("top", *TABS, pause=2)
+    picture("browser-3-tabs")
+    touch("top", *SECOND_TAB, pause=2)
+    wait("the grid of tabs goes to another tab", lambda: title() and "up" not in title(), 5)
+    touch("top", *TABS, pause=2)
+    touch("top", *FIRST_TAB, pause=2)
+    wait("and back", lambda: "/ up" in title(), 5)
+
     touch("top", *FIELD, pause=1.2)
     for letter in "etu":
         key(letter)
@@ -121,10 +131,10 @@ def main():
         print("      it is", picker[0]["app_id"], picker[0]["title"], flush=True)
         subprocess.run(["niri", "msg", "action", "close-window", "--id", str(picker[0]["id"])], check=False)
         time.sleep(1)
-    picture("browser-3-used")
+    picture("browser-4-used")
 
     settings = json.loads(PROFILE.read_text())["helium"]["browser"]
-    wait("it keeps our settings", lambda: settings["layout"] == 1 and settings["show_avatar_button"] is False, 1)
+    wait("it keeps our settings", lambda: settings["layout"] == 2 and settings["show_avatar_button"] is False, 1)
     subprocess.run(["systemctl", "--user", "stop", "graphical-session.target"], check=False)
     wait("the session ends", lambda: session.poll() is not None)
 

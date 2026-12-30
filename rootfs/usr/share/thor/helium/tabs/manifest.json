@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Tabs",
+  "version": "1",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAykR5KC7psbT3CbzyFc1g/IsSB8Kgl/4XBeDjzwCt0jgCQ+Hw/ZvGXMTn2sY/OPuNV/x2M0zylrxe9Wjw/S8uXJDtjW6SuRUc7Ow3Z+Xmjece15jkF+V9D56UJdcSPpD4JfzfNjw0CelITAM1mdlV+LZIoHFqa9P+a67y4DfoQ5acYSKP01vQgurfwxJC9ZMTbgb5EeKqULRjdJwdlILCd68i9OheYPEDeKkYetiLLtLPTyWrZKLRsKawqG+TYKqOmKkWTUb6NMmAhvYPDcNS2xDBhZx19dqJHOj69QQxPuRqkUOae3oEbjhVCYZJ4TgM2G0Mdyaog00Ihv2Fs6SI7wIDAQAB",
+  "permissions": ["tabs", "activeTab", "storage", "favicon"],
+  "host_permissions": ["<all_urls>"],
+  "background": {"service_worker": "worker.js", "type": "module"},
+  "action": {"default_title": "Tabs", "default_popup": "grid.html"}
+}

@@ -39,7 +39,7 @@ done
 ldd /usr/lib/helium/helium | grep 'not found' && die "Helium needs something that the image doesn't have"
 [[ $(XDG_CURRENT_DESKTOP=niri XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg gio mime x-scheme-handler/https | head -1) == *helium.desktop* ]] ||
     die "links would not open in Helium"
-jq -e . /usr/share/thor/helium/*.json >/dev/null || die "Helium's first settings are broken"
+jq -e . /usr/share/thor/helium/{*,tabs/*}.json >/dev/null || die "Helium's first settings are broken"
 # Plasma may have saved colors for the user. Ours come first in Pond.
 mkdir -p "$HOME/.config"
 printf '[Colors:View]\nBackgroundNormal=255,255,255\n' >"$HOME/.config/kdeglobals"
