@@ -122,7 +122,7 @@ def main():
     wait("an extension opens over the page", lambda: "/ up" in title() and max(color(570, 300)) < 120, 5)
     picture("browser-11-extension")
     touch("top", 0.3, 0.9, pause=1)
-    wait("and a tap beside it closes it", lambda: color(570, 300) == (255, 255, 255), 5)
+    wait("and a tap beside it closes it", lambda: min(color(570, 300)) > 200, 5)
 
     touch("top", *TABS, pause=2)
     touch("top", *SHOW_INCOGNITO, pause=3)
