@@ -402,6 +402,80 @@ def open_files():
         wait(f"{name} opens in {app}", lambda a=app: a in [w["app_id"] for w in windows()], 40)
 
 
+def choose_files():
+    """Programs ask for files in our own window, whichever toolkit they use."""
+    fruit = HOME / "Fruit"
+    fruit.mkdir()
+    (fruit / "Basket").mkdir()
+    for age, name in enumerate(("Apple.txt", "Pear.txt", "Plum.txt")):
+        (fruit / name).write_text("x\n")
+        os.utime(fruit / name, (time.time() - 60 * (age + 1),) * 2)
+    out = RESULTS / "chosen"
+    key = lambda code: pad(1, code, 1)
+    enter, escape, up, down, back = 0x130, 0x131, 0x220, 0x221, 0x116
+
+    def ask(*command):
+        out.unlink(missing_ok=True)
+        subprocess.run(["niri", "msg", "action", "spawn", "--", "sh", "-c", f'"$@" >{out}.new; echo "exit $?" >>{out}.new; mv {out}.new {out}', "ask", *command],
+                       check=False, stdout=subprocess.DEVNULL)
+        shown = wait(f"{command[0]} asks in our window", lambda: "pond-files" in layers(TOP), 20)
+        time.sleep(1)
+        return shown
+
+    def answer(what, *lines):
+        wait(what, lambda: out.exists() and out.read_text().split("\n")[:-1] == list(lines), 10)
+        if out.exists():
+            print("      it got", out.read_text().split("\n"), flush=True)
+        wait("the window closes", lambda: "pond-files" not in layers(TOP), 5)
+        time.sleep(0.5)
+
+    # In units of the top screen. Rows are 44 apart, folders first.
+    tap = lambda x, y: touch("top", x / 853, y / 480)
+    row = lambda n: (560, 122 + 44 * n)
+
+    # By touch, also with a thumb on the trackpad.
+    ask("kdialog", "--getopenfilename", str(fruit))
+    picture("9-choose")
+    rest(3)
+    tap(*row(2))
+    answer("a tap chooses a file", str(fruit / "Pear.txt"), "exit 0")
+    time.sleep(2)
+
+    # Several, with the controller: the first press only shows where it is.
+    ask("kdialog", "--getopenfilename", str(fruit), "--multiple", "--separate-output")
+    for code in (down, down, enter, down, down, enter):
+        key(code)
+    picture("9-several")
+    for code in (up, up, up, up, enter):
+        key(code)
+    answer("the controller chooses several files", str(fruit / "Apple.txt"), str(fruit / "Plum.txt"), "exit 0")
+
+    # Another name from our keyboard, in a folder below.
+    ask("kdialog", "--getsavefilename", str(fruit / "Fig.txt"))
+    tap(560, 122 + 48)
+    tap(560, 122)
+    type_fast("kiwi", 160, 60)
+    picture("9-save")
+    tap(700, 72)
+    answer("a file can be saved", str(fruit / "Basket/kiwi.txt"), "exit 0")
+
+    # A name that is taken.
+    ask("kdialog", "--getsavefilename", str(fruit / "Plum.txt"))
+    tap(700, 72)
+    picture("9-replace")
+    key(back)
+    key(escape)
+    answer("Back and B leave without an answer", "exit 1")
+    ask("kdialog", "--getexistingdirectory", str(fruit))
+    tap(*row(0))
+    tap(700, 72)
+    answer("a folder can be chosen", str(fruit / "Basket"), "exit 0")
+    # GTK 4.
+    ask("zenity", "--file-selection")
+    key(back)
+    answer("zenity hears that nothing was chosen", "exit 1")
+
+
 def game_keyboard():
     """Game Mode's keyboard, started by Armada's service, on Xwayland like there.
 
@@ -1093,6 +1167,7 @@ def main():
     login()
     reflection()
     open_files()
+    choose_files()
     game_keyboard()
 
     # steamos-manager leaves a desktop by stopping this target.
