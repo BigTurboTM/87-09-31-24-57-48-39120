@@ -317,6 +317,7 @@ def screenshots():
 def login():
     """The login screen, as SDDM's own test mode shows it, and the startup picture."""
     greeter = subprocess.Popen(["sddm-greeter-qt6", "--test-mode", "--theme", "/usr/share/sddm/themes/thor"],
+                               env=os.environ | {"LIBGL_ALWAYS_SOFTWARE": "1"},
                                stdout=open(RESULTS / "login.log", "w", encoding="utf-8"), stderr=subprocess.STDOUT)
     window = lambda: [w for w in windows() if w["pid"] == greeter.pid]
     if wait("the login screen opens", window, 30):
