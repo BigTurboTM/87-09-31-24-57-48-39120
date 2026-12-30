@@ -95,8 +95,6 @@ if [[ ${1:-} != now ]]; then
 fi
 
 say download
-# Only a new Android has to be registered with Google.
-touch "$lib/android-new"
 # Waydroid puts these into waydroid_base.prop, which it writes last.
 write_settings
 log=$data/waydroid.log

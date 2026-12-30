@@ -176,6 +176,8 @@ service() {{
 cmd() {{
     case "$*" in
         "activity stack list") cat {self.tasks} ;;
+        "package list packages"*) printf 'package:%s\n' android com.google.android.dialer com.google.android.contacts com.google.android.ims ;;
+        "package uninstall"*) echo "$*" >>{self.log}; echo Success ;;
         *) echo "$*" >>{self.log} ;;
     esac
 }}
@@ -198,7 +200,8 @@ case "$*" in
     *) echo "${{*: -1}}" >>{self.buttons} ;;
 esac
 ''', 0o755)
-        source = self.put("android-windows", WINDOWS.read_text().replace("ASK_FOR_ID = 20", "ASK_FOR_ID = 0.3"), 0o755)
+        source = self.put("android-windows", WINDOWS.read_text().replace("ASK_FOR_ID = 20", "ASK_FOR_ID = 0.3")
+                          .replace("/data/local", str(self.root)), 0o755)
         process = subprocess.Popen([str(source)], env={**os.environ, "PATH": f"{self.root}/bin:{os.environ['PATH']}", "THOR_ATTACH": str(attach), "THOR_BUSCTL": str(busctl),
                                    "THOR_ANDROID_DIR": str(self.root / "run"),
                                    "THOR_ANDROID_PIN": str(self.put("pin", f"#!/bin/bash\n[[ ! -e {self.root}/run/ready ]] && echo unlock >>{self.log}\n", 0o755)), "THOR_USERS_DIR": str(self.root / "user")})
@@ -242,6 +245,30 @@ esac
         self.send("WindowFocusChanged", id=1)
         time.sleep(0.4)
         self.assertEqual(self.done()[1:], ["activity task resize 7 0 0 796 1080"])
+
+    def test_removes_apps_that_need_a_sim_card_once(self):
+        self.wait((self.root / "run/ready").exists)
+        # Not the one that isn't there, and not Contacts.
+        self.assertEqual([line for line in self.log.read_text().splitlines() if "uninstall" in line],
+                         [f"package uninstall --user 0 com.google.android.{name}" for name in ("dialer", "ims")])
+        done = self.root / "thor-no-sim"
+        self.assertTrue(done.exists())
+        remove = runpy.run_path(str(WINDOWS))["remove_phone_apps"]
+
+        class Android:
+            def __init__(self, *answers):
+                self.answers, self.asked = list(answers), []
+
+            def run(self, command):
+                self.asked.append(command)
+                return self.answers.pop(0) if self.answers else ""
+
+        # Done before, no answer, and one that fails.
+        for answers, asked in ((["done"], 1), (["", ""], 2), (["", "package:android package:com.google.android.ims", "Failure"], 3)):
+            android = Android(*answers)
+            remove(android)
+            self.assertEqual(len(android.asked), asked)
+            self.assertFalse(any("touch" in command for command in android.asked))
 
     def test_saves_the_id_for_google_once_there_is_one(self):
         self.wait((self.root / "run/id").exists)
@@ -562,30 +589,27 @@ class ToolTest(Case):
         self.put("lib/android-removed", "")
         self.assertIn("was removed", self.tool().stdout)
 
-    def test_news_of_a_new_android_come_once_until_it_is_registered(self):
-        entry = self.root / "home/.local/share/applications/thor-android-register.desktop"
+    def test_a_new_android_starts_and_needs_nothing(self):
+        # From an earlier version.
+        entry = self.put("home/.local/share/applications/thor-android-register.desktop", "")
+        self.installed()
+        self.open_up()
+        done = self.tool("news")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("start thor-android.service", self.said())
+        self.assertNotIn("notify-send", self.said())
+        self.assertFalse(entry.exists())
+
+    def test_registers_by_hand(self):
         self.installed()
         self.put("run/id", "1234567890\n")
         self.open_up()
-        # One that was there before this existed.
-        self.assertEqual(self.tool("news").returncode, 0)
-        self.assertNotIn("notify-send", self.said())
-        self.put("lib/android-new", "")
-        for _ in range(2):
-            done = self.tool("news")
-            self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.said().count("notify-send"), 1)
-        self.assertIn("systemd-run --user --quiet --collect kitty --hold thor-android register", self.said())
-        self.assertIn("Exec=kitty --hold thor-android register", entry.read_text())
-        # Not yet.
         self.assertNotEqual(self.tool("register", answer="\n").returncode, 0)
-        self.assertTrue(entry.exists())
+        self.assertNotIn("restart", self.said())
         done = self.tool("register", answer="y\n")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("1234567890", done.stdout)
-        self.assertFalse(entry.exists())
-        self.tool("news")
-        self.assertEqual(self.said().count("notify-send"), 1)
+        self.assertIn("restart", self.said())
 
     def test_passkeys_open_the_page_of_play_services(self):
         self.open_up()
@@ -665,7 +689,6 @@ grep -q '^persist.waydroid.multi_windows = true' {self.root}/way/waydroid.cfg ||
         code, state, said = self.setup_android()
         self.assertEqual((code, state), (0, None))
         self.assertIn("start thor-android-news.service", said)
-        self.assertTrue((self.root / "lib/android-new").exists())
         self.assertNotIn("waydroid", self.setup_android()[2])
 
     def test_waits_for_space(self):
