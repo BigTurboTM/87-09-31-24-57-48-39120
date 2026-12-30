@@ -64,7 +64,7 @@ tools=(
     qt6-qtshadertools-devel qt6-qtsvg-devel qt6-qtwayland-devel spirv-tools kf6-networkmanager-qt-devel
     cli11-devel jemalloc-devel libdrm-devel libxcb-devel pam-devel vulkan-headers
     wayland-devel wayland-protocols-devel
-    libinput-devel libseat-devel mesa-libgbm-devel pango-devel pipewire-devel libdisplay-info-devel
+    libinput-devel libseat-devel mesa-libgbm-devel cairo-gobject-devel pango-devel pipewire-devel libdisplay-info-devel
     systemd-devel libxkbcommon-devel
     glib2-devel
 )
