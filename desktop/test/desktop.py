@@ -104,6 +104,13 @@ def mouse(*moves):
         time.sleep(1)
 
 
+def rest(seconds):
+    """Rest a finger on the trackpad, and go on after half a second."""
+    with open("/pipes/touch", "w", encoding="ascii") as pipe:
+        pipe.write(f"rest {seconds}\n")
+    time.sleep(0.5)
+
+
 def pad(kind, code, value, seconds=0.1):
     """Hold something on the controller."""
     with open("/pipes/touch", "w", encoding="ascii") as pipe:
@@ -576,6 +583,8 @@ def main():
     reported("a tap and a hold drag", lambda got: drag in got and got.endswith("m"),
              lambda: touch("bottom", 0.3, 0.1, pause=0.05), swipe(0.3, 0.1, 0.5, 0.12, 0.4))
     reported("a finger on the top screen clicks", lambda got: left in got and got.endswith("m"), lambda: touch("top", 0.6, 0.5))
+    reported("also while a thumb rests on the trackpad", lambda got: left in got and got.endswith("m"),
+             lambda: rest(2), lambda: touch("top", 0.6, 0.5), lambda: time.sleep(1.5))
     # Far past the bottom edge. How far a swipe goes depends on how fast the runner
     # is, so come back up in small steps until the click lands in the terminal.
     for _ in range(8):
