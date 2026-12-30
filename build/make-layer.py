@@ -21,7 +21,9 @@ IGNORED = ("/run", "/tmp", "/var", "/dev", "/proc", "/sys", "/root",
            "/etc/hosts", "/etc/hostname", "/etc/resolv.conf", "/etc/mtab",
            "/etc/.pwd.lock", "/etc/ld.so.cache", "/usr/share/containers",
            # One 100 MB file. It still lists the apps we delete, which harms nothing.
-           "/usr/share/rpm")
+           "/usr/share/rpm",
+           # A layer of its own, so that an update without a new Helium doesn't download it again.
+           "/usr/lib/helium")
 # What use-pin.py writes. Everything else of ours is in /usr, as /etc belongs to the user.
 OUTSIDE_USR = ("/etc/pam.d/sshd", "/etc/sudoers.d/thor-pin")
 

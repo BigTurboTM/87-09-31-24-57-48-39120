@@ -1,0 +1,253 @@
+diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
+index 22b73a4..6146850 100644
+--- a/niri-config/src/lib.rs
++++ b/niri-config/src/lib.rs
+@@ -1881,6 +1881,7 @@ mod tests {
+                     opacity: None,
+                     geometry_corner_radius: None,
+                     clip_to_geometry: None,
++                    glass_bars: None,
+                     baba_is_float: None,
+                     block_out_from: None,
+                     variable_refresh_rate: None,
+diff --git a/niri-config/src/window_rule.rs b/niri-config/src/window_rule.rs
+index f2bc2ad..bd5c8c9 100644
+--- a/niri-config/src/window_rule.rs
++++ b/niri-config/src/window_rule.rs
+@@ -1,13 +1,24 @@
+ use niri_ipc::ColumnDisplay;
+ 
+ use crate::appearance::{
+-    BackgroundEffect, BackgroundEffectRule, BlockOutFrom, BorderRule, CornerRadius, ShadowRule,
+-    TabIndicatorRule,
++    BackgroundEffect, BackgroundEffectRule, BlockOutFrom, BorderRule, Color, CornerRadius,
++    ShadowRule, TabIndicatorRule,
+ };
+ use crate::layout::DefaultPresetSize;
+ use crate::utils::{MergeWith, RegexEq};
+ use crate::FloatOrInt;
+ 
++/// Makes bars see-through that a program can only paint in one solid color.
++#[derive(knuffel::Decode, Debug, Clone, Copy, PartialEq)]
++pub struct GlassBars {
++    /// The color that the program paints, with how solid it should be.
++    #[knuffel(property, str)]
++    pub color: Color,
++    /// Where the bars at the top end. Below, only this exact color becomes see-through.
++    #[knuffel(property)]
++    pub height: FloatOrInt<0, 65535>,
++}
++
+ #[derive(knuffel::Decode, Debug, Default, Clone, PartialEq)]
+ pub struct WindowRule {
+     #[knuffel(children(name = "match"))]
+@@ -61,6 +72,8 @@ pub struct WindowRule {
+     pub geometry_corner_radius: Option<CornerRadius>,
+     #[knuffel(child, unwrap(argument))]
+     pub clip_to_geometry: Option<bool>,
++    #[knuffel(child)]
++    pub glass_bars: Option<GlassBars>,
+     #[knuffel(child, unwrap(argument))]
+     pub baba_is_float: Option<bool>,
+     #[knuffel(child, unwrap(argument))]
+diff --git a/src/layout/tile.rs b/src/layout/tile.rs
+index fe40e0e..1c4835e 100644
+--- a/src/layout/tile.rs
++++ b/src/layout/tile.rs
+@@ -1177,8 +1177,18 @@ impl<W: LayoutElement> Tile<W> {
+             let radius = radius.fit_to(window_size.w as f32, window_size.h as f32);
+ 
+             let clip_shader = ClippedSurfaceRenderElement::shader(ctx.renderer).cloned();
++            // A full-screen window has no bars, only a video or a game.
++            let glass_bars = rules.glass_bars.filter(|_| fullscreen_progress == 0.);
++            let glass_bars = glass_bars
++                .zip(ClippedSurfaceRenderElement::glass_bars_shader(ctx.renderer).cloned());
+             let clip = |elem| match elem {
+                 LayoutElementRenderElement::Wayland(elem) => {
++                    if let Some((bars, shader)) = glass_bars.clone() {
++                        return ClippedSurfaceRenderElement::new(elem, scale, geo, shader, radius)
++                            .with_glass_bars(bars)
++                            .into();
++                    }
++
+                     // If we should clip to geometry, render a clipped window.
+                     if clip_to_geometry {
+                         if let Some(shader) = clip_shader.clone() {
+diff --git a/src/render_helpers/clipped_surface.rs b/src/render_helpers/clipped_surface.rs
+index e357895..dd586fa 100644
+--- a/src/render_helpers/clipped_surface.rs
++++ b/src/render_helpers/clipped_surface.rs
+@@ -1,4 +1,5 @@
+ use glam::{Mat3, Vec2};
++use niri_config::window_rule::GlassBars;
+ use niri_config::CornerRadius;
+ use smithay::backend::renderer::buffer_y_inverted;
+ use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
+@@ -22,6 +23,7 @@ pub struct ClippedSurfaceRenderElement<R: NiriRenderer> {
+     corner_radius: CornerRadius,
+     geometry: Rectangle<f64, Logical>,
+     scale: f32,
++    glass_bars: Option<GlassBars>,
+ }
+ 
+ #[derive(Debug, Default, Clone)]
+@@ -44,9 +46,20 @@ impl<R: NiriRenderer> ClippedSurfaceRenderElement<R> {
+             corner_radius,
+             geometry,
+             scale: scale.x as f32,
++            glass_bars: None,
+         }
+     }
+ 
++    /// Makes the bars of the window see-through. Needs the shader from `glass_bars_shader()`.
++    pub fn with_glass_bars(mut self, bars: GlassBars) -> Self {
++        self.glass_bars = Some(bars);
++        self
++    }
++
++    pub fn glass_bars_shader(renderer: &mut R) -> Option<&GlesTexProgram> {
++        Shaders::get(renderer).glass_bars.as_ref()
++    }
++
+     fn compute_uniforms(&self) -> Vec<Uniform<'static>> {
+         let scale = Scale::from(f64::from(self.scale));
+         let elem_geo = self.inner.geometry(scale);
+@@ -91,12 +104,21 @@ impl<R: NiriRenderer> ClippedSurfaceRenderElement<R> {
+ 
+         let geo_size = (self.geometry.size.w as f32, self.geometry.size.h as f32);
+ 
+-        vec![
++        let mut uniforms = vec![
+             Uniform::new("niri_scale", self.scale),
+             Uniform::new("geo_size", geo_size),
+             Uniform::new("corner_radius", <[f32; 4]>::from(self.corner_radius)),
+             mat3_uniform("input_to_geo", input_to_geo),
+-        ]
++        ];
++        if let Some(bars) = self.glass_bars {
++            let color = bars.color;
++            uniforms.push(Uniform::new(
++                "bars_color",
++                (color.r, color.g, color.b, color.a),
++            ));
++            uniforms.push(Uniform::new("bars_height", bars.height.0 as f32));
++        }
++        uniforms
+     }
+ 
+     pub fn shader(renderer: &mut R) -> Option<&GlesTexProgram> {
+@@ -193,6 +215,11 @@ impl<R: NiriRenderer> Element for ClippedSurfaceRenderElement<R> {
+     }
+ 
+     fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
++        // The program calls all of its window solid.
++        if self.glass_bars.is_some() {
++            return OpaqueRegions::default();
++        }
++
+         let regions = self.inner.opaque_regions(scale);
+ 
+         // Intersect with geometry, since we're clipping by it.
+diff --git a/src/render_helpers/shaders/glass_bars.frag b/src/render_helpers/shaders/glass_bars.frag
+new file mode 100644
+index 0000000..294f078
+--- /dev/null
++++ b/src/render_helpers/shaders/glass_bars.frag
+@@ -0,0 +1,25 @@
++
++// Bars that a program paints in one solid color, made see-through.
++uniform vec4 bars_color;
++uniform float bars_height;
++
++float highest(vec3 v) {
++    return max(max(v.r, v.g), v.b);
++}
++
++vec4 postprocess(vec4 color) {
++    vec3 above = color.rgb - bars_color.rgb;
++    float y = (input_to_geo * vec3(v_coords, 1.0)).y * geo_size.y;
++
++    float shows;
++    if (y < bars_height) {
++        // Lighter parts of the bars, such as text, were painted over that color, and stay that solid.
++        shows = 1.0 - clamp(highest(above) / (1.0 - highest(bars_color.rgb)), 0.0, 1.0);
++    } else {
++        // Below, only the color itself, because the rest is a page. Half a step of 8 bits.
++        shows = 1.0 - step(0.5 / 255.0, highest(abs(above)));
++    }
++
++    shows *= (1.0 - bars_color.a) * color.a;
++    return vec4(max(color.rgb - bars_color.rgb * shows, 0.0), color.a - shows);
++}
+diff --git a/src/render_helpers/shaders/mod.rs b/src/render_helpers/shaders/mod.rs
+index eedbfe2..902ffcf 100644
+--- a/src/render_helpers/shaders/mod.rs
++++ b/src/render_helpers/shaders/mod.rs
+@@ -14,6 +14,7 @@ pub struct Shaders {
+     pub border: Option<ShaderProgram>,
+     pub shadow: Option<ShaderProgram>,
+     pub clipped_surface: Option<GlesTexProgram>,
++    pub glass_bars: Option<GlesTexProgram>,
+     pub postprocess_and_clip: Option<GlesTexProgram>,
+     pub liquid: Option<GlesTexProgram>,
+     pub resize: Option<ShaderProgram>,
+@@ -105,6 +106,27 @@ impl Shaders {
+             })
+             .ok();
+ 
++        let glass_bars = renderer
++            .compile_custom_texture_shader(
++                concat!(
++                    include_str!("clipped_surface.frag"),
++                    include_str!("rounding_alpha.frag"),
++                    include_str!("glass_bars.frag"),
++                ),
++                &[
++                    UniformName::new("niri_scale", UniformType::_1f),
++                    UniformName::new("geo_size", UniformType::_2f),
++                    UniformName::new("corner_radius", UniformType::_4f),
++                    UniformName::new("input_to_geo", UniformType::Matrix3x3),
++                    UniformName::new("bars_color", UniformType::_4f),
++                    UniformName::new("bars_height", UniformType::_1f),
++                ],
++            )
++            .map_err(|err| {
++                warn!("error compiling glass bars shader: {err:?}");
++            })
++            .ok();
++
+         let postprocess_and_clip = renderer
+             .compile_custom_texture_shader(
+                 concat!(
+@@ -174,6 +196,7 @@ impl Shaders {
+             border,
+             shadow,
+             clipped_surface,
++            glass_bars,
+             postprocess_and_clip,
+             liquid,
+             resize,
+diff --git a/src/window/mod.rs b/src/window/mod.rs
+index 6dc7068..215176b 100644
+--- a/src/window/mod.rs
++++ b/src/window/mod.rs
+@@ -105,6 +105,9 @@ pub struct ResolvedWindowRules {
+     /// Whether to clip this window to its geometry, including the corner radius.
+     pub clip_to_geometry: Option<bool>,
+ 
++    /// Bars of one solid color to make see-through.
++    pub glass_bars: Option<niri_config::window_rule::GlassBars>,
++
+     /// Whether to bob this window up and down.
+     pub baba_is_float: Option<bool>,
+ 
+@@ -294,6 +297,9 @@ impl ResolvedWindowRules {
+                 if let Some(x) = rule.geometry_corner_radius {
+                     resolved.geometry_corner_radius = Some(x);
+                 }
++                if let Some(x) = rule.glass_bars {
++                    resolved.glass_bars = Some(x);
++                }
+                 if let Some(x) = rule.clip_to_geometry {
+                     resolved.clip_to_geometry = Some(x);
+                 }

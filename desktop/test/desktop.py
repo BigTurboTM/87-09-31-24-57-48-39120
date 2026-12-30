@@ -957,9 +957,9 @@ def main():
     wait("a screenshot works in a game", lambda: len(list((HOME / "Pictures/Screenshots").glob("*.png"))) > taken, 15)
     wait("and its card leaves", lambda: "pond-screenshot" not in layers(TOP), 20)
     web = HOME / "typed-web"
-    subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty", "--class", "org.mozilla.firefox", "-o", "background_opacity=1",
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty", "--class", "helium", "-o", "background_opacity=1",
                     "sh", "-c", f"stty raw -echo; cat > {web}"], check=True, stdout=subprocess.DEVNULL)
-    wait("a browser opens", lambda: niri("focused-window")["app_id"] == "org.mozilla.firefox" and web.exists(), 30)
+    wait("a browser opens", lambda: niri("focused-window")["app_id"] == "helium" and web.exists(), 30)
     time.sleep(1)
     enter()
     wait("the controller works in it all the same", lambda: web.read_bytes() == b"\r", 5)
@@ -969,7 +969,7 @@ def main():
     enter()
     wait("but not in a full-screen page that uses it", lambda: web.read_bytes() == b"\r", 1)
     # Asked to close, kitty would first ask about the program in it.
-    subprocess.run(["pkill", "-f", "org.mozilla.firefox"], check=False)
+    subprocess.run(["pkill", "-f", "class helium"], check=False)
     game.kill()
     game.wait()
     wait("the browser closes", lambda: browser not in [w["id"] for w in windows()], 5)

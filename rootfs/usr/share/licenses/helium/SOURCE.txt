@@ -1,0 +1,4 @@
+Helium is included as its authors built it. Its source code:
+https://github.com/imputnet/helium
+https://github.com/imputnet/helium-linux
+Helium shows the licenses of everything it is made of at helium://credits

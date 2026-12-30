@@ -1,0 +1,12 @@
+/* Only for Helium, which reads its colors from here. rgb(24 24 26) has to stay what glass-bars in install-pond.sh says. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+@define-color accent_color #747579;
+window, .background, headerbar, headerbar.header-bar.titlebar, .titlebar, headerbar:backdrop { background: rgb(24,24,26); background-image:none; border:none; box-shadow:none; color:#fff; }
+label, headerbar label.title, button, button image { color:#fff; }
+headerbar:backdrop label.title { color:#e0e2e6; }
+entry, entry:focus { background:rgb(47,47,49); background-image:none; color:#fff; border:none; box-shadow:none; }
+selection, *:selected, entry selection { background:#747579; color:#fff; }
+menu, .menu, .popup { background:#2e2e30; color:#fff; border:none; }
+menuitem:hover { background:#4a4a4c; }
+separator, box.frame, .frame { background:rgb(24,24,26); border-color:rgb(24,24,26); color:rgb(24,24,26); }
+button.suggested-action, button.default { background:#fff; background-image:none; color:#1c1d1f; }

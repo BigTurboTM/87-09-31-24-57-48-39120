@@ -1,5 +1,7 @@
 """Tests for the scripts that run on the Thor: python3 -m unittest discover tests"""
 
+import base64
+import hashlib
 import json
 import os
 import re
@@ -485,6 +487,40 @@ def confirm(message, yes):
         self.assertIsNone(self.saved()["waiting"])
 
 
+class HeliumTest(Case):
+    def test_only_the_first_start_brings_our_settings(self):
+        """The rest of the command needs Helium itself, so it fails after that."""
+        command = REPO / "rootfs/usr/bin/helium"
+        ours = REPO / "rootfs/usr/share/thor/helium"
+        text = command.read_text()
+        self.assertIn("ours=/usr/share/thor/helium", text)
+        local = self.put("helium", text.replace("/usr/share/thor/helium", str(ours)), 0o755)
+        profile = self.root / "config/net.imput.helium"
+        self.run_tool(local, XDG_CONFIG_HOME=str(self.root / "config"))
+        settings = profile / "Default/Preferences"
+        self.assertEqual(json.loads(settings.read_text())["helium"]["browser"]["layout"], 2)
+        self.assertEqual(json.loads((profile / "Local State").read_text())["helium"]["browser"]["ui_density"], 1)
+        settings.write_text("the user's")
+        self.run_tool(local, XDG_CONFIG_HOME=str(self.root / "config"))
+        self.assertEqual(settings.read_text(), "the user's")
+
+    def test_the_tab_button_is_ours(self):
+        """Helium derives the name of our grid of tabs from its key."""
+        ours = REPO / "rootfs/usr/share/thor/helium"
+        key = base64.b64decode(json.loads((ours / "tabs/manifest.json").read_text())["key"])
+        name = "".join(chr(ord("a") + int(digit, 16)) for digit in hashlib.sha256(key).hexdigest()[:32])
+        extensions = json.loads((ours / "preferences.json").read_text())["extensions"]
+        self.assertEqual(extensions["pinned_extensions"], [name])
+        self.assertEqual(list(extensions["settings"]), [name])
+
+    def test_one_grey(self):
+        """niri only makes the exact color of Helium's theme see-through."""
+        css = (REPO / "rootfs/usr/share/themes/ThorHelium/gtk-3.0/gtk.css").read_text()
+        rule = re.search(r'glass-bars color="#(..)(..)(..)', (REPO / "desktop/install-pond.sh").read_text())
+        grey = ",".join(str(int(part, 16)) for part in rule.groups())
+        self.assertIn(f"window, .background, headerbar, headerbar.header-bar.titlebar, .titlebar, headerbar:backdrop {{ background: rgb({grey})", css)
+
+
 class LayerTest(Case):
     def pack(self, *expected, **diff):
         self.put("diff.json", json.dumps(diff))
@@ -513,6 +549,13 @@ class LayerTest(Case):
         with tarfile.open(self.root / "l.tar.gz") as tar:
             self.assertEqual(tar.getnames(), ["etc/.wh.app.conf", "usr/bin/.wh.app", "usr/share/.wh.app"])
         self.assertNotEqual(self.pack(listed, added=[], changed=[], deleted=["/usr/bin/bash"]).returncode, 0)
+
+    def test_leaves_helium_to_its_own_layer(self):
+        self.put("c/usr/bin/tool", "x")
+        self.put("c/usr/lib/helium/helium", "y")
+        self.pack(added=["/usr/bin/tool", "/usr/lib/helium", "/usr/lib/helium/helium"], changed=[], deleted=[])
+        with tarfile.open(self.root / "l.tar.gz") as tar:
+            self.assertEqual(tar.getnames(), ["usr/bin/tool"])
 
     def test_refuses_deletions_and_stray_changes(self):
         self.put("c/etc/passwd", "x")

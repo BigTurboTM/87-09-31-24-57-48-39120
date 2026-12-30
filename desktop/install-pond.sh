@@ -75,6 +75,23 @@ python3 -I "$theme/fill.py" "$theme/gtk.css" >"$out/usr/share/themes/Glass/gtk-3
 cp -r "$theme/union" "$out/usr/share/union/styles/glass"
 python3 -I "$theme/fill.py" "$theme/union/contents/css/glass.css" >"$out/usr/share/union/styles/glass/contents/css/glass.css"
 echo kitty.desktop >"$pond/xdg/xdg-terminals.list"
+# Helium opens web pages. One line for each kind keeps Dolphin's choices for the rest.
+printf '[Default Applications]\n' >"$pond/xdg/mimeapps.list"
+printf '%s=helium.desktop\n' x-scheme-handler/{http,https,about,unknown} text/html application/xhtml+xml application/pdf \
+    >>"$pond/xdg/mimeapps.list"
+# Its bars are solid, so our niri takes that one grey for see-through. They are 41 high in Helium's largest size.
+# After the rules for all windows, and before the user's own.
+cat >>"$pond/config/niri/shell/config.kdl" <<'END'
+
+window-rule {
+    match app-id="^helium$"
+    glass-bars color="#18181aab" height=41
+    background-effect {
+        blur true
+        xray true
+    }
+}
+END
 # kitty's file keeps its name, which tells its windows apart, but it looks like any terminal.
 sed -i 's/^Name=kitty$/Name=Terminal/' "$out/usr/share/applications/kitty.desktop"
 rm "$out/usr/share/icons/hicolor/256x256/apps/kitty.png"

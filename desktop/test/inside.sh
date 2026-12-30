@@ -89,6 +89,7 @@ for _ in {1..20}; do [[ -n $(loginctl show-user armada -P Display) ]] && break; 
 loginctl list-sessions --no-pager
 run /test/desktop.py || status=$?
 systemctl stop test-session.service
+run timeout -k 5 240 /test/browser.py || status=$?
 run timeout -k 5 240 /test/dock.py || status=$?
 ((status == 0)) || journalctl -b -u inputplumber --no-pager | grep -iE 'target device|defer|error|warn' | tail -40 || true
 # Armada's Plasma desktops, on two screens of KWin's own.
