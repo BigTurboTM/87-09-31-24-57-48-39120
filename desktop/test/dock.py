@@ -14,7 +14,6 @@ from desktop import BOTTOM, ENV, RESULTS, TOP, layers, lit, niri, screen, shell,
 DOCK = ENV["TEST_DOCK"]
 desktop.SCREENS.append(DOCK)
 # In the row above the letters.
-CLOSE = 0.927, 0.068
 
 
 def do(*args):
@@ -65,7 +64,10 @@ def main():
 
     do("focus-monitor", DOCK)
     time.sleep(1)
-    touch("bottom", *CLOSE)
+    # The top screen has two windows, and this would be the first of them.
+    touch("bottom", *desktop.line(0, 2))
+    wait("the strip shows the windows of the monitor in use", lambda: niri("focused-window")["id"] in on(DOCK), 1)
+    touch("bottom", *desktop.CLOSE)
     wait("the Close key closes the window of the monitor in use", lambda: not on(DOCK) and len(on(TOP)) == 2, 10)
     do("focus-monitor", DOCK)
     opens("another window opens there", DOCK)
@@ -73,7 +75,7 @@ def main():
     wait("both screens can be turned off", lambda: screen("bottom", "off") and screen("top", "off"), 5)
     wait("only the monitor is lit", lambda: lit(DOCK) and not lit(TOP) and not lit(BOTTOM), 5)
     time.sleep(3)
-    wait("no on-screen keyboard comes instead", lambda: not any("pond-top-keyboard" in layers(name) for name in (TOP, BOTTOM, DOCK)), 1)
+    wait("no on-screen keyboard comes instead", lambda: not any({"pond-top-keyboard", "pond-deck"} & set(layers(name)) for name in (TOP, BOTTOM, DOCK)), 1)
     wait("and on again", lambda: screen("top", "on") and screen("bottom", "on"), 5)
 
     # What niri does when the lid closes. It only knows the Thor's own screens by their names.

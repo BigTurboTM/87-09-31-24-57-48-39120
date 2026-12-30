@@ -11,6 +11,13 @@ Item {
   property real padding: textSize / 2
   property color softInk: "#E0E2E6"
   property string fontFamily: "Inter"
+  // On the strip, they fade as they come and go.
+  opacity: keyboard.suggesting ? 1 : 0
+  visible: opacity > 0
+  Behavior on opacity {
+    enabled: root.keyboard.hasStrip
+    NumberAnimation { duration: 150 }
+  }
 
   Repeater {
     model: root.keyboard.suggestions

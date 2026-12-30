@@ -38,6 +38,11 @@ QtObject {
   readonly property color secondOnGlass: "#E0E2E6"
   readonly property color secondOnGrey: "#BFC1C4"
 
+  // On the black strip above the trackpad.
+  readonly property color stripText: "#F5F7F5"
+  readonly property color stripSecond: "#B7BEBB"
+  readonly property color stripLine: "#6A7270"
+
   // Greys
   readonly property color glass: "#282829"
   readonly property color window: "#202022"

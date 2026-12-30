@@ -14,6 +14,7 @@
 #include <QTimer>
 #include <map>
 #include <memory>
+#include <optional>
 
 // Lays out the keyboard and trackpad, and turns the fingers on them into input
 // for the top screen. Pad.qml draws them.
@@ -41,6 +42,9 @@ class PadArea : public QQuickItem, private PadOutput {
     Q_PROPERTY(bool digits MEMBER m_digits WRITE setDigits NOTIFY arranged)
     // False leaves out the keys that do something here instead of typing.
     Q_PROPERTY(bool hasActions MEMBER m_hasActions WRITE setHasActions NOTIFY arranged)
+    // Has a black strip along the top edge, above the trackpad. The suggestions are on it, but
+    // only while typing. Otherwise it's for something else to draw on and to slide.
+    Q_PROPERTY(bool hasStrip MEMBER m_hasStrip WRITE setHasStrip NOTIFY arranged)
 
     // Other pieces of glass in place of the letters, with corners of this radius.
     Q_PROPERTY(QList<QRectF> panes MEMBER m_panes WRITE setPanes)
@@ -53,6 +57,8 @@ class PadArea : public QQuickItem, private PadOutput {
     Q_PROPERTY(QRectF letters READ letters NOTIFY arranged)
     // The bar with suggestions, or empty.
     Q_PROPERTY(QRectF bar READ bar NOTIFY arranged)
+    // Empty while keys are in its place.
+    Q_PROPERTY(QRectF strip READ strip NOTIFY arranged)
     // A hundredth of the bottom screen's narrow side.
     Q_PROPERTY(qreal unit READ unit NOTIFY arranged)
     // See GlassShape.
@@ -68,6 +74,8 @@ class PadArea : public QQuickItem, private PadOutput {
     Q_PROPERTY(bool typing READ typing NOTIFY typingChanged)
     // One map per suggestion: x, y, width, height, label and active.
     Q_PROPERTY(QVariantList suggestions READ suggestions NOTIFY suggestionsChanged)
+    // The bar can be used now.
+    Q_PROPERTY(bool suggesting READ suggesting NOTIFY suggestionsChanged)
     // The last suggestion couldn't be used, because there is other text now.
     Q_PROPERTY(bool refused READ refused NOTIFY suggestionsChanged)
 
@@ -86,11 +94,14 @@ public:
     void setSmall(bool small);
     void setDigits(bool digits);
     void setHasActions(bool has);
+    void setHasStrip(bool has);
     void setPanes(const QList<QRectF> &panes);
     QVariantList keys() const { return m_keyMaps; }
     QRectF trackpad() const { return m_trackpadBounds; }
     QRectF letters() const { return m_lettersBounds; }
     QRectF bar() const { return m_barBounds; }
+    QRectF strip() const { return m_stripBounds; }
+    bool suggesting() const { return !m_hasStrip || (m_wordsEnd.isActive() && m_hadWords); }
     static constexpr qreal smallWidth = 94;
     qreal unit() const { return m_small ? width() / smallWidth : qMin(width(), height()) / 100; }
     QImage shape() const { return m_shape; }
@@ -121,6 +132,11 @@ signals:
     void textFieldEntered();
     // One of the keys that do something here instead of typing.
     void action(const QString &name);
+    void stripTapped(qreal x);
+    // How far a finger on the strip is from where it landed.
+    void stripSlid(qreal way);
+    // It is gone, and was this fast, in our pixels per second.
+    void stripLeft(qreal speed);
 
 protected:
     void componentComplete() override;
@@ -158,6 +174,15 @@ private:
         // Runs out when the finger is probably gone.
         std::unique_ptr<QTimer> still;
     };
+    struct Sliding {
+        QPointF landed;
+        qreal x = 0, speed = 0;
+        qint64 time = 0;
+        // Moved far enough to be no tap.
+        bool slides = false;
+        // Landed where the suggestions were.
+        bool onWords = false;
+    };
     struct Resting {
         QPointF landed, at;
     };
@@ -194,6 +219,11 @@ private:
     void letGo(int id);
     void endLinger();
     void useSuggestion(QPointF at);
+    // Shows the suggestions for a while.
+    void showWords();
+    void hideWords();
+    void slide(QPointF at, qint64 time);
+    void endSlide(qint64 time);
     void releaseAll();
     void setTyping(bool typing);
     void showPressed();
@@ -201,12 +231,14 @@ private:
     QPointer<InputSink> m_output;
     qreal m_scale = 1, m_topScale = 1;
     QString m_words, m_name = "main";
-    bool m_corrects = true, m_readsText = false, m_lettersHidden = false, m_small = false, m_digits = false, m_hasActions = true, m_symbols = false, m_typing = false;
-    QTimer m_typingEnds;
+    bool m_corrects = true, m_readsText = false, m_lettersHidden = false, m_small = false, m_digits = false, m_hasActions = true, m_hasStrip = false, m_symbols = false, m_typing = false;
+    // The second one runs while suggestions belong on the strip, if there were any since it started.
+    QTimer m_typingEnds, m_wordsEnd;
+    bool m_hadWords = false;
 
     QList<Slot> m_slots;
     QVariantList m_keyMaps, m_suggestions;
-    QRectF m_trackpadBounds, m_lettersBounds, m_barBounds;
+    QRectF m_trackpadBounds, m_lettersBounds, m_barBounds, m_stripBounds;
     QList<QRectF> m_panes;
     qreal m_paneRadius = 0;
     QImage m_shape, m_bend;
@@ -231,4 +263,8 @@ private:
     QString m_touchedSuggestion;
     int m_suggestionFinger = 0;
     QPointF m_suggestionStart;
+
+    // The finger on the strip. There is only one.
+    std::optional<Sliding> m_sliding;
+    int m_slidingFinger = 0;
 };
