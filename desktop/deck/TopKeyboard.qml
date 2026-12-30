@@ -12,7 +12,7 @@ PanelWindow {
   id: root
   // The sizes here are for the usual 853 x 480. The keys stay as large with another scale.
   readonly property real size: (screen?.width ?? 853) / 853
-  readonly property real gap: 8 * size
+  readonly property real gap: Shell.Look.gap * size
   readonly property bool shown: Deck.Keyboard.shown
   visible: shown || board.opacity > 0
   color: "transparent"
@@ -47,7 +47,7 @@ PanelWindow {
     height: Math.round(252 * root.size)
     opacity: root.shown ? 1 : 0
     enabled: root.shown
-    Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: Shell.Look.fadeTime; easing.type: Shell.Look.ease } }
     onXChanged: glass.changed()
     onYChanged: glass.changed()
 
@@ -74,8 +74,8 @@ PanelWindow {
     }
     ParallelAnimation {
       id: settling
-      NumberAnimation { target: board; property: "x"; to: board.restX; duration: 300; easing.type: Easing.OutCubic }
-      NumberAnimation { target: board; property: "y"; to: board.restY; duration: 300; easing.type: Easing.OutCubic }
+      NumberAnimation { target: board; property: "x"; to: board.restX; duration: Shell.Look.moveTime; easing.type: Shell.Look.ease }
+      NumberAnimation { target: board; property: "y"; to: board.restY; duration: Shell.Look.moveTime; easing.type: Shell.Look.ease }
     }
 
     Shell.Shadow {
@@ -86,7 +86,7 @@ PanelWindow {
     Shell.PanelBackground {
       id: panel
       anchors.fill: parent
-      radius: 16 * root.size
+      radius: Shell.Look.panelRadius * root.size
     }
 
     PadArea {
@@ -114,8 +114,8 @@ PanelWindow {
           y: modelData.y
           width: modelData.width
           height: modelData.height
-          radius: 10 * root.size
-          color: Qt.rgba(1, 1, 1, lit ? 0.86 : 0.12)
+          radius: Shell.Look.rowRadius * root.size
+          color: lit ? Qt.rgba(1, 1, 1, 0.86) : Shell.Look.middle
           Accessible.role: Accessible.Button
           Accessible.name: modelData.label || "Space"
           KeyLabel {
@@ -125,17 +125,17 @@ PanelWindow {
             key: slot.modelData
             lit: slot.lit
             letterSize: 18 * root.size
-            symbolSize: 11 * root.size
-            nameSize: 13 * root.size
-            softInk: Shell.Theme.colors.secondText
+            symbolSize: Shell.Look.captionSize * root.size
+            nameSize: Shell.Look.secondSize * root.size
+            softInk: Shell.Look.secondOnGlass
             fontFamily: Shell.Theme.fontFamily
           }
         }
       }
       WordBar {
         keyboard: pad
-        textSize: 15 * root.size
-        softInk: Shell.Theme.colors.secondText
+        textSize: Shell.Look.textSize * root.size
+        softInk: Shell.Look.secondOnGlass
         fontFamily: Shell.Theme.fontFamily
       }
     }

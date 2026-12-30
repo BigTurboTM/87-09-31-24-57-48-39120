@@ -34,6 +34,9 @@ adb root >/dev/null
 adb wait-for-device
 # Shared storage appears a little after the start.
 timeout 120 bash -c 'until adb shell ls -d /sdcard/Download >/dev/null 2>&1; do sleep 2; done'
+# Apps can save files there a little later still. Until then, the app would say that there is no space.
+timeout 120 bash -c 'until adb shell content query --uri content://media/external_primary/downloads --projection _id 2>&1 |
+    grep -qE "^(Row:|No result found)"; do sleep 2; done'
 picture() { adb exec-out screencap -p >"$pictures/$1.png"; }
 shown() {
     for _ in {1..30}; do
@@ -93,7 +96,7 @@ if [[ $what == shrink ]]; then
     exit
 fi
 adb shell am start -W -n $app/.MainActivity
-shown "One More Step"
+shown "One more step"
 picture script
 files=/data/media/0/Android/data/$app/files
 
@@ -103,13 +106,13 @@ adb shell cat $files/result.txt | tee "$pictures/answer.txt" | tr '|' '\n'
 grep -q '|end=1' "$pictures/answer.txt"
 home
 adb shell am start -W -n $app/.MainActivity
-shown "Not Ready"
+shown "Not ready"
 picture emulator
 
 # The same screen as a Thor with our OS would show it, except for the model.
 adb shell am force-stop $app
 adb shell am start -W -n $app/.MainActivity
-shown "One More Step"
+shown "One more step"
 adb push "$here/thor-answer.txt" $files/result.txt >/dev/null
 adb shell "chmod 666 $files/result.txt"
 home
@@ -131,12 +134,12 @@ link_disk
 adb reverse tcp:8099 tcp:8099
 adb shell am force-stop $app
 adb shell am start -W -n $app/.MainActivity
-shown "Ready to Install"
+shown "Ready to install"
 picture ready
 # A short press does nothing.
-press "Hold to Erase and Install" 300
-shown "Ready to Install"
-press "Hold to Erase and Install" 2500
+press "Hold to erase and install" 300
+shown "Ready to install"
+press "Hold to erase and install" 2500
 shown "Downloading"
 picture installing
 stays
@@ -147,21 +150,21 @@ shown "Downloading"
 picture installing-dark
 stays
 # Neither does a short press stop it.
-press "Hold to Stop" 300
+press "Hold to stop" 300
 shown "Downloading"
-press "Hold to Stop" 2500
-shown "Install Stopped"
+press "Hold to stop" 2500
+shown "Install stopped"
 picture stopped
 # There is a way out now.
 home
 adb shell am start -W -n $app/.MainActivity
-press "Try Again"
-shown "Ready to Continue"
+press "Try again"
+shown "Ready to continue"
 picture go-on
-press "Hold to Continue" 2500
+press "Hold to continue" 2500
 shown "Downloading"
-press "Hold to Stop" 2500
-shown "Install Stopped"
+press "Hold to stop" 2500
+shown "Install stopped"
 rm "$work/slow"
 # As after the helper restarted Android to make room: the install goes on without the app being opened.
 adb shell "echo restart=yes >>/data/data/$app/files/install/install.properties; stop; setprop sys.boot_completed 0; start"

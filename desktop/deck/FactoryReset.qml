@@ -13,7 +13,7 @@ Rectangle {
   property string error
   signal closed
 
-  color: Qt.alpha(Settings.Style.overlay, 0.6)
+  color: Qt.alpha(Settings.Style.overlay, 0.4)
   Component.onCompleted: { Settings.State.question = root; cancel.forceActiveFocus(); }
   Component.onDestruction: Settings.State.question = null
   // Keeps the arrow keys and Tab away from what is behind this.
@@ -56,9 +56,9 @@ Rectangle {
 
   Rectangle {
     anchors.centerIn: parent
-    width: 344
+    width: 320
     height: words.height + 40
-    radius: 16
+    radius: Shell.Look.menuRadius
     color: Shell.PanelStyle.menuSurface
     Accessible.role: Accessible.Dialog
     Accessible.name: title.text
@@ -72,71 +72,44 @@ Rectangle {
         id: title
         text: root.started ? "Resetting" : "Factory reset?"
         color: Shell.Theme.colors.text
-        font.family: Shell.Theme.titleFontFamily; font.weight: Settings.Style.titleWeight; font.pixelSize: 17
+        font.family: Shell.Theme.titleFontFamily; font.weight: Shell.Look.titleWeight; font.pixelSize: Shell.Look.titleSize
       }
       Text {
         width: parent.width
-        text: root.started ? "This takes a moment. The Thor restarts by itself."
-            : "This erases all apps, games, files, accounts and settings here, and restarts.\n\n"
-            + "The Thor's own Android and other drives aren't touched."
+        text: root.started ? "The Thor restarts by itself."
+            : "This erases all apps, games, files, accounts and settings."
         wrapMode: Text.Wrap; textFormat: Text.PlainText
-        color: Shell.Theme.colors.text; opacity: 0.7
-        font.family: Shell.Theme.fontFamily; font.pixelSize: 14; lineHeight: 1.15
+        color: Shell.Theme.colors.secondText; font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize; lineHeight: 1.15
       }
       Text {
         width: parent.width; visible: !!root.error
         text: root.error; wrapMode: Text.Wrap
         color: Shell.Theme.colors.errorText
-        font.family: Shell.Theme.fontFamily; font.pixelSize: 13
+        font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize
       }
-      Item { width: 1; height: 4; visible: !root.started }
+      Item { width: 1; height: 2; visible: !root.started }
       Row {
         visible: !root.started
-        spacing: 8
-        Choice {
+        spacing: Shell.Look.gap
+        Shell.ActionButton {
           id: cancel
           objectName: "factoryResetCancel"
-          label: "Cancel"
-          onChosen: root.leave()
+          width: (words.width - parent.spacing) / 2
+          text: "Cancel"
+          onClicked: root.leave()
         }
-        Choice {
+        Shell.ActionButton {
           id: confirm
           objectName: "factoryResetConfirm"
-          ready: root.wait === 0
-          primary: ready
-          label: ready ? "Erase everything" : "Erase everything (" + root.wait + ")"
-          onChosen: root.begin()
+          width: cancel.width
+          danger: true
+          interactive: root.wait === 0
+          // Takes the focus before it works.
+          activeFocusOnTab: true
+          text: interactive ? "Erase" : "Erase (" + root.wait + ")"
+          onClicked: root.begin()
         }
       }
     }
-  }
-
-  component Choice: Rectangle {
-    id: choice
-    property string label
-    property bool ready: true
-    property bool primary: false
-    signal chosen
-    width: (words.width - 8) / 2; height: Settings.Style.rowHeight
-    radius: Settings.Style.rowRadius
-    color: primary ? Shell.Theme.colors.errorText
-        : ready && hover.hovered ? Shell.PanelStyle.drawerHover : Shell.PanelStyle.drawerFill
-    activeFocusOnTab: true
-    function choose() { if (ready) chosen(); }
-    Accessible.role: Accessible.Button
-    Accessible.name: label
-    Accessible.onPressAction: choose()
-    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) choose(); }
-    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) choose(); }
-    Keys.onSpacePressed: event => { if (!event.isAutoRepeat) choose(); }
-    Text {
-      anchors.centerIn: parent
-      text: choice.label
-      color: choice.primary ? Shell.Theme.colors.accentText : Shell.Theme.colors.text
-      opacity: choice.ready ? 1 : 0.5
-      font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 14
-    }
-    HoverHandler { id: hover; cursorShape: choice.ready ? Qt.PointingHandCursor : Qt.ArrowCursor }
-    TapHandler { onTapped: choice.choose() }
   }
 }

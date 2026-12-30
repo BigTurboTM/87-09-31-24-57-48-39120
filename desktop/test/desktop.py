@@ -314,6 +314,39 @@ def screenshots():
     wait("the bottom screen is back", lambda: layers(BOTTOM).get("pond-deck") == "Top", 10)
 
 
+def login():
+    """The login screen, as SDDM's own test mode shows it, and the startup picture."""
+    greeter = subprocess.Popen(["sddm-greeter-qt6", "--test-mode", "--theme", "/usr/share/sddm/themes/thor"],
+                               env=os.environ | {"LIBGL_ALWAYS_SOFTWARE": "1"},
+                               stdout=open(RESULTS / "login.log", "w", encoding="utf-8"), stderr=subprocess.STDOUT)
+    window = lambda: [w for w in windows() if w["pid"] == greeter.pid]
+    if wait("the login screen opens", window, 30):
+        subprocess.run(["niri", "msg", "action", "fullscreen-window", "--id", str(window()[0]["id"])], check=False)
+        time.sleep(3)
+        # 1, 2, delete, 0
+        for x, y in ((342, 159), (427, 159), (511, 321), (427, 321)):
+            touch("top", x / 853, y / 480)
+
+        def dots():
+            shot = subprocess.run(["grim", "-t", "png", "-o", TOP, "-"], capture_output=True, check=True).stdout
+            image = QImage.fromData(shot)
+            return [image.pixelColor(round((387.7 + 26 * n) * 2.25), round(111 * 2.25)).lightness() > 200 for n in range(4)]
+
+        wait("its digits work by touch", lambda: dots() == [True, True, False, False], 5)
+        picture("9-login")
+    greeter.terminate()
+    wait("the login screen closes", lambda: not window(), 10)
+    status = RESULTS / "splash-status"
+    status.write_text("Installing the update. Leave the Thor on.\n", encoding="utf-8")
+    out = RESULTS / "startup.ppm"
+    subprocess.run(["/usr/libexec/armada/armada-splash", "--backend", "ppm", "--width", "1920", "--height", "1080",
+                    "--status", status, "--font", "/usr/share/armada/splash/font.ttf", "--out", out], check=False)
+    startup = QImage(str(out))
+    startup.save(str(RESULTS / "9-startup.jpg"))
+    out.unlink(missing_ok=True)
+    wait("the startup picture has the ribbon", lambda: startup.width() == 1920 and startup.pixelColor(1900, 1060).lightness() > 50, 1)
+
+
 def updates():
     """An update is announced, and Settings leads to it."""
     root, tools = HOME / "update-root", HOME / "update-tools"
@@ -1040,6 +1073,7 @@ def main():
     shell("settings", "close")
     wait("the settings close", lambda: f"pond-settings-{TOP}" not in layers(TOP), 10)
 
+    login()
     reflection()
     open_files()
     game_keyboard()

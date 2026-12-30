@@ -55,14 +55,14 @@ PanelWindow {
     anchors.horizontalCenter: parent.horizontalCenter
     y: 20
     width: 400
-    height: search.height + (root.rows.length ? list.height + 12 : 0)
+    height: search.height + (root.rows.length ? list.height + 6 : 0)
 
     MouseArea { anchors.fill: parent }
 
     Item {
       id: search
       width: parent.width
-      height: 42
+      height: 44
       Image {
         x: 19
         anchors.verticalCenter: parent.verticalCenter
@@ -91,7 +91,7 @@ PanelWindow {
         color: Shell.Theme.colors.text
         selectionColor: Shell.PanelStyle.accentText
         font.family: Shell.Theme.fontFamily
-        font.pixelSize: 15
+        font.pixelSize: Shell.Look.textSize
         // Words that aren't complete yet count too.
         inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
         onTextChanged: {
@@ -105,21 +105,13 @@ PanelWindow {
         Keys.onDownPressed: root.move(1)
       }
     }
-    Rectangle {
-      y: search.height
-      width: parent.width
-      height: 1
-      color: Shell.PanelStyle.controlHover
-      visible: root.rows.length > 0
-    }
-
     ListView {
       id: list
       x: 6
-      y: search.height + 6
+      y: search.height
       width: parent.width - 12
       // The keyboard on this screen leaves most of this free.
-      height: Math.min(contentHeight, 5 * 38)
+      height: Math.min(contentHeight, 5 * Shell.Look.rowHeight)
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       model: root.rows
@@ -128,7 +120,6 @@ PanelWindow {
         required property var modelData
         required property int index
         width: list.width
-        implicitHeight: 38
         label: modelData.name
         icon: modelData.icon
         isApp: !!modelData.app
