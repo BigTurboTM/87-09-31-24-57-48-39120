@@ -560,10 +560,11 @@ PanelWindow {
         inputMethodHints: Qt.ImhNoPredictiveText
         onActiveFocusChanged: if (activeFocus) root.zone = "name"
         onTextEdited: root.suggested = false
-        // The first tap is for another name, the next one places the text cursor.
+        // The first tap is for another name, the next one places the text cursor. After a
+        // finger lifts, the field places it itself, a little later than this.
         TapHandler {
           onTapped: {
-            if (root.suggested) root.chooseName();
+            if (root.suggested) Qt.callLater(root.chooseName);
             root.suggested = false;
           }
         }
