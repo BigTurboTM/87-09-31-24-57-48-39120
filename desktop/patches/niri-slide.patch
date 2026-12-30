@@ -24,6 +24,157 @@ index 1b82974..0197b88 100644
      /// Change output configuration temporarily.
      ///
      /// The configuration is changed temporarily and not saved into the config file. If the output
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index b5eef53..e7a26f4 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -36,7 +36,7 @@ use smithay::output::Output;
+ use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+ use smithay::reexports::wayland_server::protocol::wl_touch::WlTouch;
+-use smithay::reexports::wayland_server::Resource;
++use smithay::reexports::wayland_server::{Client, Resource};
+ use smithay::utils::{Logical, Point, Rectangle, Serial, Transform, SERIAL_COUNTER};
+ use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitor;
+ use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraint};
+@@ -54,6 +54,7 @@ use self::touch_screens_grab::{TouchScreensDefaultGrab, TouchScreensGrab};
+ #[cfg(feature = "dbus")]
+ use crate::dbus::freedesktop_a11y::KbMonBlock;
+ use crate::layout::scrolling::ScrollDirection;
++use crate::layout::spread::{panel, panel_away, PULL_DISTANCE, PULL_EDGE};
+ use crate::layout::{ActivateWindow, LayoutElement as _};
+ use crate::niri::{
+     CastTarget, CenterCoords, PointerAfterTouch, PointerVisibility, State, TouchTap, Touched,
+@@ -4387,7 +4388,25 @@ impl State {
+         // Any other grab keeps the finger for itself.
+         let heard = focus.clone().filter(|_| has_own_grab() != Some(false));
+         let client = heard.as_ref().and_then(|(surface, _)| surface.client());
++        // The panel at the left can be out of sight. A finger that starts at the edge can pull it
++        // back in, and until then it belongs to what is there.
++        let pull = under.output.as_ref().filter(|output| {
++            let geometry = self.niri.global_space.output_geometry(output).unwrap();
++            let covered = self
++                .niri
++                .layout
++                .monitor_for_output(output)
++                .is_some_and(|mon| mon.render_above_top_layer());
++            is_first
++                && has_own_grab() != Some(false)
++                && pos.x - f64::from(geometry.loc.x) < PULL_EDGE
++                && !covered
++                && !self.niri.is_locked()
++                && panel_away(output) > 0.
++                && heard.as_ref().map(|(s, _)| s) != panel(output).as_ref().map(|(s, _)| s)
++        });
+         let touched = Touched {
++            pull: pull.map(|_| pos),
+             output: under.output,
+             focus: heard,
+             is_first: self.niri.touched.values().all(|t| t.client != client),
+@@ -4537,21 +4556,60 @@ impl State {
+             return;
+         }
+ 
+-        let mut touches = Vec::new();
+-        let backend = self.niri.display_handle.backend_handle();
+-        // Fails if the client is gone too.
+-        let _ = backend.with_all_objects_for(client.id(), |id| {
+-            if id.interface().name == WlTouch::interface().name {
+-                touches.push(id);
+-            }
+-        });
+-        for id in touches {
+-            if let Ok(touch) = WlTouch::from_id(&self.niri.display_handle, id) {
+-                touch.up(serial.into(), time, slot.into());
+-                touch.frame();
+-            }
++        for touch in self.touches_of(&client) {
++            touch.up(serial.into(), time, slot.into());
++            touch.frame();
+         }
+     }
++
++    /// Whether a finger that started at the left edge now pulls the panel in, and what hears of it
++    /// from then on. What had the finger so far is told to forget it.
++    pub(super) fn pulled_panel(
++        &mut self,
++        slot: TouchSlot,
++        pos: Point<f64, Logical>,
++    ) -> Option<(WlSurface, Point<f64, Logical>)> {
++        let touched = self.niri.touched.get_mut(&slot)?;
++        let moved = pos - touched.pull?;
++        if moved.x.hypot(moved.y) < PULL_DISTANCE {
++            return None;
++        }
++        touched.pull = None;
++        if moved.x < moved.y.abs() {
++            return None;
++        }
++
++        let output = touched.output.clone()?;
++        let (surface, loc) = panel(&output)?;
++        let loc = loc + self.niri.global_space.output_geometry(&output)?.loc;
++        let focus = (surface, loc.to_f64());
++        touched.focus = Some(focus.clone());
++        touched.is_first = false;
++        let client = std::mem::replace(&mut touched.client, focus.0.client());
++
++        // The shell keeps its own fingers, one of them can rest on the keyboard.
++        let client = client.filter(|client| Some(client) != focus.0.client().as_ref());
++        for touch in client.iter().flat_map(|client| self.touches_of(client)) {
++            touch.cancel();
++        }
++        Some(focus)
++    }
++
++    fn touches_of(&self, client: &Client) -> Vec<WlTouch> {
++        let mut ids = Vec::new();
++        let display = &self.niri.display_handle;
++        // Fails if the client is gone.
++        let _ = display
++            .backend_handle()
++            .with_all_objects_for(client.id(), |id| {
++                if id.interface().name == WlTouch::interface().name {
++                    ids.push(id);
++                }
++            });
++        ids.into_iter()
++            .filter_map(|id| WlTouch::from_id(display, id).ok())
++            .collect()
++    }
+     fn on_touch_cancel<I: InputBackend>(&mut self, _evt: I::TouchCancelEvent) {
+         let Some(handle) = self.niri.seat.get_touch() else {
+             return;
+diff --git a/src/input/touch_screens_grab.rs b/src/input/touch_screens_grab.rs
+index f40df82..bc42de6 100644
+--- a/src/input/touch_screens_grab.rs
++++ b/src/input/touch_screens_grab.rs
+@@ -3,7 +3,7 @@ use smithay::input::touch::{
+     ShapeEvent, TouchDownGrab, TouchGrab, TouchInnerHandle, UpEvent,
+ };
+ use smithay::input::SeatHandler;
+-use smithay::utils::{Logical, Point, Serial};
++use smithay::utils::{Logical, Point, Serial, SERIAL_COUNTER};
+ 
+ use crate::niri::State;
+ 
+@@ -49,6 +49,16 @@ impl TouchGrab<State> for TouchScreensGrab {
+         event: &MotionEvent,
+         seq: Serial,
+     ) {
++        if let Some(panel) = data.pulled_panel(event.slot, event.location) {
++            let event = DownEvent {
++                slot: event.slot,
++                location: event.location,
++                serial: SERIAL_COUNTER.next_serial(),
++                time: event.time,
++            };
++            handle.down(data, Some(panel), &event, seq);
++            return;
++        }
+         self.0.motion(data, handle, focus, event, seq);
+     }
+ 
 diff --git a/src/ipc/server.rs b/src/ipc/server.rs
 index 326fada..d9c9e25 100644
 --- a/src/ipc/server.rs
@@ -645,10 +796,10 @@ index 7acc50c..b4c5a55 100644
      scale: f64,
 diff --git a/src/layout/spread.rs b/src/layout/spread.rs
 new file mode 100644
-index 0000000..17a3d20
+index 0000000..4fdc7dc
 --- /dev/null
 +++ b/src/layout/spread.rs
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,128 @@
 +//! Windows that spread over the whole output while a panel on the left slides away.
 +//!
 +//! As soon as the panel starts to move, tiled windows are laid out as if it was gone: without
@@ -661,6 +812,7 @@ index 0000000..17a3d20
 +
 +use smithay::desktop::layer_map_for_output;
 +use smithay::output::Output;
++use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 +use smithay::utils::{Logical, Point, Rectangle, Size};
 +
 +/// The panel that slides away.
@@ -669,6 +821,18 @@ index 0000000..17a3d20
 +/// the panel is away, in ten-thousandths, and arrives with the picture that shows the same.
 +const PANEL: &str = "pond-sidebar";
 +const AWAY: f64 = 10000.;
++
++/// A finger that starts this close to the left edge can pull the panel back in,
++pub const PULL_EDGE: f64 = 24.;
++/// once it moved this far.
++pub const PULL_DISTANCE: f64 = 7.;
++
++/// The panel's surface, and where it is on the output.
++pub fn panel(output: &Output) -> Option<(WlSurface, Point<i32, Logical>)> {
++    let map = layer_map_for_output(output);
++    let layer = map.layers().find(|layer| layer.namespace() == PANEL)?;
++    Some((layer.wl_surface().clone(), map.layer_geometry(layer)?.loc))
++}
 +
 +/// How far the panel on an output is away, from 0 to 1.
 +pub fn panel_away(output: &Output) -> f64 {
@@ -1387,6 +1551,19 @@ index 954313f..287f585 100644
      layer_map_for_output(output).non_exclusive_zone().to_f64()
  }
  
+diff --git a/src/niri.rs b/src/niri.rs
+index 4fc1517..0496c65 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -463,6 +463,8 @@ pub struct Touched {
+     pub client: Option<Client>,
+     /// Whether the client had no other finger then.
+     pub is_first: bool,
++    /// Where the finger went down, if it may still pull the panel back in from the left.
++    pub pull: Option<Point<f64, Logical>>,
+ }
+ 
+ /// A pointer that was hidden by touch.
 diff --git a/src/tests/mod.rs b/src/tests/mod.rs
 index d09dc5e..daf68e4 100644
 --- a/src/tests/mod.rs

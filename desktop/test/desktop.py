@@ -175,6 +175,42 @@ def shell(*args):
                    env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg:/etc/xdg"})
 
 
+def sidebar():
+    """A finger slides the sidebar away, and the window in use gets the whole screen."""
+    size = lambda: next(w for w in windows() if w["is_focused"])["layout"]["window_size"]
+    slide = lambda x0, x1, y=240, seconds=0.25: touch("top", x0 / 853, y / 480, x1 / 853, y / 480, seconds)
+    beside, whole = [687, 456], [853, 480]
+    # Terminals only take whole letters, so a rounded pixel is fine.
+    is_size = lambda want: all(abs(a - b) <= 1 for a, b in zip(size(), want))
+    wait("a window has the place beside the sidebar", lambda: is_size(beside), 5)
+    slide(130, 100, 60, 0.5)
+    time.sleep(1)
+    wait("a short slow swipe leaves the sidebar there", lambda: is_size(beside), 1)
+    slide(130, 10, 60)
+    wait("swiping the sidebar away gives a window the whole screen", lambda: is_size(whole), 5)
+    snap("5-whole", TOP)
+    time.sleep(3)
+    picture("5-whole-later")
+    niri("action", "focus-column-left")
+    wait("the next one has it too", lambda: is_size(whole), 5)
+    slide(300, 420)
+    time.sleep(1)
+    wait("a swipe in the middle belongs to the window", lambda: is_size(whole), 1)
+    slide(12, 130)
+    wait("a swipe from the left edge brings the sidebar back", lambda: is_size(beside), 5)
+    picture("5-beside")
+    # An app's picture is under the finger here.
+    slide(110, 10, 104)
+    wait("it can be swiped away by its apps too", lambda: is_size(whole), 5)
+    slide(4, 130)
+    wait("and comes back", lambda: is_size(beside), 5)
+    touch("top", 127 / 853, 452 / 480)
+    wait("its button hides it as well", lambda: is_size(whole), 5)
+    time.sleep(3)
+    slide(20, 140)
+    wait("and it comes back after that", lambda: is_size(beside), 5)
+
+
 def prepare():
     """What a real Thor has and the virtual one doesn't."""
     env = os.environ | {"ARMADA_DEVICE_ENV": "/test/device-env", "THOR_NIRI_SESSION": "/usr/bin/true",
@@ -1220,7 +1256,7 @@ def main():
     time.sleep(2)
     wait("and it stays away", lambda: not on_top(), 1)
     # The last row below the open apps, in the sidebar.
-    touch("top", 0.09, 0.285)
+    touch("top", 0.09, 0.325)
     wait("apps open over the top screen without the bottom one", lambda: "pond-palette" in layers(TOP), 5)
     picture("4-bottom-off")
     shell("deck", "close")
@@ -1229,11 +1265,11 @@ def main():
     wait("the AYN button turns it back on", lambda: lit(BOTTOM) and screen("bottom") == "on", 5)
     time.sleep(3)
     reported("with the action center, though a text field was in use before", lambda got: got == "", tap(*e))
-    touch("top", 0.09, 0.285)
-    wait("tapping there doesn't use the bottom screen when it is on either", lambda: palette() == [TOP], 5)
-    picture("4-palette")
+    touch("top", 0.09, 0.325)
+    time.sleep(1)
+    wait("tapping there opens the apps on the bottom screen when it is on", lambda: not palette(), 1)
+    picture("4-list")
     ayn()
-    wait("and the AYN button closes that", lambda: not palette(), 5)
     wait("with the keyboard's place", lambda: layers(BOTTOM).get("pond-deck") == "Top" and "pond-deck" not in layers(TOP), 5)
     picture("4-ayn")
     subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
@@ -1259,6 +1295,7 @@ def main():
     touch("top", 0.4, 0.995, 0.95, 0.985, 0.25)
     wait("swiping along the edge goes to another window", lambda: niri("focused-window")["id"] != focused["id"])
     picture("5-swiped")
+    sidebar()
     touch("top", 0.5, 0.995, 0.5, 0.3, 0.25)
     wait("swiping up opens the overview", lambda: niri("overview-state")["is_open"])
     picture("6-overview")
