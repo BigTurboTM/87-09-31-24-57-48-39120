@@ -907,11 +907,11 @@ def main():
     wait("an app can start there", lambda: len(on_bottom()) == 5, 30)
     time.sleep(3)
     touch("bottom", 0.6, 0.3)
-    wait("it gets a keyboard that opens for text", lambda: "osk" in layers(BOTTOM))
+    wait("it gets a keyboard that opens for text", lambda: "pond-top-keyboard" in layers(BOTTOM))
     picture("4-one-screen")
     subprocess.run(["niri", "msg", "output", TOP, "on"], check=False)
     wait("once the top screen is back, all windows go there", lambda: len(windows()) == 5 and not on_bottom())
-    wait("and the keyboard is back", lambda: layers(BOTTOM).get("pond-deck") == "Top" and "osk" not in layers(BOTTOM))
+    wait("and the keyboard is back", lambda: layers(BOTTOM).get("pond-deck") == "Top" and "pond-top-keyboard" not in layers(BOTTOM))
     wait("the sidebar is back on top", lambda: "pond-sidebar" in layers(TOP) and "pond-sidebar" not in layers(BOTTOM))
     picture("4-both-again")
     subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty"], check=False)
@@ -968,26 +968,38 @@ def main():
     wait("touching the one that is off wakes nothing", lambda: not lit(TOP) and not lit(BOTTOM), 1)
     touch("top", 0.6, 0.5)
     wait("only the other one comes back", lambda: lit(TOP) and not lit(BOTTOM), 3)
-    # Wheekboard, which stands in for our keyboard. A terminal always has a text field in use.
+    # The small keyboard on the top screen. A terminal always has a text field in use.
+    def small(x, y, left=453, top=220):
+        """A place on it, at the lower right of the top screen, which is 853 x 480."""
+        return (left + x) / 853, (top + y) / 480
+
+    def on_top():
+        return "pond-top-keyboard" in layers(TOP)
+
     subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
     time.sleep(3)
-    wait("no keyboard covers the top screen by itself", lambda: "osk" not in layers(TOP), 1)
+    wait("no keyboard covers the top screen by itself", lambda: not on_top(), 1)
     touch("top", 0.6, 0.2, 0.6, 0.4)
     time.sleep(1)
-    wait("nor after a swipe", lambda: "osk" not in layers(TOP), 1)
+    wait("nor after a swipe", lambda: not on_top(), 1)
     touch("top", 0.6, 0.3)
-    wait("a tap in a text field brings it", lambda: "osk" in layers(TOP), 5)
+    wait("a tap in a text field brings it", on_top, 5)
     time.sleep(2)
-    wait("and it stays", lambda: "osk" in layers(TOP), 1)
+    wait("and it stays", on_top, 1)
     picture("4-top-keyboard")
-    before = len(log.read_bytes())
-    touch("top", 0.5, 0.8)
-    wait("its keys type", lambda: len(log.read_bytes()) > before, 5)
-    # It takes 30 percent of the screen, and the button is right above it.
-    touch("top", 1 - 28 / 853, 0.7 - 28 / 480)
-    wait("its button puts it away", lambda: "osk" not in layers(TOP), 5)
+    small_t, small_h, small_e, small_g = (small(*at) for at in ((171, 70), (228, 121), (95, 70), (190, 121)))
+    reported("its keys type", lambda got: got == "the", *(lambda at=at: touch("top", *at) for at in (small_t, small_h, small_e)))
+    reported("a swipe down types a symbol there too", lambda got: got == "*",
+             lambda: touch("top", *small_g, small_g[0], small_g[1] + 24 / 480, 0.1))
+    touch("top", *small(196, 6), *small(-220, 6), 0.4)
+    time.sleep(1)
+    moved = {"left": 8}
+    reported("its handle moves it to the other side", lambda got: got == "t", lambda: touch("top", *small(171, 70, **moved)))
+    picture("4-top-keyboard-left")
+    touch("top", *small(372, 26, **moved))
+    wait("its button puts it away", lambda: not on_top(), 5)
     time.sleep(2)
-    wait("and it stays away", lambda: "osk" not in layers(TOP), 1)
+    wait("and it stays away", lambda: not on_top(), 1)
     # The last row below the open apps, in the sidebar.
     touch("top", 0.09, 0.285)
     wait("apps open over the top screen without the bottom one", lambda: "pond-palette" in layers(TOP), 5)

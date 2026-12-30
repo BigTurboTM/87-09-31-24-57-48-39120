@@ -17,13 +17,13 @@ public:
         if (!pressed)
             return;
         if (code == KEY_BACKSPACE)
-            emit erased();
+            later(&KeyReader::erased);
         else if (code == KEY_ENTER)
-            emit entered();
+            later(&KeyReader::entered);
         else if (code == KEY_ESC)
-            emit left();
+            later(&KeyReader::left);
         else if (const QString text = character(code); !text.isEmpty())
-            emit typed(text);
+            later(&KeyReader::typed, text);
     }
     void move(qreal, qreal) override {}
     void button(int, bool) override {}
@@ -48,4 +48,12 @@ signals:
     void erased();
     void entered();
     void left();
+
+private:
+    // The keyboard is still busy with the key, and what the shell does with it can
+    // change where the next one goes, which lets go of all keys.
+    template <typename Signal, typename... Values>
+    void later(Signal signal, const Values &...values) {
+        QMetaObject::invokeMethod(this, [this, signal, values...]() { emit (this->*signal)(values...); }, Qt::QueuedConnection);
+    }
 };

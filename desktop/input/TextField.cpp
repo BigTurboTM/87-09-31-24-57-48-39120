@@ -45,7 +45,15 @@ struct TextField::Listener {
     };
 };
 
-TextField::TextField(QObject *parent) : QObject(parent) {
+std::shared_ptr<TextField> TextField::shared() {
+    static std::weak_ptr<TextField> current;
+    auto field = current.lock();
+    if (!field)
+        current = field = std::make_shared<TextField>();
+    return field;
+}
+
+TextField::TextField() {
     m_retry.setSingleShot(true);
     m_retry.setInterval(1000);
     connect(&m_retry, &QTimer::timeout, this, &TextField::start);
@@ -59,12 +67,17 @@ TextField::~TextField() {
         zwp_input_method_manager_v2_destroy(m_manager);
 }
 
-void TextField::setWatching(bool watching) {
-    m_retry.stop();
+void TextField::setWatching(const QObject *who, bool watching) {
     if (watching)
-        start();
+        m_watching.insert(who);
     else
+        m_watching.remove(who);
+    if (!m_watching.isEmpty()) {
+        start();
+    } else {
+        m_retry.stop();
         stop();
+    }
 }
 
 void TextField::start() {
