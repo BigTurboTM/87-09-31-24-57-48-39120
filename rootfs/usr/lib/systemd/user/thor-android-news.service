@@ -1,5 +1,5 @@
 [Unit]
-Description=Start a new Android and say what it needs
+Description=Start a new Android, or say why there is none
 # pond-start starts it, and thor-android-setup.service once Android is there.
 PartOf=graphical-session.target
 After=graphical-session.target

@@ -91,9 +91,12 @@ CHANGES = {
         ("def download(args, url, prefix,", RESUME + "def download(args, url, prefix,"),
         ("import hashlib\n", "import concurrent.futures\nimport hashlib\n"),
         ("import shutil\n", "import shutil\nimport subprocess\nimport sys\n")],
-    # Goes to the window if the app is open already.
-    f"{SERVICES}/user_manager.py": [('"Exec", f"waydroid app launch {packageName}")',
-                                     '"Exec", f"thor-android open {packageName}")')],
+    f"{SERVICES}/user_manager.py": [
+        # No icon for it. Other apps need it to choose people, see android-windows.
+        ('        "com.google.android.gms",\n', '        "com.google.android.contacts",\n        "com.google.android.gms",\n'),
+        # Goes to the window if the app is open already.
+        ('"Exec", f"waydroid app launch {packageName}")',
+         '"Exec", f"thor-android open {packageName}")')],
     f"{SERVICES}/notification_manager.py": [
         # Our shell can restart, and then has a new address.
         ('get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")',

@@ -47,6 +47,11 @@ SETTINGS = (
     # and the desktop's volume is applied after it. At full, only the desktop's counts.
     "cmd media_session volume --stream 3 --set 15",
 )
+# Phone, Messages and the part of Messages that talks to a carrier. They need a SIM card, which
+# the Thor has no place for. Only once for each Android, so one from the Play Store stays.
+# Contacts stays too, without an icon (build/patch-waydroid.py): other apps choose people with it.
+NO_SIM = ("com.google.android.dialer", "com.google.android.apps.messaging", "com.google.android.ims")
+NO_SIM_DONE = "/data/local/thor-no-sim"
 # What the controller's buttons are. In the second one, Home and Back are keys, which niri
 # takes to our shell. Android would get them as Home and the lower button, and press things.
 PROFILES = {False: "/usr/share/inputplumber/profiles/default.yaml", True: "/usr/share/thor/android-buttons.yaml"}
@@ -96,6 +101,24 @@ class Android:
                 return True
             time.sleep(1)
         return False
+
+
+def remove_phone_apps(android):
+    """Take away what needs a SIM card. They are part of Android's image, so this only takes
+    them from the user, as Android's settings can do it for some apps."""
+    if android.run(f"[ -e {NO_SIM_DONE} ] && echo done") == "done":
+        return
+    there = android.run("cmd package list packages --user 0").split()
+    # Not finished when Android didn't answer. The next start tries again.
+    if "package:android" not in there:
+        return
+    done = True
+    for name in NO_SIM:
+        if f"package:{name}" in there and (said := android.run(f"cmd package uninstall --user 0 {name}")) != "Success":
+            print(f"{name}: {said or 'no answer'}", flush=True)
+            done = False
+    if done:
+        android.run(f"touch {NO_SIM_DONE}")
 
 
 def package(window):
@@ -337,6 +360,7 @@ def main():
     for setting in SETTINGS:
         if said := android.run(setting):
             print(said, flush=True)
+    remove_phone_apps(android)
     screen(android)
     # No app opens before the screen lock is open.
     try:

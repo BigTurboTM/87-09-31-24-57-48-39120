@@ -16,8 +16,7 @@ lib=${THOR_LIB_DIR:-/var/lib/thor}
 # What the setup waits for, see /usr/libexec/thor/android-setup.
 progress=${THOR_RUN_DIR:-/run/thor}/android-setup
 state=${XDG_STATE_HOME:-$HOME/.local/state}/thor
-registered=$state/android-registered
-# In the app list until the Thor is registered.
+# Earlier versions had this in the app list.
 entry=$home/applications/thor-android-register.desktop
 register=https://www.google.com/android/uncertified
 
@@ -28,7 +27,8 @@ usage: thor-android [setup|register|passkeys|on|off|id|update|remove]
   thor-android          whether Android is set up and running
   thor-android setup    set Android up now. The Thor also does it by itself, unless
                         Android was removed.
-  thor-android register tell Google about this Thor, which the Play Store needs once
+  thor-android register tell Google about this Thor. Only needed if the Play Store or
+                        Google's sign-in says that the device isn't certified.
   thor-android passkeys get what apps need to use your phone's passkeys
   thor-android off      start Android only when one of its apps is opened. Nothing
                         arrives from its apps until then.
@@ -159,7 +159,7 @@ setup() {
     fi
     echo "Starting Android. The first time takes a minute."
     start
-    [[ -e $registered ]] || register
+    echo "Done. The Play Store is in the app list."
 }
 
 register() {
@@ -175,7 +175,7 @@ register() {
     [[ -n $id ]] || die "there is no ID yet. Is the Thor online? Later, run: thor-android register"
     cat <<END
 
-Google only lets devices into the Play Store that it knows. Register this one once:
+If Google says that this Thor isn't certified, register it once:
 
   1. Sign in on the page that opens now: $register
   2. Paste this ID there, it is copied already: $id
@@ -185,10 +185,7 @@ END
     # The browser stays open after this.
     setsid -f xdg-open "$register" >/dev/null 2>&1 || true
     read -rp "Is it registered? [y/N] " answer
-    [[ $answer == [yY]* ]] || die "the Play Store doesn't work until then. Later, run: thor-android register"
-    mkdir -p "$state"
-    touch "$registered"
-    rm -f -- "$entry"
+    [[ $answer == [yY]* ]] || die "nothing changed. Later, run: thor-android register"
     unit restart
     wait_until_ready
     echo "Done. The Play Store is in the app list. If it still says that the device isn't"
@@ -217,9 +214,8 @@ Android needs a PIN for this. It has the one of the Thor, see Settings, System.
 END
 }
 
-# After the setup in the background: what only the user can do. Says each thing once.
+# After the setup in the background: starts the new Android, or says once why there is none.
 news() {
-    local answer
     niri msg version >/dev/null 2>&1 || return 0
     if ! installed; then
         [[ $(cat "$progress" 2>/dev/null) == space && ! -e $state/android-no-space ]] || return 0
@@ -228,28 +224,8 @@ news() {
         touch "$state/android-no-space"
         return
     fi
-    [[ -e $lib/android-new && ! -e $registered && ! -e $off ]] || return 0
-    start
-    [[ ! -e $entry ]] || return 0
-    # There is none before Android has reached Google.
-    until android_id >/dev/null; do
-        unit is-active --quiet || return 0
-        sleep 10
-    done
-    mkdir -p "${entry%/*}"
-    cat >"$entry" <<END
-[Desktop Entry]
-Type=Application
-Name=Set up Play Store
-Comment=Tell Google about this Thor
-Icon=waydroid
-Exec=kitty --hold thor-android register
-END
-    # Waits for a tap, or until it is gone.
-    answer=$(notify-send -a Android --action=default=Open "Android is ready" \
-        "The Play Store needs one more step. Tap here, or open Set up Play Store in the app list.") || return 0
-    # In the app list's way, as this service ends now and would take it along.
-    [[ $answer != default ]] || systemd-run --user --quiet --collect kitty --hold thor-android register
+    rm -f -- "$entry"
+    [[ -e $off ]] || unit start
 }
 
 remove() {
@@ -267,7 +243,7 @@ remove() {
     sudo rm -f -- "$lib/pin-android"
     [[ ! -d $data ]] || sudo find "$data" -xdev -mindepth 1 -delete
     sudo rm -rf --one-file-system -- "${home:?}/waydroid"
-    rm -f -- "$home"/applications/waydroid.*.desktop "$off" "$entry" "$registered"
+    rm -f -- "$home"/applications/waydroid.*.desktop "$off" "$entry"
     echo "Android is gone. thor-android setup brings it back."
 }
 
