@@ -1,0 +1,9 @@
+<!-- A capsule, white at 12 %, pressed at 20 %. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#33FFFFFF">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#1FFFFFFF"/>
+            <corners android:radius="18dp"/>
+        </shape>
+    </item>
+</ripple>

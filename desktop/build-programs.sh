@@ -89,7 +89,7 @@ build_quickshell() {
 build_niri() {
     fetch https://github.com/niri-wm/niri "$NIRI_COMMIT" "$work/niri"
     cd "$work/niri"
-    cat "$repo"/desktop/patches/{niri,niri-glass,niri-android,niri-prompt,niri-cursor,niri-tap,niri-dock,niri-touch,niri-fingers,niri-slots,niri-glass-bars}.patch | patch -sp1
+    cat "$repo"/desktop/patches/{niri,niri-glass,niri-android,niri-prompt,niri-cursor,niri-tap,niri-dock,niri-touch,niri-fingers,niri-slots,niri-glass-bars,niri-prompt-glass}.patch | patch -sp1
     NIRI_BUILD_VERSION_STRING="${NIRI_TAG#v} (Thor)" cargo build -q --release --locked
     mkdir -p "$out/usr/bin"
     strip -o "$out/usr/bin/niri" target/release/niri
@@ -174,6 +174,7 @@ build_files() {
 build_android() {
     mkdir -p "$out/usr/share/thor"
     "$repo/desktop/android/build.sh" "$out/usr/share/thor/android-prompts.so"
+    cp "$repo"/desktop/android/look/thor-look-{android,systemui}.apk "$out/usr/share/thor/"
 }
 
 # --- Pond's fonts ---
