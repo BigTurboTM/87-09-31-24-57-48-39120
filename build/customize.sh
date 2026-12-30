@@ -222,9 +222,10 @@ rm -rf "$runtime"
 # It is a layer of its own, see make-layer.py. What surrounds it is in ours.
 # It would open pictures too, instead of Gwenview.
 [[ -x /usr/lib/helium/helium-wrapper ]] || die "Helium is missing"
-sed '/^GenericName\[/d; /^Comment\[/d; /^Name\[/d; /^#/d; /^Actions=/,$d; s#^MimeType=.*#MimeType=text/html;application/xhtml+xml;application/pdf;x-scheme-handler/http;x-scheme-handler/https;#' /usr/lib/helium/helium.desktop >/usr/share/applications/helium.desktop
+sed '/^GenericName\[/d; /^Comment\[/d; /^Name\[/d; /^#/d; /^Actions=/,$d; s/^Name=.*/Name=Helium Browser/; s#^MimeType=.*#MimeType=text/html;application/xhtml+xml;application/pdf;x-scheme-handler/http;x-scheme-handler/https;#' /usr/lib/helium/helium.desktop >/usr/share/applications/helium.desktop
 chmod 0644 /usr/share/applications/helium.desktop
 grep -qx 'Exec=helium %U' /usr/share/applications/helium.desktop || die "Helium starts differently now"
+grep -qx 'Name=Helium Browser' /usr/share/applications/helium.desktop || die "Helium has no name"
 grep -q '^Categories=.*WebBrowser' /usr/share/applications/helium.desktop || die "the gamepad would not know Helium as a browser"
 install -D -m 0644 /usr/lib/helium/product_logo_256.png /usr/share/icons/hicolor/256x256/apps/helium.png
 # Helium keeps the grid of tabs it knows until the version is another.
