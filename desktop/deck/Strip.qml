@@ -143,7 +143,7 @@ Item {
     height: root.height
     verticalAlignment: Text.AlignVCenter
     text: System.DateTime.time(clock.date).split(" ")[0]
-    color: "#F5F7F5"
+    color: Shell.Look.stripText
     font.family: Shell.Theme.fontFamily
     font.pixelSize: Shell.Look.textSize
     font.features: { "tnum": 1 }
@@ -154,7 +154,7 @@ Item {
     verticalAlignment: Text.AlignVCenter
     visible: Battery.State.present
     text: Battery.State.level + " %"
-    color: "#B7BEBB"
+    color: Shell.Look.stripSecond
     font.family: Shell.Theme.fontFamily
     font.pixelSize: Shell.Look.textSize
     font.features: { "tnum": 1 }
@@ -174,14 +174,14 @@ Item {
         width: root.part - (index < root.count - 1 ? 1.5 : 0)
         height: 3
         radius: 1
-        color: lines.lit ? "#F5F7F5" : "#6A7270"
+        color: lines.lit ? Shell.Look.stripText : Shell.Look.stripLine
         RectangularShadow {
           anchors.fill: parent
           visible: lines.lit
           z: -1
           radius: 1
           blur: 10
-          color: Qt.rgba(0.96, 0.97, 0.96, 0.47)
+          color: Qt.alpha(Shell.Look.stripText, 0.47)
         }
       }
     }
