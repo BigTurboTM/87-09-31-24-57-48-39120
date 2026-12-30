@@ -454,9 +454,7 @@ private:
     void polishFiles(QWidget *widget) {
         if (widget->inherits("KFilePlacesView")) {
             widget->setMinimumWidth(156);
-            // A frame sets its own margins after this.
-            auto *view = static_cast<QListView *>(widget);
-            QTimer::singleShot(0, view, [view] { Places::draw(view); });
+            Places::draw(static_cast<QListView *>(widget));
         } else if (widget->inherits("Gwenview::ThumbnailBarView")) {
             // Not twice, as its own colors come and go.
             widget->removeEventFilter(this);

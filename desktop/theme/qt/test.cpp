@@ -20,6 +20,10 @@ private Q_SLOTS:
         QVERIFY(QTest::qWaitForWindowExposed(&m_view));
         QTest::qWait(100); // The style's own drawing comes a moment later
         QVERIFY(m_model.rowCount() > 1);
+
+        // The first row is at the top, whatever is hidden above it.
+        const QRect first = m_view.visualRect(m_model.index(0, 0));
+        QCOMPARE(m_view.viewport()->mapTo(&m_view, first.bottomLeft()).y(), Look::rowHeight + 1);
     }
 
     void open_data() {

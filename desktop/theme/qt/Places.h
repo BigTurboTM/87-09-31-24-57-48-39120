@@ -18,9 +18,12 @@ public:
         QFont font = view->font();
         font.setPixelSize(1);
         view->setFont(font);
-        view->setContentsMargins(0, -heading(view), 0, 0);
         delete view->itemDelegateForColumn(0); // Every change of style comes here
         view->setItemDelegateForColumn(0, new Places(view));
+        // Only the view itself may call this by its name.
+        struct Open : QAbstractScrollArea { using QAbstractScrollArea::setViewportMargins; };
+        void (QAbstractScrollArea::*move)(int, int, int, int) = &Open::setViewportMargins;
+        (view->*move)(0, -heading(view), 0, 0);
     }
 
     QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &index) const override {
