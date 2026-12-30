@@ -1,0 +1,624 @@
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index f25f021..3c4dca0 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -16,7 +16,7 @@ use smithay::backend::input::{
+     InputEvent, KeyState, KeyboardKeyEvent, Keycode, MouseButton, PointerAxisEvent,
+     PointerButtonEvent, PointerMotionEvent, ProximityState, Switch, SwitchState, SwitchToggleEvent,
+     TabletToolButtonEvent, TabletToolEvent, TabletToolProximityEvent, TabletToolTipEvent,
+-    TabletToolTipState, TouchEvent,
++    TabletToolTipState, TouchEvent, TouchSlot,
+ };
+ use smithay::backend::libinput::LibinputInputBackend;
+ use smithay::desktop::LayerSurface;
+@@ -35,7 +35,9 @@ use smithay::input::SeatHandler;
+ use smithay::output::Output;
+ use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+-use smithay::utils::{Logical, Point, Rectangle, Transform, SERIAL_COUNTER};
++use smithay::reexports::wayland_server::protocol::wl_touch::WlTouch;
++use smithay::reexports::wayland_server::Resource;
++use smithay::utils::{Logical, Point, Rectangle, Serial, Transform, SERIAL_COUNTER};
+ use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitor;
+ use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraint};
+ use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
+@@ -48,12 +50,13 @@ use self::pick_color_grab::PickColorGrab;
+ use self::pick_window_grab::PickWindowGrab;
+ use self::resize_grab::ResizeGrab;
+ use self::spatial_movement_grab::SpatialMovementGrab;
++use self::touch_screens_grab::{TouchScreensDefaultGrab, TouchScreensGrab};
+ #[cfg(feature = "dbus")]
+ use crate::dbus::freedesktop_a11y::KbMonBlock;
+ use crate::layout::scrolling::ScrollDirection;
+ use crate::layout::{ActivateWindow, LayoutElement as _};
+ use crate::niri::{
+-    CastTarget, CenterCoords, PointerAfterTouch, PointerVisibility, State, TouchTap,
++    CastTarget, CenterCoords, PointerAfterTouch, PointerVisibility, State, TouchTap, Touched,
+ };
+ use crate::ui::mru::{WindowMru, WindowMruUi};
+ use crate::ui::screenshot_ui::ScreenshotUi;
+@@ -72,6 +75,7 @@ pub mod swipe_tracker;
+ pub mod touch_edge_grab;
+ pub mod touch_overview_grab;
+ pub mod touch_resize_grab;
++pub mod touch_screens_grab;
+ 
+ use backend_ext::{NiriInputBackend as InputBackend, NiriInputDevice as _};
+ 
+@@ -286,7 +290,9 @@ impl State {
+             tablet_seat.add_tablet::<Self>(&self.niri.display_handle, &desc);
+         }
+         if device.has_capability(DeviceCapability::Touch) && self.niri.seat.get_touch().is_none() {
+-            self.niri.seat.add_touch();
++            self.niri
++                .seat
++                .add_touch_with_default_grab(|| Box::new(TouchScreensDefaultGrab));
+         }
+     }
+ 
+@@ -4228,6 +4234,11 @@ impl State {
+             .map(|(surface, _)| surface.clone())
+             .zip(under.output.clone());
+ 
++        // Each screen is on its own. A thumb can rest on the bottom one all the time.
++        let has_own_grab = || handle.with_grab(|_, grab| grab.is::<TouchScreensGrab>());
++        let is_first = has_own_grab() != Some(false)
++            && self.niri.touched.values().all(|t| t.output != under.output);
++
+         let mod_key = self.backend.mod_key(&self.niri.config.borrow());
+ 
+         if self.niri.screenshot_ui.is_open() {
+@@ -4264,7 +4275,7 @@ impl State {
+                     self.niri.cancel_mru();
+                 }
+             }
+-        } else if !handle.is_grabbed() {
++        } else if is_first {
+             let mods = self.niri.seat.get_keyboard().unwrap().modifier_state();
+             let mods = modifiers_from_state(mods);
+             let mod_down = mods.contains(mod_key.to_modifiers());
+@@ -4333,7 +4344,7 @@ impl State {
+ 
+                 // FIXME: granular.
+                 self.niri.queue_redraw_all();
+-            } else if let Some(output) = under.output {
++            } else if let Some(output) = under.output.clone() {
+                 if !layer_refuses_keyboard_focus(under.layer.as_ref()) {
+                     self.niri.layout.focus_output(&output);
+                 }
+@@ -4345,8 +4356,6 @@ impl State {
+         };
+ 
+         // A second finger makes it something else.
+-        let is_first = self.niri.touch_fingers.is_empty();
+-        self.niri.touch_fingers.insert(slot);
+         self.niri.touch_tap = tapped
+             .filter(|_| is_first)
+             .map(|(surface, output)| TouchTap {
+@@ -4357,9 +4366,26 @@ impl State {
+                 output,
+             });
+ 
++        // Further fingers on the same screen belong to what the first one touched.
++        let same_output = self.niri.touched.values().find(|t| {
++            t.output == under.output && t.focus.as_ref().is_none_or(|(s, _)| s.is_alive())
++        });
++        let focus = same_output.map_or(under.surface, |t| t.focus.clone());
++
++        // Any other grab keeps the finger for itself.
++        let heard = focus.clone().filter(|_| has_own_grab() != Some(false));
++        let client = heard.as_ref().and_then(|(surface, _)| surface.client());
++        let touched = Touched {
++            output: under.output,
++            focus: heard,
++            is_first: self.niri.touched.values().all(|t| t.client != client),
++            client,
++        };
++        self.niri.touched.insert(slot, touched);
++
+         handle.down(
+             self,
+-            under.surface,
++            focus,
+             &DownEvent {
+                 slot,
+                 location: pos,
+@@ -4391,12 +4417,13 @@ impl State {
+                 time: evt.time_msec(),
+             },
+         );
++        if let Some(touched) = self.niri.touched.remove(&slot) {
++            self.lift_from_closed_surface(touched, slot, serial, evt.time_msec());
++        }
+ 
+-        self.niri.touch_fingers.remove(&slot);
+-        let tap = self.niri.touch_tap.take();
+-        let Some(tap) = tap.filter(|tap| {
+-            tap.slot == slot && evt.time_msec().wrapping_sub(tap.time) <= TAP_TIME_MSEC
+-        }) else {
++        let tap = self.niri.touch_tap.take_if(|tap| tap.slot == slot);
++        let Some(tap) = tap.filter(|tap| evt.time_msec().wrapping_sub(tap.time) <= TAP_TIME_MSEC)
++        else {
+             return;
+         };
+         // The tap itself may have moved the focus.
+@@ -4473,11 +4500,45 @@ impl State {
+         };
+         handle.frame(self);
+     }
++    /// Smithay can't tell the client that the finger lifted once the surface is gone, like a tooltip
++    /// that closes when it is touched. GTK 3 then believes that the finger is still there, and
++    /// takes the following taps for a second one.
++    ///
++    /// Only for the first finger: GTK 3 would look at the closed window of any other.
++    fn lift_from_closed_surface(
++        &mut self,
++        touched: Touched,
++        slot: TouchSlot,
++        serial: Serial,
++        time: u32,
++    ) {
++        let (Some((surface, _)), Some(client)) = (touched.focus, touched.client) else {
++            return;
++        };
++        if surface.is_alive() || !touched.is_first {
++            return;
++        }
++
++        let mut touches = Vec::new();
++        let backend = self.niri.display_handle.backend_handle();
++        // Fails if the client is gone too.
++        let _ = backend.with_all_objects_for(client.id(), |id| {
++            if id.interface().name == WlTouch::interface().name {
++                touches.push(id);
++            }
++        });
++        for id in touches {
++            if let Ok(touch) = WlTouch::from_id(&self.niri.display_handle, id) {
++                touch.up(serial.into(), time, slot.into());
++                touch.frame();
++            }
++        }
++    }
+     fn on_touch_cancel<I: InputBackend>(&mut self, _evt: I::TouchCancelEvent) {
+         let Some(handle) = self.niri.seat.get_touch() else {
+             return;
+         };
+-        self.niri.touch_fingers.clear();
++        self.niri.touched.clear();
+         self.niri.touch_tap = None;
+         handle.cancel(self);
+     }
+diff --git a/src/input/touch_screens_grab.rs b/src/input/touch_screens_grab.rs
+new file mode 100644
+index 0000000..f40df82
+--- /dev/null
++++ b/src/input/touch_screens_grab.rs
+@@ -0,0 +1,166 @@
++use smithay::input::touch::{
++    DefaultGrab, DownEvent, GrabStartData as TouchGrabStartData, MotionEvent, OrientationEvent,
++    ShapeEvent, TouchDownGrab, TouchGrab, TouchInnerHandle, UpEvent,
++};
++use smithay::input::SeatHandler;
++use smithay::utils::{Logical, Point, Serial};
++
++use crate::niri::State;
++
++type Focus = Option<(<State as SeatHandler>::TouchFocus, Point<f64, Logical>)>;
++
++/// Takes the place of Smithay's default grab, which gives every further finger to the surface under
++/// the first one. With a thumb on one screen, that made the other screen deaf.
++///
++/// `on_touch_down()` decides what a finger is for.
++pub struct TouchScreensGrab(TouchDownGrab<State>);
++
++/// Starts a [`TouchScreensGrab`] with the first finger.
++pub struct TouchScreensDefaultGrab;
++
++impl TouchGrab<State> for TouchScreensGrab {
++    fn down(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        focus: Focus,
++        event: &DownEvent,
++        seq: Serial,
++    ) {
++        handle.down(data, focus, event, seq);
++        self.0.touch_points += 1;
++    }
++
++    fn up(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        event: &UpEvent,
++        seq: Serial,
++    ) {
++        self.0.up(data, handle, event, seq);
++    }
++
++    fn motion(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        focus: Focus,
++        event: &MotionEvent,
++        seq: Serial,
++    ) {
++        self.0.motion(data, handle, focus, event, seq);
++    }
++
++    fn frame(&mut self, data: &mut State, handle: &mut TouchInnerHandle<'_, State>, seq: Serial) {
++        self.0.frame(data, handle, seq);
++    }
++
++    fn cancel(&mut self, data: &mut State, handle: &mut TouchInnerHandle<'_, State>, seq: Serial) {
++        self.0.cancel(data, handle, seq);
++    }
++
++    fn shape(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        event: &ShapeEvent,
++        seq: Serial,
++    ) {
++        self.0.shape(data, handle, event, seq);
++    }
++
++    fn orientation(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        event: &OrientationEvent,
++        seq: Serial,
++    ) {
++        self.0.orientation(data, handle, event, seq);
++    }
++
++    fn start_data(&self) -> &TouchGrabStartData<State> {
++        self.0.start_data()
++    }
++
++    fn unset(&mut self, _data: &mut State) {}
++}
++
++impl TouchGrab<State> for TouchScreensDefaultGrab {
++    fn down(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        focus: Focus,
++        event: &DownEvent,
++        seq: Serial,
++    ) {
++        handle.down(data, focus.clone(), event, seq);
++        let start_data = TouchGrabStartData {
++            focus,
++            slot: event.slot,
++            location: event.location,
++        };
++        let grab = TouchScreensGrab(TouchDownGrab {
++            start_data,
++            touch_points: 1,
++        });
++        handle.set_grab(self, data, event.serial, grab);
++    }
++
++    fn up(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        event: &UpEvent,
++        seq: Serial,
++    ) {
++        DefaultGrab.up(data, handle, event, seq);
++    }
++
++    fn motion(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        focus: Focus,
++        event: &MotionEvent,
++        seq: Serial,
++    ) {
++        DefaultGrab.motion(data, handle, focus, event, seq);
++    }
++
++    fn frame(&mut self, data: &mut State, handle: &mut TouchInnerHandle<'_, State>, seq: Serial) {
++        DefaultGrab.frame(data, handle, seq);
++    }
++
++    fn cancel(&mut self, data: &mut State, handle: &mut TouchInnerHandle<'_, State>, seq: Serial) {
++        DefaultGrab.cancel(data, handle, seq);
++    }
++
++    fn shape(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        event: &ShapeEvent,
++        seq: Serial,
++    ) {
++        DefaultGrab.shape(data, handle, event, seq);
++    }
++
++    fn orientation(
++        &mut self,
++        data: &mut State,
++        handle: &mut TouchInnerHandle<'_, State>,
++        event: &OrientationEvent,
++        seq: Serial,
++    ) {
++        DefaultGrab.orientation(data, handle, event, seq);
++    }
++
++    fn start_data(&self) -> &TouchGrabStartData<State> {
++        unreachable!()
++    }
++
++    fn unset(&mut self, _data: &mut State) {}
++}
+diff --git a/src/niri.rs b/src/niri.rs
+index 27fb4a5..161492f 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -364,7 +364,8 @@ pub struct Niri {
+ 
+     /// The one finger that is down, while it can still become a tap.
+     pub touch_tap: Option<TouchTap>,
+-    pub touch_fingers: HashSet<TouchSlot>,
++    /// What each finger that is down went down on.
++    pub touched: HashMap<TouchSlot, Touched>,
+     /// What decides when a pointer that was hidden by touch comes back.
+     pub pointer_after_touch: Option<PointerAfterTouch>,
+     pub pointer_inactivity_timer: Option<RegistrationToken>,
+@@ -452,6 +453,16 @@ pub struct TouchTap {
+     pub output: Output,
+ }
+ 
++/// What a finger went down on.
++pub struct Touched {
++    pub output: Option<Output>,
++    /// The surface that hears of this finger, and where it is. It can be gone before the lift.
++    pub focus: Option<(WlSurface, Point<f64, Logical>)>,
++    pub client: Option<Client>,
++    /// Whether the client had no other finger then.
++    pub is_first: bool,
++}
++
+ /// A pointer that was hidden by touch.
+ pub struct PointerAfterTouch {
+     pub last_touch: Duration,
+@@ -2637,7 +2648,7 @@ impl Niri {
+             pointer_contents: PointContents::default(),
+             pointer_visibility: PointerVisibility::Visible,
+             touch_tap: None,
+-            touch_fingers: HashSet::new(),
++            touched: HashMap::new(),
+             pointer_after_touch: None,
+             pointer_inactivity_timer: None,
+             pointer_inactivity_timer_got_reset: false,
+diff --git a/src/tests/client.rs b/src/tests/client.rs
+index 7776b6a..cc3bfae 100644
+--- a/src/tests/client.rs
++++ b/src/tests/client.rs
+@@ -30,7 +30,9 @@ use wayland_client::protocol::wl_compositor::WlCompositor;
+ use wayland_client::protocol::wl_display::WlDisplay;
+ use wayland_client::protocol::wl_output::{self, WlOutput};
+ use wayland_client::protocol::wl_registry::{self, WlRegistry};
++use wayland_client::protocol::wl_seat::WlSeat;
+ use wayland_client::protocol::wl_surface::{self, WlSurface};
++use wayland_client::protocol::wl_touch::{self, WlTouch};
+ use wayland_client::{Connection, Dispatch, Proxy as _, QueueHandle};
+ 
+ use crate::utils::id::IdCounter;
+@@ -55,6 +57,8 @@ pub struct State {
+     pub layer_shell: Option<ZwlrLayerShellV1>,
+     pub spbm: Option<WpSinglePixelBufferManagerV1>,
+     pub viewporter: Option<WpViewporter>,
++    pub seat: Option<WlSeat>,
++    pub touch_events: Vec<wl_touch::Event>,
+ 
+     pub windows: Vec<Window>,
+     pub layers: Vec<LayerSurface>,
+@@ -181,6 +185,8 @@ impl Client {
+             layer_shell: None,
+             spbm: None,
+             viewporter: None,
++            seat: None,
++            touch_events: Vec::new(),
+             windows: Vec::new(),
+             layers: Vec::new(),
+         };
+@@ -518,6 +524,9 @@ impl Dispatch<WlRegistry, ()> for State {
+                 } else if interface == WpViewporter::interface().name {
+                     let version = min(version, WpViewporter::interface().version);
+                     state.viewporter = Some(registry.bind(name, version, qh, ()));
++                } else if interface == WlSeat::interface().name {
++                    let version = min(version, WlSeat::interface().version);
++                    state.seat = Some(registry.bind(name, version, qh, ()));
+                 } else if interface == WlOutput::interface().name {
+                     let version = min(version, WlOutput::interface().version);
+                     let output = registry.bind(name, version, qh, ());
+@@ -537,6 +546,31 @@ impl Dispatch<WlRegistry, ()> for State {
+     }
+ }
+ 
++impl Dispatch<WlSeat, ()> for State {
++    fn event(
++        _state: &mut Self,
++        _proxy: &WlSeat,
++        _event: <WlSeat as wayland_client::Proxy>::Event,
++        _data: &(),
++        _conn: &Connection,
++        _qhandle: &QueueHandle<Self>,
++    ) {
++    }
++}
++
++impl Dispatch<WlTouch, ()> for State {
++    fn event(
++        state: &mut Self,
++        _proxy: &WlTouch,
++        event: <WlTouch as wayland_client::Proxy>::Event,
++        _data: &(),
++        _conn: &Connection,
++        _qhandle: &QueueHandle<Self>,
++    ) {
++        state.touch_events.push(event);
++    }
++}
++
+ impl Dispatch<WlOutput, ()> for State {
+     fn event(
+         state: &mut Self,
+diff --git a/src/tests/touch_cursor.rs b/src/tests/touch_cursor.rs
+index 60b4722..53044b6 100644
+--- a/src/tests/touch_cursor.rs
++++ b/src/tests/touch_cursor.rs
+@@ -5,7 +5,10 @@ use std::time::Duration;
+ use smithay::backend::input::*;
+ use smithay::output::Output;
+ use smithay::utils::{Logical, Point};
++use wayland_client::protocol::wl_surface::WlSurface;
++use wayland_client::protocol::wl_touch;
+ 
++use super::client::ClientId;
+ use super::*;
+ use crate::input::backend_ext::NiriInputDevice;
+ use crate::niri::{PointerVisibility, State};
+@@ -40,7 +43,8 @@ impl NiriInputDevice for TestInput {
+     }
+ }
+ 
+-/// Moves by this much, or touches here, on the output with this number.
++/// Moves by this much, or touches here, on the output with this number. A second finger on it is 10
++/// more.
+ struct TestEvent(f64, f64, u8);
+ 
+ impl InputBackend for TestInput {
+@@ -76,7 +80,7 @@ impl Event<TestInput> for TestEvent {
+         0
+     }
+     fn device(&self) -> TestInput {
+-        TestInput(self.2)
++        TestInput(self.2 % 10)
+     }
+ }
+ 
+@@ -121,7 +125,8 @@ impl AbsolutePositionEvent<TestInput> for TestEvent {
+ 
+ impl TouchEvent<TestInput> for TestEvent {
+     fn slot(&self) -> TouchSlot {
+-        Some(0).into()
++        // As with two real touchscreens, no two fingers have the same number.
++        Some(u32::from(self.2) - 1).into()
+     }
+ }
+ impl TouchDownEvent<TestInput> for TestEvent {}
+@@ -242,3 +247,102 @@ fn a_trackpad_on_the_cursors_output_moves_it_to_the_other() {
+     let output = f.niri().output_under_cursor().unwrap();
+     assert_eq!(output.name(), "headless-1");
+ }
++
++/// A window in the middle of the active output, for a new client that listens for touch.
++fn touch_window(f: &mut Fixture) -> (ClientId, WlSurface) {
++    let id = f.add_client();
++    let client = f.client(id);
++    client
++        .state
++        .seat
++        .as_ref()
++        .unwrap()
++        .get_touch(&client.qh, ());
++    let window = client.create_window();
++    let surface = window.surface.clone();
++    window.commit();
++    f.roundtrip(id);
++    let window = f.client(id).window(&surface);
++    window.attach_new_buffer();
++    window.set_size(600, 600);
++    window.ack_last_and_commit();
++    f.double_roundtrip(id);
++    f.niri_complete_animations();
++    (id, surface)
++}
++
++/// What the client heard, by finger.
++fn heard(f: &mut Fixture, id: ClientId) -> Vec<String> {
++    f.double_roundtrip(id);
++    let events = f.client(id).state.touch_events.iter();
++    events
++        .map(|event| match event {
++            wl_touch::Event::Down { id, .. } => format!("down {id}"),
++            wl_touch::Event::Up { id, .. } => format!("up {id}"),
++            wl_touch::Event::Frame => String::from("frame"),
++            event => format!("{event:?}"),
++        })
++        .collect()
++}
++
++#[test]
++fn a_window_that_closes_under_the_finger_still_hears_of_the_lift() {
++    let mut f = Fixture::new();
++    f.add_output(1, (1280, 720));
++    let device = TestInput(1);
++    send(&mut f, InputEvent::DeviceAdded { device });
++    let (id, surface) = touch_window(&mut f);
++
++    let event = TestEvent(300., 300., 1);
++    send(&mut f, InputEvent::TouchDown { event });
++    assert_eq!(heard(&mut f, id), ["down 0"]);
++
++    let window = f.client(id).window(&surface);
++    window.xdg_toplevel.destroy();
++    window.xdg_surface.destroy();
++    window.surface.destroy();
++    f.double_roundtrip(id);
++    let event = TestEvent(300., 300., 1);
++    send(&mut f, InputEvent::TouchUp { event });
++    assert_eq!(heard(&mut f, id), ["down 0", "up 0", "frame"]);
++}
++
++#[test]
++fn a_finger_on_one_screen_leaves_the_other_alone() {
++    let mut f = Fixture::new();
++    f.add_output(1, (1280, 720));
++    f.add_output(2, (1280, 720));
++    let device = TestInput(1);
++    send(&mut f, InputEvent::DeviceAdded { device });
++    f.niri_focus_output(1);
++    let (top, _) = touch_window(&mut f);
++    f.niri_focus_output(2);
++    let (bottom, _) = touch_window(&mut f);
++
++    let at = |output| TestEvent(300., 300., output);
++    send(&mut f, InputEvent::TouchDown { event: at(2) });
++    for _ in 0..2 {
++        send(&mut f, InputEvent::TouchDown { event: at(1) });
++        send(&mut f, InputEvent::TouchUp { event: at(1) });
++    }
++    send(&mut f, InputEvent::TouchUp { event: at(2) });
++    assert_eq!(heard(&mut f, bottom), ["down 1", "up 1"]);
++    assert_eq!(heard(&mut f, top), ["down 0", "up 0", "down 0", "up 0"]);
++    assert!(!f.niri().seat.get_touch().unwrap().is_grabbed());
++}
++
++#[test]
++fn a_second_finger_on_a_screen_goes_to_the_same_window() {
++    let mut f = Fixture::new();
++    f.add_output(1, (1280, 720));
++    let device = TestInput(1);
++    send(&mut f, InputEvent::DeviceAdded { device });
++    let (id, _) = touch_window(&mut f);
++
++    let event = TestEvent(300., 300., 1);
++    send(&mut f, InputEvent::TouchDown { event });
++    // Beside the window.
++    let event = TestEvent(1270., 300., 11);
++    send(&mut f, InputEvent::TouchDown { event });
++    assert_eq!(heard(&mut f, id), ["down 0", "down 10"]);
++}

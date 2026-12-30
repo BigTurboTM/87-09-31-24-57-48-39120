@@ -6,6 +6,7 @@ Reads commands from a pipe: <top|bottom> <x0> <y0> <x1> <y1> <seconds> <fingers>
                          or: ayn (the key it becomes) or aynkey (the button itself, for InputPlumber)
                          or: pad <type> <code> <value> <seconds> (of the controller itself, for InputPlumber)
                          or: combo <first key> <second key> (of the controller, the first one held)
+                         or: rest <seconds> (a finger on the trackpad, while other commands go on)
                          or: type <ms between reports> <x>,<y>,<down>,<up> ...
 Positions are fractions of the screen as it is held, and are turned into the
 panel's own, sideways, coordinates here. More fingers go beside the first.
@@ -17,6 +18,7 @@ import fcntl
 import os
 import struct
 import sys
+import threading
 import time
 
 UI_DEV_CREATE = 0x5501
@@ -131,6 +133,14 @@ def type_taps(fd, size, interval, taps):
         report += 1
 
 
+def rest(fd, size, seconds):
+    """Rest a finger in the upper middle of the lower screen."""
+    emit(fd, (EV_ABS, SLOT, 0), (EV_ABS, TRACKING, 60000), (EV_ABS, MT_X, int(0.9 * size[0])),
+         (EV_ABS, MT_Y, size[1] // 2), (EV_KEY, BTN_TOUCH, 1))
+    time.sleep(seconds)
+    emit(fd, (EV_ABS, SLOT, 0), (EV_ABS, TRACKING, -1), (EV_KEY, BTN_TOUCH, 0))
+
+
 def main(pipe):
     devices = {name: create(f"{name}_touchscreen", size) for name, size in SIZES.items()}
     mouse = create_mouse()
@@ -165,6 +175,10 @@ def main(pipe):
                         for key in order:
                             emit(controller, (EV_KEY, key, value))
                             time.sleep(0.15)
+                    print(line.strip(), flush=True)
+                    continue
+                if name == "rest":
+                    threading.Thread(target=rest, args=(devices["bottom"], SIZES["bottom"], float(numbers[0]))).start()
                     print(line.strip(), flush=True)
                     continue
                 if name == "mouse":
