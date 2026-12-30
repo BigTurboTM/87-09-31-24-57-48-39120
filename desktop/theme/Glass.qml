@@ -1,4 +1,5 @@
 import QtQuick
+import ".." as Shell
 
 // Grey liquid glass: white text and no outlines. Solid white means that something
 // is on or chosen.
@@ -6,18 +7,18 @@ Unthemed {
   glass: true
   translucent: true
 
-  readonly property color grey: "#282829"
+  readonly property color grey: Shell.Look.glass
   // niri draws the glass itself, with the grey in it: see `liquid` in its config.
   readonly property color pane: clear
-  readonly property color low: Qt.rgba(1, 1, 1, 0.07)
-  readonly property color middle: Qt.rgba(1, 1, 1, 0.12)
-  readonly property color high: Qt.rgba(1, 1, 1, 0.2)
+  readonly property color low: Shell.Look.low
+  readonly property color middle: Shell.Look.middle
+  readonly property color high: Shell.Look.high
   readonly property color clear: Qt.rgba(1, 1, 1, 0)
 
   accent: "white"
   accentText: grey
-  secondText: "#E0E2E6"
-  errorText: "#FFB4AB"
+  secondText: Shell.Look.secondOnGlass
+  errorText: Shell.Look.danger
   good: "white"
 
   surface: grey
@@ -46,7 +47,7 @@ Unthemed {
   fieldFocus: middle
   checkFill: middle
   checkHover: high
-  menuSurface: "#2E2E30"
+  menuSurface: Shell.Look.menu
   menuBorder: clear
   closeFill: "#48484A"
   closeHover: "white"
