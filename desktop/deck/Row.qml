@@ -14,9 +14,8 @@ Rectangle {
   property bool current: false
   signal picked
 
-  // 6.4 mm on the bottom screen.
-  implicitHeight: 42
-  radius: 10
+  implicitHeight: Shell.Look.rowHeight
+  radius: Shell.Look.rowRadius
   color: press.pressed ? Shell.PanelStyle.drawerHover : current ? Shell.PanelStyle.controlHover : "transparent"
   Accessible.role: Accessible.Button
   Accessible.name: label
@@ -52,8 +51,8 @@ Rectangle {
     elide: Text.ElideRight
     color: Shell.Theme.colors.text
     font.family: Shell.Theme.fontFamily
-    font.weight: Font.Medium
-    font.pixelSize: 15
+    font.weight: Shell.Look.textWeight
+    font.pixelSize: Shell.Look.textSize
   }
   Text {
     id: note
@@ -62,7 +61,7 @@ Rectangle {
     text: root.note
     color: Shell.Theme.colors.secondText
     font.family: Shell.Theme.fontFamily
-    font.pixelSize: 12
+    font.pixelSize: Shell.Look.secondSize
   }
   MouseArea {
     id: press

@@ -111,7 +111,7 @@ PanelWindow {
       visible: text !== ""
       text: error || (root.step === "pin" ? `${root.account.least} to ${root.account.most} digits` : "")
       color: error ? Shell.Theme.colors.errorText : Qt.rgba(1, 1, 1, 0.86)
-      font.family: Shell.Theme.fontFamily; font.weight: error ? Font.Medium : Font.Normal; font.pixelSize: 15
+      font.family: Shell.Theme.fontFamily; font.weight: error ? Font.Medium : Font.Normal; font.pixelSize: Shell.Look.textSize
     }
 
     Loader {
@@ -325,7 +325,7 @@ PanelWindow {
           activeFocusOnTab: true
           color: "white"
           selectionColor: Shell.PanelStyle.accentText
-          font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 15
+          font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: Shell.Look.textSize
           inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
           onAccepted: if (parent.parent.query && parent.parent.rows.length) root.account.setZone(parent.parent.rows[0].id)
         }
@@ -363,8 +363,8 @@ PanelWindow {
       x: 18; y: 6; height: 42; verticalAlignment: Text.AlignVCenter
       visible: !list.count && !card.head
       text: card.hint
-      color: "#E0E2E6"
-      font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+      color: Shell.Look.secondOnGlass
+      font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
     }
   }
   component Line: Rectangle {
@@ -387,14 +387,14 @@ PanelWindow {
       width: note.x - x - 8; anchors.verticalCenter: parent.verticalCenter
       text: line.label; textFormat: Text.PlainText; elide: Text.ElideRight
       color: "white"
-      font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 15
+      font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: Shell.Look.textSize
     }
     Text {
       id: note
       x: parent.width - width - 12; anchors.verticalCenter: parent.verticalCenter
       text: line.note
-      color: "#E0E2E6"
-      font.family: Shell.Theme.fontFamily; font.pixelSize: 13
+      color: Shell.Look.secondOnGlass
+      font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize
     }
     MouseArea { id: press; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: line.tap() }
   }

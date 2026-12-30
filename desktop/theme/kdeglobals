@@ -7,10 +7,10 @@ ColorScheme[$i]=ThorGlass
 Name=Glass
 TerminalApplication=kitty
 TerminalService=kitty.desktop
-font=Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
-menuFont=Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
-smallestReadableFont=Inter,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
-toolBarFont=Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+font=@font@,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+menuFont=@font@,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+smallestReadableFont=@font@,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+toolBarFont=@font@,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 
 [Icons]
 Theme[$i]=breeze-dark
@@ -37,7 +37,7 @@ BackgroundNormal=58,58,61
 DecorationFocus=185,187,191
 DecorationHover=140,142,146
 ForegroundActive=255,255,255
-ForegroundInactive=191,193,196
+ForegroundInactive=@secondOnGrey:rgb@
 ForegroundLink=170,200,240
 ForegroundNegative=255,150,140
 ForegroundNeutral=240,190,120
@@ -51,7 +51,7 @@ BackgroundNormal=30,30,32
 DecorationFocus=185,187,191
 DecorationHover=140,142,146
 ForegroundActive=255,255,255
-ForegroundInactive=191,193,196
+ForegroundInactive=@secondOnGrey:rgb@
 ForegroundLink=170,200,240
 ForegroundNegative=255,150,140
 ForegroundNeutral=240,190,120
@@ -61,11 +61,11 @@ ForegroundVisited=205,180,235
 
 [Colors:Header][$i]
 BackgroundAlternate=38,38,40
-BackgroundNormal=38,38,40
+BackgroundNormal=@view:rgb@
 DecorationFocus=185,187,191
 DecorationHover=140,142,146
 ForegroundActive=255,255,255
-ForegroundInactive=191,193,196
+ForegroundInactive=@secondOnGrey:rgb@
 ForegroundLink=170,200,240
 ForegroundNegative=255,150,140
 ForegroundNeutral=240,190,120
@@ -75,11 +75,11 @@ ForegroundVisited=205,180,235
 
 [Colors:Header][Inactive][$i]
 BackgroundAlternate=38,38,40
-BackgroundNormal=38,38,40
+BackgroundNormal=@view:rgb@
 DecorationFocus=185,187,191
 DecorationHover=140,142,146
 ForegroundActive=255,255,255
-ForegroundInactive=191,193,196
+ForegroundInactive=@secondOnGrey:rgb@
 ForegroundLink=170,200,240
 ForegroundNegative=255,150,140
 ForegroundNeutral=240,190,120
@@ -89,7 +89,7 @@ ForegroundVisited=205,180,235
 
 [Colors:Selection][$i]
 BackgroundAlternate=104,105,108
-BackgroundNormal=116,117,121
+BackgroundNormal=@selection:rgb@
 DecorationFocus=185,187,191
 DecorationHover=140,142,146
 ForegroundActive=255,255,255
@@ -103,11 +103,11 @@ ForegroundVisited=225,208,245
 
 [Colors:Tooltip][$i]
 BackgroundAlternate=52,52,55
-BackgroundNormal=46,46,48
+BackgroundNormal=@menu:rgb@
 DecorationFocus=185,187,191
 DecorationHover=140,142,146
 ForegroundActive=255,255,255
-ForegroundInactive=191,193,196
+ForegroundInactive=@secondOnGrey:rgb@
 ForegroundLink=170,200,240
 ForegroundNegative=255,150,140
 ForegroundNeutral=240,190,120
@@ -117,11 +117,11 @@ ForegroundVisited=205,180,235
 
 [Colors:View][$i]
 BackgroundAlternate=42,42,44
-BackgroundNormal=38,38,40
+BackgroundNormal=@view:rgb@
 DecorationFocus=185,187,191
 DecorationHover=140,142,146
 ForegroundActive=255,255,255
-ForegroundInactive=191,193,196
+ForegroundInactive=@secondOnGrey:rgb@
 ForegroundLink=170,200,240
 ForegroundNegative=255,150,140
 ForegroundNeutral=240,190,120
@@ -131,11 +131,11 @@ ForegroundVisited=205,180,235
 
 [Colors:Window][$i]
 BackgroundAlternate=46,46,48
-BackgroundNormal=32,32,34
+BackgroundNormal=@window:rgb@
 DecorationFocus=185,187,191
 DecorationHover=140,142,146
 ForegroundActive=255,255,255
-ForegroundInactive=191,193,196
+ForegroundInactive=@secondOnGrey:rgb@
 ForegroundLink=170,200,240
 ForegroundNegative=255,150,140
 ForegroundNeutral=240,190,120
