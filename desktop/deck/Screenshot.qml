@@ -92,7 +92,7 @@ PanelWindow {
       Item {
         id: picture
         readonly property real scaling: height / (root.shot?.size[1] ?? 1)
-        height: root.both ? 3 * 36 + 2 * 2 : 80
+        height: root.both ? 3 * Shell.Look.rowHeight : 80
         width: Math.round((root.shot?.size[0] ?? 1) * scaling)
         Image {
           anchors.fill: parent
@@ -111,15 +111,14 @@ PanelWindow {
             y: part[1] * picture.scaling
             width: part[2] * picture.scaling
             height: part[3] * picture.scaling
-            color: "#1E1E1F"
+            color: Shell.Look.window
             opacity: root.kept === "both" || root.kept === modelData[0] ? 0 : 0.85
-            Behavior on opacity { NumberAnimation { duration: 120 } }
+            Behavior on opacity { NumberAnimation { duration: Shell.Look.pressTime } }
           }
         }
       }
 
       Column {
-        spacing: 2
         visible: root.both
         Repeater {
           model: [
@@ -131,11 +130,10 @@ PanelWindow {
             id: choice
             required property var modelData
             readonly property bool chosen: root.kept === modelData.what
-            // 5.6 mm on the top screen.
             width: 104
-            height: 36
-            radius: 10
-            color: chosen ? "white" : press.pressed ? Shell.PanelStyle.drawerHover : "transparent"
+            height: Shell.Look.rowHeight
+            radius: Shell.Look.rowRadius
+            color: chosen ? Shell.Look.main : press.pressed ? Shell.PanelStyle.drawerHover : "transparent"
             Accessible.role: Accessible.RadioButton
             Accessible.name: modelData.label
             Accessible.checked: chosen
@@ -146,8 +144,8 @@ PanelWindow {
               text: choice.modelData.label
               color: choice.chosen ? Shell.PanelStyle.accentText : Shell.Theme.colors.text
               font.family: Shell.Theme.fontFamily
-              font.weight: choice.chosen ? Font.DemiBold : Font.Normal
-              font.pixelSize: 13
+              font.weight: choice.chosen ? Shell.Look.chosenWeight : Shell.Look.textWeight
+              font.pixelSize: Shell.Look.secondSize
             }
             MouseArea {
               id: press
@@ -163,7 +161,7 @@ PanelWindow {
         text: "Screenshot saved"
         color: Shell.Theme.colors.text
         font.family: Shell.Theme.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: Shell.Look.secondSize
         rightPadding: 6
       }
     }

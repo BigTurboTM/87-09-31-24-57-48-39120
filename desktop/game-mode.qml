@@ -58,7 +58,7 @@ ShellRoot {
         hasActions: false
         words: Quickshell.shellPath("deck/words-en.txt")
         lettersHidden: root.centerOpen
-        paneRadius: 14 * center.scale
+        paneRadius: Look.panelRadius * center.scale
         panes: center.visible ? center.plates.map(at => Qt.rect(center.x + at.x * center.scale, center.y + at.y * center.scale,
             at.width * center.scale, at.height * center.scale)) : []
       }

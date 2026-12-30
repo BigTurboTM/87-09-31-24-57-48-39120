@@ -49,7 +49,7 @@ Unthemed {
   checkHover: high
   menuSurface: Shell.Look.menu
   menuBorder: clear
-  closeFill: "#48484A"
+  closeFill: Qt.tint(grey, high)
   closeHover: "white"
   closeBorder: clear
   closeHoverGlyph: grey

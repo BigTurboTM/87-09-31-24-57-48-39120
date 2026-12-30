@@ -21,7 +21,7 @@ Deck.Plate {
     elide: Text.ElideMiddle
     color: Shell.Theme.colors.text
     font.family: Shell.Theme.fontFamily
-    font.pixelSize: 14
+    font.pixelSize: Shell.Look.textSize
   }
   Shell.Toggle {
     id: toggle

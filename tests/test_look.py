@@ -30,6 +30,16 @@ class Look(unittest.TestCase):
                 self.assertNotIn("@", text)
                 self.assertGreater(len(text), 500)
 
+    def test_our_panels_have_no_values_of_their_own(self):
+        desktop = THEME.parent
+        # The setup's large keys and the picture of the Thor are drawn to their own measures.
+        own = {"ControllerMap.qml", "PinPad.qml", "Setup.qml"}
+        files = [*desktop.glob("deck/*.qml"), *desktop.glob("updates/*.qml"), desktop / "game-mode.qml"]
+        for file in files:
+            if file.name not in own:
+                with self.subTest(file.name):
+                    self.assertEqual(re.findall(r'pixelSize: *\d+|"#[0-9A-Fa-f]{6,8}"', file.read_text()), [])
+
 
 if __name__ == "__main__":
     unittest.main()
