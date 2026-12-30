@@ -6,8 +6,10 @@ import ".." as Shell
 // The digits, for when there is no bottom screen that could have them.
 Grid {
   id: root
-  required property Item ribbon
-  readonly property var account: Deck.Account
+  // The setup draws its glass itself. Elsewhere the keys are lighter parts of a pane.
+  property Item ribbon: null
+  // What takes the digits.
+  property var account: Deck.Account
   columns: 3
   spacing: 8
   Repeater {
@@ -28,12 +30,18 @@ Grid {
       Accessible.role: Accessible.Button
       Accessible.name: isErase ? "Delete" : modelData
       Accessible.onPressAction: tap()
-      Deck.Glass {
+      Loader {
         anchors.fill: parent
-        ribbon: root.ribbon
-        radius: key.radius
-        lift: press.pressed ? 0.12 : 0
-        visible: key.enabled && !key.isErase
+        active: key.enabled && !key.isErase
+        sourceComponent: root.ribbon ? glass : plain
+      }
+      Component {
+        id: glass
+        Deck.Glass { ribbon: root.ribbon; radius: key.radius; lift: press.pressed ? 0.12 : 0 }
+      }
+      Component {
+        id: plain
+        Rectangle { radius: key.radius; color: Qt.rgba(1, 1, 1, press.pressed ? 0.2 : 0.12) }
       }
       Text {
         anchors.centerIn: parent

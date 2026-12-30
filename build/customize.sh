@@ -243,6 +243,13 @@ grep -rlF org.mozilla.firefox.desktop /usr/share --include='*.list' --include='*
 
 # --- Pond desktop ---
 cp -a --no-preserve=ownership "$desktop/usr/." /usr/
+# Programs ask in our dialog. The real ones stay for what it can't show, and for Plasma.
+mkdir -p /usr/libexec/thor/dialogs
+for name in zenity kdialog; do
+    [[ -x /usr/bin/$name && ! -L /usr/bin/$name ]] || die "$name is gone"
+    mv "/usr/bin/$name" /usr/libexec/thor/dialogs/
+    ln -s ../libexec/thor/questions "/usr/bin/$name"
+done
 glib-compile-schemas /usr/share/glib-2.0/schemas
 "$repo/desktop/check.sh"
 # Offer it beside the two Plasma desktops, and make it the default.

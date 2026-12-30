@@ -1,0 +1,300 @@
+#!/usr/bin/python3 -I
+"""Show the questions of programs in our own dialog: see desktop/deck/Ask.qml.
+
+/usr/bin/zenity and /usr/bin/kdialog are links to this. What it can't show, or anything
+while our desktop isn't running, goes to the real ones, which customize.sh moved.
+`questions family PID...` lists that program and those that started it, as the system's PIN prompt
+names who asks. `questions askpass` is for sudo without a terminal.
+`questions portal` answers xdg-desktop-portal, for example when an app wants the microphone.
+"""
+
+import argparse
+import contextlib
+import html
+import json
+import os
+import re
+import socket
+import sys
+
+SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent"), "thor/ask")
+REAL = os.environ.get("THOR_REAL_DIALOGS", "/usr/libexec/thor/dialogs")
+
+
+class NotOurs(Exception):
+    """The real program has to do this."""
+
+
+class Parser(argparse.ArgumentParser):
+    def __init__(self):
+        super().__init__(add_help=False, allow_abbrev=False)
+
+    def error(self, message):
+        raise NotOurs(message)
+
+
+def ask(request, timeout=None, started=None):
+    """The number of the button and what was typed, or None after the timeout. NotOurs if there is no desktop.
+
+    started gets the connection. Closing that takes the question away again."""
+    with socket.socket(socket.AF_UNIX) as desktop:
+        try:
+            desktop.connect(SOCKET)
+        except OSError as error:
+            raise NotOurs(error) from error
+        desktop.settimeout(timeout)
+        if started:
+            started(desktop)
+        try:
+            desktop.sendall(json.dumps(request).encode() + b"\n")
+            answer = desktop.makefile("rb").readline()
+        except TimeoutError:
+            return None
+        except OSError as error:
+            raise NotOurs(error) from error
+    if not answer:
+        raise NotOurs("the desktop ended")
+    answer = json.loads(answer)
+    return answer["button"], answer["text"]
+
+
+def plain(text):
+    """Without tags. Programs also write < and & that belong to the text."""
+    text = re.sub(r"<br\s*/?>|</p>", "\n", text, flags=re.I)
+    return html.unescape(re.sub(r"</?[a-zA-Z][^<>]*>", "", text)).strip()
+
+
+def label(text, mark):
+    """Without the mark for the key that chooses it."""
+    return re.sub(f"{mark}(.)", r"\1", text)
+
+
+def words(title, text):
+    """What stands out, and the rest. A short text needs no title above it."""
+    if title or len(text) > 80 or "\n" in text:
+        return {"title": title, "text": text}
+    return {"title": text, "text": ""}
+
+
+def zenity(args):
+    parser = Parser()
+    kinds = {"question": "Are you sure you want to proceed?", "info": "All updates are complete.",
+             "warning": "Are you sure you want to proceed?", "error": "An error has occurred.",
+             "entry": "Enter new text:", "password": ""}
+    kind = parser.add_mutually_exclusive_group(required=True)
+    for name in kinds:
+        kind.add_argument(f"--{name}", action="store_const", const=name, dest="kind")
+    for name in ("title", "text", "ok-label", "cancel-label", "entry-text"):
+        parser.add_argument(f"--{name}")
+    parser.add_argument("--timeout", type=int, default=0)
+    parser.add_argument("--extra-button", action="append", default=[])
+    for name in ("no-markup", "hide-text", "default-cancel"):
+        parser.add_argument(f"--{name}", action="store_true")
+    # These only change how it looks.
+    for name in ("width", "height", "icon", "icon-name", "window-icon", "attach"):
+        parser.add_argument(f"--{name}")
+    for name in ("no-wrap", "ellipsize", "modal"):
+        parser.add_argument(f"--{name}", action="store_true")
+    options = parser.parse_args(args)
+
+    text = kinds[options.kind] if options.text is None else options.text
+    # zenity knows \n and \t.
+    text = re.sub(r"\\([nt\\])", lambda found: {"n": "\n", "t": "\t", "\\": "\\"}[found[1]], text)
+    if not options.no_markup:
+        text = plain(text)
+    typed = options.kind in ("entry", "password")
+    request = {"kind": "text" if options.kind == "entry" and not options.hide_text else "password" if typed else "question",
+               "value": options.entry_text or ""}
+    if options.kind == "password":
+        text, options.title = "", options.title or "Enter your password"
+    request |= words(options.title or "", text)
+    ok = options.ok_label or ("Yes" if options.kind == "question" else "OK")
+    buttons = [ok]
+    if options.kind == "question" or typed:
+        buttons.insert(0, options.cancel_label or ("No" if options.kind == "question" else "Cancel"))
+    first = len(buttons) - 1
+    buttons[first:first] = options.extra_button
+    last = len(buttons) - 1
+    request |= {"buttons": [label(button, "_") for button in buttons],
+                "main": 0 if options.default_cancel else last, "cancel": 0}
+    answer = ask(request, options.timeout or None)
+    if answer is None:
+        return 5
+    button, said = answer
+    if button == last:
+        if typed:
+            print(said)
+        return 0
+    if first <= button < last:
+        print(buttons[button])
+    return 1
+
+
+def kdialog(args):
+    parser = Parser()
+    # The buttons from left to right with what each returns. The last is the main one.
+    yes_no, sure = [("no", 1), ("yes", 0)], [("cancel", 2), ("continue", 0)]
+    kinds = {"yesno": yes_no, "warningyesno": yes_no, "yesnocancel": [("cancel", 2)] + yes_no,
+             "warningyesnocancel": [("cancel", 2)] + yes_no, "warningcontinuecancel": sure,
+             "msgbox": [("ok", 0)], "sorry": [("ok", 0)], "error": [("ok", 0)],
+             "detailedsorry": [("ok", 0)], "detailederror": [("ok", 0)],
+             "inputbox": [("cancel", 1), ("ok", 0)], "password": [("cancel", 1), ("ok", 0)]}
+    kind = parser.add_mutually_exclusive_group(required=True)
+    for name in kinds:
+        kind.add_argument(f"--{name}")
+    for name in ("title", "icon", "attach", "embed", "geometry", "default", "desktopfile",
+                 "yes-label", "no-label", "cancel-label", "continue-label", "ok-label"):
+        parser.add_argument(f"--{name}")
+    parser.add_argument("more", nargs="*")
+    options = parser.parse_args(args)
+
+    chosen = next(name for name in kinds if getattr(options, name) is not None)
+    text = plain(getattr(options, chosen).replace("\\n", "\n"))
+    request = {"kind": {"inputbox": "text", "password": "password"}.get(chosen, "question")}
+    if chosen == "inputbox":
+        request["value"] = "".join(options.more[:1])
+    elif options.more and not chosen.startswith("detailed"):
+        raise NotOurs("arguments that it has no use for")
+    if chosen.startswith("detailed"):
+        text = "\n\n".join([text, *map(plain, options.more)])
+    buttons = kinds[chosen]
+    names = [getattr(options, f"{name}_label") or {"ok": "OK"}.get(name, name.capitalize()) for name, _ in buttons]
+    request |= words(options.title or "", text) | {"buttons": [label(name, "&") for name in names]}
+    button, said = ask(request)
+    if buttons[button][1] == 0 and request["kind"] != "question":
+        print(said)
+    return buttons[button][1]
+
+
+# These only start others.
+STARTERS = {"sh", "bash", "dash", "zsh", "fish", "env", "sudo", "pkexec", "setsid", "nohup", "timeout"}
+
+
+def family(pid):
+    """This program and those that started it, up to the user's session."""
+    found = []
+    while pid > 1:
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as file:
+                words = [word.decode(errors="replace") for word in file.read().split(b"\0")]
+            with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as file:
+                # The name before this can have spaces.
+                parent = int(file.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            break
+        name = os.path.basename(words[0]).lstrip("-")
+        if name == "systemd":
+            break
+        # A script has its own name.
+        script = next((word for word in words[1:] if not word.startswith("-")), "")
+        if (name in STARTERS or name.startswith("python")) and re.fullmatch(r"/\S+", script):
+            name = os.path.basename(script)
+        if name not in STARTERS:
+            found.append({"pid": pid, "name": name})
+        pid = parent
+    return found
+
+
+def list_family(args):
+    """Of the first process that has one. The session itself, which starts apps, has none."""
+    families = (family(int(pid)) for pid in args if pid.isdigit())
+    print(json.dumps(next(filter(None, families), [])))
+    return 0
+
+
+def askpass(_args):
+    """sudo asks for the account's password, which is the PIN."""
+    button, said = ask({"kind": "pin", "title": "Enter your PIN", "family": family(os.getppid()), "buttons": ["Cancel", "Continue"]})
+    if button == 0:
+        return 1
+    print(said)
+    return 0
+
+
+ACCESS = """<node>
+  <interface name="org.freedesktop.impl.portal.Access">
+    <method name="AccessDialog">
+      <arg type="o" name="handle" direction="in"/>
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="parent_window" direction="in"/>
+      <arg type="s" name="title" direction="in"/>
+      <arg type="s" name="subtitle" direction="in"/>
+      <arg type="s" name="body" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="u" name="response" direction="out"/>
+      <arg type="a{sv}" name="results" direction="out"/>
+    </method>
+  </interface>
+  <interface name="org.freedesktop.impl.portal.Request">
+    <method name="Close"/>
+  </interface>
+</node>"""
+
+
+def access(title, subtitle, options, started):
+    """What the portal wants to know: 0 is yes, 1 is no, 2 is that nobody could be asked."""
+    try:
+        button, _ = ask({"title": title, "text": subtitle, "buttons": [
+            label(options.get("deny_label") or "Don’t allow", "_"), label(options.get("grant_label") or "Allow", "_")]}, started=started)
+    except NotOurs as error:
+        print(f"questions: {error}", file=sys.stderr)
+        return 2
+    return 0 if button == 1 else 1
+
+
+def portal(_args):
+    # Slow to load, and the others have no use for it.
+    import threading
+
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib
+
+    loop = GLib.MainLoop()
+    interfaces = {interface.name: interface for interface in Gio.DBusNodeInfo.new_for_xml(ACCESS).interfaces}
+    name = "org.freedesktop.impl.portal.desktop.thor_questions"
+
+    def called(bus, _sender, _path, _interface, _method, parameters, invocation):
+        handle, _app, _parent, title, subtitle, _body, options = parameters.unpack()
+        connection = []
+
+        def closed(_bus, _sender, _path, _interface, _method, _parameters, closing):
+            # The app is gone, or doesn't want it any more.
+            for desktop in connection:
+                with contextlib.suppress(OSError):
+                    desktop.shutdown(socket.SHUT_RDWR)
+            closing.return_value(None)
+
+        request = bus.register_object(handle, interfaces["org.freedesktop.impl.portal.Request"], closed, None, None)
+
+        def done(answer):
+            bus.unregister_object(request)
+            invocation.return_value(GLib.Variant("(ua{sv})", (answer, {})))
+
+        threading.Thread(target=lambda: GLib.idle_add(done, access(title, subtitle, options, connection.append)), daemon=True).start()
+
+    def connected(bus, _name):
+        bus.register_object("/org/freedesktop/portal/desktop", interfaces["org.freedesktop.impl.portal.Access"], called, None, None)
+
+    Gio.bus_own_name(Gio.BusType.SESSION, name, Gio.BusNameOwnerFlags.NONE, connected, None, lambda *_: loop.quit())
+    loop.run()
+    return 0
+
+
+def main():
+    name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
+    if name == "questions":
+        name, args = "".join(args[:1]), args[1:]
+    run = {"zenity": zenity, "kdialog": kdialog, "askpass": askpass, "portal": portal, "family": list_family}.get(name)
+    if not run:
+        sys.exit("Usage: questions zenity|kdialog|askpass|portal|family [argument...]")
+    try:
+        return run(args)
+    except NotOurs as error:
+        if name in ("askpass", "portal"):
+            sys.exit(f"questions: {error}")
+        os.execv(f"{REAL}/{name}", [name, *args])
+
+
+if __name__ == "__main__":
+    sys.exit(main())
