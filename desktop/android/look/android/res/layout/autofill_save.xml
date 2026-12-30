@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Save password?". The desktop draws the glass behind it, see PROMPT_SHEET_MARGIN in
+     desktop/patches/niri-prompt-glass.patch: all of this window but for the padding here. -->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:padding="8dp"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@*android:id/autofill_save"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="22dp"
+        android:paddingBottom="16dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <!-- Android takes the icon out of its parent if it is too large. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <ImageView
+                android:id="@*android:id/autofill_save_icon"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginBottom="12dp"
+                android:scaleType="fitCenter"/>
+
+            <TextView
+                android:id="@*android:id/autofill_save_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@*android:string/autofill_save_title"
+                android:fontFamily="@font/thor_inter"
+                android:fontVariationSettings="'wght' 600"
+                android:textColor="#FFFFFFFF"
+                android:textSize="20sp"/>
+
+            <view
+                class="com.android.server.autofill.ui.CustomScrollView"
+                android:id="@*android:id/autofill_save_custom_subtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:visibility="gone"/>
+
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="40dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@*android:id/autofill_save_no"
+                style="@style/ThorButton"
+                android:background="@drawable/thor_button"
+                android:textColor="#FFFFFFFF"
+                android:text="@*android:string/autofill_save_no"/>
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+            <Button
+                android:id="@*android:id/autofill_save_yes"
+                style="@style/ThorButton"
+                android:background="@drawable/thor_main_button"
+                android:textColor="#FF1C1D1F"
+                android:text="@*android:string/autofill_save_yes"/>
+
+        </LinearLayout>
+
+    </LinearLayout>
+
+</LinearLayout>
