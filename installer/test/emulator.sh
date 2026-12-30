@@ -34,6 +34,9 @@ adb root >/dev/null
 adb wait-for-device
 # Shared storage appears a little after the start.
 timeout 120 bash -c 'until adb shell ls -d /sdcard/Download >/dev/null 2>&1; do sleep 2; done'
+# Apps can save files there a little later still. Until then, the app would say that there is no space.
+timeout 120 bash -c 'until adb shell content query --uri content://media/external_primary/downloads --projection _id 2>&1 |
+    grep -qE "^(Row:|No result found)"; do sleep 2; done'
 picture() { adb exec-out screencap -p >"$pictures/$1.png"; }
 shown() {
     for _ in {1..30}; do
