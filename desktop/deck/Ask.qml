@@ -10,8 +10,8 @@ import ".." as Shell
 // shows them. Programs reach this through a socket: see /usr/libexec/thor/questions.
 Singleton {
   id: root
-  // {kind, title, text, buttons, main, cancel, value, asker, reply}, see `ask`. A program may
-  // send `family` in place of the text, to be named: see `nameOf`.
+  // {kind, title, text, family, buttons, main, cancel, value, asker, reply}, see `ask`. With a
+  // `family` in place of the text, the program is named: see `nameOf`.
   property var waiting: []
   // The first setup can't be left, so the others wait for it.
   readonly property var current: Deck.Account.shown ? null : waiting[0] ?? null
@@ -43,7 +43,7 @@ Singleton {
     const buttons = Array.isArray(request.buttons) && request.buttons.length ? request.buttons.map(String) : ["OK"];
     const button = (number, usual) => Number.isInteger(number) && number >= 0 && number < buttons.length ? number : usual;
     const full = {kind, buttons, title: String(request.title ?? ""),
-      text: String(request.text || (Array.isArray(request.family) ? nameOf(request.family) : "")),
+      text: String(request.text ?? ""), family: Array.isArray(request.family) ? request.family : [],
       value: String(request.value ?? ""), main: button(request.main, buttons.length - 1),
       cancel: button(request.cancel, 0), asker: request.asker ?? null, reply: request.reply};
     waiting = waiting.concat(full);
@@ -119,12 +119,14 @@ Singleton {
       catch (e) { console.warn("PIN prompt:", e); }
       const pin = Deck.Account.hasPin;
       root.ask({kind: pin ? "pin" : "password", title: pin ? "Enter your PIN" : "Enter your password",
-        text: root.nameOf(programs),
+        family: programs,
         buttons: ["Cancel", "Continue"], asker: polkit, reply: () => polkit.flow?.cancelAuthenticationRequest()});
     }
   }
-  // The app whose window it is in, such as Terminal, or the program's own name.
+  // The app whose window it is in, such as Terminal, or the program's own name. A window that
+  // has just opened can become known after the question, so this is for bindings.
   function nameOf(programs) {
+    void DesktopEntries.applications.values;
     for (const program of programs) {
       const window = Object.values(Shell.NiriMsg._windows).find(window => window.pid === program.pid);
       if (window) return DesktopEntries.heuristicLookup(window.appId)?.name || window.appId;
@@ -169,7 +171,7 @@ Singleton {
   IpcHandler {
     target: "ask"
     function kind(): string { return root.current?.kind ?? ""; }
-    function text(): string { return root.current?.text ?? ""; }
+    function text(): string { return root.current ? root.current.text || root.nameOf(root.current.family) : ""; }
     function title(): string { return root.error || (root.current?.title ?? ""); }
   }
 }

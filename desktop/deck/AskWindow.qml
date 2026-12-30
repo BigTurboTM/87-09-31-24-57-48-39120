@@ -123,7 +123,7 @@ PanelWindow {
       Flickable {
         id: words
         objectName: "askText"
-        readonly property string text: Deck.Ask.note || (root.request?.text ?? "")
+        readonly property string text: Deck.Ask.note || root.request?.text || Deck.Ask.nameOf(root.request?.family ?? [])
         width: parent.width
         height: Math.min(contentHeight, Math.max(60, root.height - 220))
         contentHeight: said.height
