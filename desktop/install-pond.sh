@@ -62,7 +62,7 @@ mkdir -p "$pond/xdg/quickshell"
 ln -s ../../shell "$pond/xdg/quickshell/pond-shell"
 # Also says which terminal Dolphin and other programs open.
 python3 -I "$theme/fill.py" "$theme/kdeglobals" >"$pond/xdg/kdeglobals"
-for settings in dolphinrc arkrc kwriterc kservicemenurc; do
+for settings in dolphinrc arkrc gwenviewrc kwriterc kservicemenurc; do
     python3 -I "$theme/fill.py" "$theme/files/$settings" >"$pond/xdg/$settings"
 done
 install -D -m 0644 -t "$out/usr/share/kxmlgui5/dolphin" "$theme/files/dolphinui.rc"
