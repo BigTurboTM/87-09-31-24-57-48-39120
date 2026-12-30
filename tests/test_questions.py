@@ -6,6 +6,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -133,6 +134,15 @@ class QuestionsTest(unittest.TestCase):
         self.assertEqual([program["name"] for program in found][:2], ["backup", "python3"])
         found = json.loads(subprocess.run(["bash", "-c", f"{script}; :"], capture_output=True, text=True, check=True).stdout)
         self.assertEqual(found[1]["pid"], os.getpid())
+        # The session itself has no name, so what it started is named.
+        wait = self.root / "wait"
+        wait.write_text("input()\n")
+        with subprocess.Popen(["bash", "-c", f"exec -a pkexec python3 {wait}"], stdin=subprocess.PIPE) as asker:
+            while Path(f"/proc/{asker.pid}/cmdline").read_bytes()[:6] != b"pkexec":
+                time.sleep(0.01)
+            found = json.loads(subprocess.run([QUESTIONS, "family", "1", str(asker.pid)], capture_output=True, text=True, check=True).stdout)
+            asker.communicate(b"\n")
+        self.assertEqual(found[0]["name"], "wait")
         for wrong in ("0", "x", "99999999"):
             self.assertEqual(subprocess.run([QUESTIONS, "family", wrong], capture_output=True, text=True, check=True).stdout, "[]\n")
 

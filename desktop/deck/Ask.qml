@@ -105,7 +105,8 @@ Singleton {
     function look() {
       if (running) return;
       cookie = polkit.flow.cookie;
-      command = ["/usr/libexec/thor/questions", "family", String(polkit.flow.details["polkit.subject-pid"] ?? "")];
+      const pids = ["polkit.subject-pid", "polkit.caller-pid"].map(key => String(polkit.flow.details[key] ?? ""));
+      command = ["/usr/libexec/thor/questions", "family", ...pids];
       running = true;
     }
     stdout: StdioCollector { id: found }
@@ -118,7 +119,7 @@ Singleton {
       catch (e) { console.warn("PIN prompt:", e); }
       const pin = Deck.Account.hasPin;
       root.ask({kind: pin ? "pin" : "password", title: pin ? "Enter your PIN" : "Enter your password",
-        text: root.nameOf(programs) || String(polkit.flow.details["program"] ?? "").split("/").pop(),
+        text: root.nameOf(programs),
         buttons: ["Cancel", "Continue"], asker: polkit, reply: () => polkit.flow?.cancelAuthenticationRequest()});
     }
   }

@@ -3,7 +3,7 @@
 
 /usr/bin/zenity and /usr/bin/kdialog are links to this. What it can't show, or anything
 while our desktop isn't running, goes to the real ones, which customize.sh moved.
-`questions family PID` lists that program and those that started it, as the system's PIN prompt
+`questions family PID...` lists that program and those that started it, as the system's PIN prompt
 names who asks. `questions askpass` is for sudo without a terminal.
 `questions portal` answers xdg-desktop-portal, for example when an app wants the microphone.
 """
@@ -196,7 +196,9 @@ def family(pid):
 
 
 def list_family(args):
-    print(json.dumps(family(int(args[0])) if args and args[0].isdigit() else []))
+    """Of the first process that has one. The session itself, which starts apps, has none."""
+    families = (family(int(pid)) for pid in args if pid.isdigit())
+    print(json.dumps(next(filter(None, families), [])))
     return 0
 
 
