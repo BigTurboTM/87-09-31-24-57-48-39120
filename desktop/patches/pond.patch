@@ -44,7 +44,7 @@ index 1abef55..13a8c13 100644
      // ─── Applications ───
      Mod+Return                          hotkey-overlay-title="Open Terminal: Kitty" { spawn "kitty"; }
 -    Mod+E                               hotkey-overlay-title="File Manager: Nautilus" { spawn "nautilus"; }
-+    Mod+E                               hotkey-overlay-title="File Manager: Dolphin" { spawn "dolphin"; }
++    Mod+E                               hotkey-overlay-title="File Manager: Files" { spawn "dolphin"; }
  
      // Shell defaults: uncomment and edit to override with personal settings.
 -    // Mod+Space                           repeat=false hotkey-overlay-title="Open Launcher" { spawn "/usr/bin/vicinae" "toggle"; }

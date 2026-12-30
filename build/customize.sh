@@ -251,6 +251,8 @@ for name in zenity kdialog; do
     ln -s ../libexec/thor/questions "/usr/bin/$name"
 done
 glib-compile-schemas /usr/share/glib-2.0/schemas
+# Dolphin's file keeps its name, which tells its windows apart, but it is listed as Files.
+sed -i '/^Name\[/d; s/^Name=Dolphin$/Name=Files/' /usr/share/applications/org.kde.dolphin.desktop
 "$repo/desktop/check.sh"
 # Offer it beside the two Plasma desktops, and make it the default.
 /usr/bin/python3 -I "$repo/desktop/add-choice.py"

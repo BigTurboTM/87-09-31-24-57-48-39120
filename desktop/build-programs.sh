@@ -162,6 +162,8 @@ build_input() {
 build_look() {
     cmake -S "$repo/desktop/theme/qt" -B "$work/look" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr >"$work/look.log" 2>&1 &&
         cmake --build "$work/look" -j"$(nproc)" >>"$work/look.log" 2>&1 || { tail -50 "$work/look.log"; die "the look of KDE's programs did not build"; }
+    HOME=$work QT_PLUGIN_PATH="$work/look" QT_STYLE_OVERRIDE=thorglass QT_QPA_PLATFORM=offscreen "$work/look/places_test" \
+        >"$work/places.log" 2>&1 || { cat "$work/places.log"; die "the file manager's places don't open"; }
     DESTDIR=$out cmake --install "$work/look" --strip >/dev/null
     mkdir -p "$out/usr/share/icons/ThorGlass"
     python3 -I "$repo/desktop/theme/icons.py" /usr/share/icons/breeze-dark "$out/usr/share/icons/ThorGlass"
