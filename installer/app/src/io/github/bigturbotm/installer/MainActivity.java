@@ -44,6 +44,8 @@ import java.util.Objects;
 public final class MainActivity extends Activity {
     /** How wide the texts and bars in the middle may get. */
     private static final int COLUMN = 360;
+    /** The same for numbered steps, which each stay on one line. */
+    private static final int STEPS = 480;
     private static final String SCRIPT = "check.sh";
     private static final double GB = 1e9;
 
@@ -288,7 +290,7 @@ public final class MainActivity extends Activity {
         Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (battery != null && battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == 0
             && battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 2 < battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100))
-            return "Connect the charger";
+            return "Keep the device plugged in";
         ConnectivityManager network = getSystemService(ConnectivityManager.class);
         NetworkCapabilities now = network.getNetworkCapabilities(network.getActiveNetwork());
         if (now == null || !now.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return "Connect to Wi-Fi";
@@ -368,7 +370,9 @@ public final class MainActivity extends Activity {
         begin(true, null);
         title("Installed");
         // "Linux" is what the boot menu calls it.
-        text("In the boot menu, use Volume and Power to:\n1.\u2002Set Boot mode to Linux\n2.\u2002Choose Start");
+        text("Restart the device and\n\n1.\u2002Use the volume keys to go all the way down to Boot Mode\n"
+            + "2.\u2002Use the power button to change Boot Mode to Linux\n"
+            + "3.\u2002Go back up and use the power button to select Start", STEPS);
         button(row(), GlassButton.Look.MAIN, false, "Restart", () -> new Thread(() -> {
             try {
                 Root.run("reboot bootloader");
@@ -491,9 +495,13 @@ public final class MainActivity extends Activity {
     }
 
     private void text(String words) {
+        text(words, COLUMN);
+    }
+
+    private void text(String words, int most) {
         TextView view = plain(words, 14, 20, tone.dim, "Regular");
         view.setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED);
-        view.setMaxWidth(dp(COLUMN));
+        view.setMaxWidth(dp(most));
         // No wider than its longest line, or it would not look centered.
         view.measure(0, 0);
         float wide = 0;
