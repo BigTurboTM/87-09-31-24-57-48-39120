@@ -1,5 +1,6 @@
 """Tests for running Android apps in the desktop."""
 
+import concurrent.futures
 import ctypes
 import http.server
 import json
@@ -7,6 +8,7 @@ import logging
 import os
 import pwd
 import runpy
+import shutil
 import socket
 import subprocess
 import sys
@@ -14,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -698,43 +701,86 @@ grep -q '^persist.waydroid.multi_windows = true' {self.root}/way/waydroid.cfg ||
 class DownloadTest(Case):
     """What build/patch-waydroid.py adds to Waydroid, with a real curl."""
 
-    def test_goes_on_where_it_stopped(self):
-        whole = bytes(range(256)) * 4000
-        asked = []
-
+    def download(self, answer):
+        """Download from a server that answers with what `answer` makes of a range."""
         class Server(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                asked.append(self.headers["Range"])
-                start = int((self.headers["Range"] or "bytes=0-")[6:-1])
-                self.send_response(206 if start else 200)
-                self.send_header("Content-Length", str(len(whole) - start))
-                if start:
-                    self.send_header("Content-Range", f"bytes {start}-{len(whole) - 1}/{len(whole)}")
+                asked = self.headers["Range"]
+                first, last = map(int, asked[6:].split("-")) if asked else (0, None)
+                status, length, body = answer(first, last)
+                self.send_response(status)
+                self.send_header("Content-Length", str(length))
+                if status == 206:
+                    self.send_header("Content-Range", f"bytes {first}-{last}/{len(self.WHOLE)}")
                 self.end_headers()
-                # Breaks off once.
-                self.wfile.write(whole[start:] if start else whole[:300000])
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
 
             def log_message(self, *_):
                 pass
 
-        server = http.server.HTTPServer(("127.0.0.1", 0), Server)
+            WHOLE = self.WHOLE
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()
-
-        class Clock:
-            @staticmethod
-            def sleep(_):
-                pass
-
-        old, path = self.put("cache/old", "of an older Android"), self.root / "cache/new"
-        space = {"os": os, "subprocess": subprocess, "sys": sys, "logging": logging, "time": Clock}
-        # The test's server has no certificate.
-        exec(runpy.run_path(str(PATCH))["RESUME"].replace("=https", "=http"), space)  # pylint: disable=exec-used
+        space = {"os": os, "subprocess": subprocess, "sys": sys, "logging": logging, "shutil": shutil,
+                 "threading": threading, "urllib": urllib, "concurrent": concurrent}
+        # The test's server has no certificate, and nobody wants to wait.
+        code = runpy.run_path(str(PATCH))["RESUME"]
+        for old, new in (("=https", "=http"), ("64 << 20", "200000"), ("(5, 15, 30, 0)", "(0, 0, 0, 0)")):
+            self.assertIn(old, code)
+            code = code.replace(old, new)
+        exec(code, space)  # pylint: disable=exec-used
+        path = self.root / "cache/new"
+        path.parent.mkdir(exist_ok=True)
         self.assertEqual(space["resume"](f"http://127.0.0.1:{server.server_port}/", str(path)), str(path))
-        self.assertEqual(path.read_bytes(), whole)
-        self.assertEqual(asked, [None, "bytes=300000-"])
-        self.assertFalse(old.exists())
+        self.assertEqual(path.read_bytes(), self.WHOLE)
+        self.assertEqual(os.listdir(path.parent), ["new"])
+
+    WHOLE = bytes(range(256)) * 4000
+
+    def test_goes_on_where_it_stopped(self):
+        self.put("cache/old", "of an older Android")
+        # From an earlier try: a whole piece, a part of one, and one that is too long.
+        for start, length in ((0, 200000), (200000, 1000), (400000, 200001)):
+            (self.root / f"cache/new.{start}").write_bytes(self.WHOLE[start:start + length])
+        asked = []
+
+        def answer(first, last):
+            asked.append(first)
+            body = self.WHOLE[first:last + 1]
+            # Breaks off once.
+            return 206, len(body), body[:5000] if first == 600000 else body
+        self.download(answer)
+        self.assertEqual(sorted(asked), [0, 201000, 400000, 600000, 605000, 800000, 1000000])
+
+    def test_a_mirror_that_sends_everything_is_not_used(self):
+        wrong = []
+
+        def answer(first, last):
+            if first == 200000 and not wrong:
+                wrong.append(first)
+                return 200, len(self.WHOLE), self.WHOLE
+            return 206, last + 1 - first, self.WHOLE[first:last + 1]
+        self.download(answer)
+        self.assertTrue(wrong)
+
+    def test_a_server_without_ranges(self):
+        self.download(lambda first, last: (200, len(self.WHOLE), self.WHOLE))
+
+    def test_gives_up_and_keeps_what_it_has(self):
+        def answer(first, last):
+            if first == 400000:
+                return 503, 0, b""
+            return 206, last + 1 - first, self.WHOLE[first:last + 1]
+        with self.assertRaises(OSError):
+            self.download(answer)
+        self.assertEqual((self.root / "cache/new.0").read_bytes(), self.WHOLE[:200000])
+        self.assertFalse((self.root / "cache/new").exists())
 
 
 class SleepTest(Case):

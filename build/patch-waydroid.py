@@ -11,27 +11,70 @@ from pathlib import Path
 
 ROOT = Path(os.environ.get("THOR_ROOT", "/"))
 SERVICES = "usr/lib/waydroid/tools/services"
-RESUME = '''def resume(url, path):
-    """Download a large file, from where an earlier try stopped."""
+RESUME = '''PIECE = 64 << 20
+
+
+def resume(url, path):
+    """Download a large file over four connections, each to a mirror of its own if the server
+    has some. One slow mirror doesn't hold everything up then. An earlier try's pieces stay."""
     folder = os.path.dirname(path)
     for name in os.listdir(folder):
         # Of an older Android.
-        if os.path.join(folder, name) != path:
+        if not os.path.join(folder, name).startswith(path + "."):
             os.remove(os.path.join(folder, name))
     logging.info("Downloading " + url)
-    bar = ["--progress-bar"] if sys.stderr.isatty() else ["--silent", "--show-error"]
-    for wait in (5, 15, 30, 0):
-        # Gives up on a connection that stands still, as after sleep.
-        code = subprocess.run(["curl", *bar, "--fail", "--location", "--proto", "=https", "--connect-timeout", "30",
-                               "--speed-limit", "1000", "--speed-time", "60", "--continue-at", "-",
-                               "--output", path, url], check=False).returncode
-        if code == 0:
-            return path
-        # This server can't go on in the middle.
-        if code in (33, 36) and os.path.exists(path):
-            os.remove(path)
-        time.sleep(wait)
-    raise OSError(f"Download failed, curl said {code}")
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=0-0"}), timeout=30) as answer:
+        size = int(answer.headers["Content-Range"].split("/")[1]) if answer.status == 206 else None
+    # One piece and no going on if the server only sends everything.
+    pieces = {f"{path}.{start}": (start, min(start + PIECE, size)) for start in range(0, size, PIECE)} if size else {path + ".0": (0, None)}
+    stop = threading.Event()
+
+    def had(piece):
+        return os.path.getsize(piece) if os.path.exists(piece) else 0
+
+    def fetch(piece):
+        start, end = pieces[piece]
+        for wait in (5, 15, 30, 0):
+            if end is None or had(piece) > end - start:
+                open(piece, "wb").close()
+            limits = []
+            if end:
+                if not (left := end - start - had(piece)):
+                    return
+                # The size keeps out a mirror that sends everything instead.
+                limits = ["--range", f"{end - left}-{end - 1}", "--max-filesize", str(left)]
+            with open(piece, "ab") as out:
+                # Gives up on a connection that stands still, as after sleep.
+                code = subprocess.run(["curl", "--silent", "--show-error", "--fail", "--location", "--proto", "=https",
+                                       "--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "60",
+                                       *limits, url], stdout=out, check=False).returncode
+            if code == 0 and (end is None or had(piece) == end - start):
+                return
+            if stop.wait(wait):
+                break
+        raise OSError(f"Download failed, curl said {code}")
+
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        jobs = [pool.submit(fetch, piece) for piece in pieces]
+        try:
+            left = jobs
+            while left:
+                done, left = concurrent.futures.wait(jobs, 2, concurrent.futures.FIRST_EXCEPTION)
+                for job in done:
+                    job.result()
+                if size and sys.stderr.isatty():
+                    print(f"\\r{sum(map(had, pieces)) * 100 // size}%", end="", file=sys.stderr, flush=True)
+        finally:
+            stop.set()
+            pool.shutdown(wait=False, cancel_futures=True)
+    with open(path + ".whole", "wb") as whole:
+        for piece in pieces:
+            with open(piece, "rb") as part:
+                shutil.copyfileobj(part, whole, 1 << 20)
+    os.replace(path + ".whole", path)
+    for piece in pieces:
+        os.remove(piece)
+    return path
 
 
 '''
@@ -46,6 +89,7 @@ CHANGES = {
         ("    if os.path.exists(path):\n        if cache:\n",
          "    if not cache:\n        return resume(url, path)\n    if os.path.exists(path):\n        if cache:\n"),
         ("def download(args, url, prefix,", RESUME + "def download(args, url, prefix,"),
+        ("import hashlib\n", "import concurrent.futures\nimport hashlib\n"),
         ("import shutil\n", "import shutil\nimport subprocess\nimport sys\n")],
     # Goes to the window if the app is open already.
     f"{SERVICES}/user_manager.py": [('"Exec", f"waydroid app launch {packageName}")',

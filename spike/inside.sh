@@ -22,11 +22,11 @@ TEST_BOTTOM=${names[0]}
 END
 for n in {0..31}; do [[ -e /dev/loop$n ]] || mknod /dev/loop$n b 7 $n; done
 systemctl stop thor-android-setup.service || true
-[[ ! -e /way/new ]] || /repo/spike/new.sh
 mkdir -p /var/lib/thor; (umask 077; echo 1205 >/var/lib/thor/pin)
 rm -f /etc/resolv.conf 2>/dev/null || true
 printf 'nameserver 168.63.129.16\nnameserver 1.1.1.1\n' >/etc/resolv.conf || true
 mkdir -p /var/lib/waydroid
+[[ ! -e /way/new ]] || /repo/spike/new.sh
 # The runner has no graphics chip.
 printf '[properties]\nro.hardware.gralloc = default\nro.hardware.egl = swiftshader\n' >/var/lib/waydroid/waydroid.cfg
 mount -o remount,rw /sys/fs/cgroup 2>/dev/null || true

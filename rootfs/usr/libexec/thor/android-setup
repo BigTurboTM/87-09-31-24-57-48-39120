@@ -67,6 +67,8 @@ config["properties"].update({
     "persist.wm.debug.caption_on_shell": "true",
     # Otherwise it freezes a minute after the last window closed, and nothing arrives.
     "persist.waydroid.suspend": "false",
+    # Nobody sees Android's startup animation, but Android waits until it has played.
+    "debug.sf.nobootanimation": "1",
 })
 with open(path, "w", encoding="utf-8") as f:
     config.write(f)
