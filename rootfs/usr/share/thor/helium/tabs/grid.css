@@ -55,7 +55,22 @@ button:focus-visible, .current .open { outline-width: 2px; }
     border-radius: 14px;
     background: none;
 }
-.close svg { width: 14px; vertical-align: middle; opacity: 0.7; }
-nav { display: flex; gap: 8px; padding: 4px 12px 12px; }
-nav button { flex: 1 1 auto; height: 40px; padding: 0 12px; border-radius: 20px; }
-nav .main { background: #fff; color: #1c1d1f; }
+svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
+.close svg { width: 14px; opacity: 0.7; }
+nav { display: flex; justify-content: space-between; gap: 12px; padding: 4px 12px 12px; }
+.rail { display: flex; gap: 2px; padding: 4px; border-radius: 24px; background: #2e2e30; }
+.rail[hidden] { display: none; }
+#extensions { overflow-x: auto; scrollbar-width: none; }
+#extensions img { width: 22px; height: 22px; vertical-align: middle; }
+#kinds { flex: none; }
+.rail button { flex: none; height: 40px; min-width: 56px; padding: 0 12px; border-radius: 20px; background: none; }
+.rail button:active { background: #464648; }
+/* The chosen kind of tabs is white and has a plus, as another tap opens a new tab. */
+.rail .chosen { background: #fff; color: #1c1d1f; }
+.rail .chosen:active { background: #d4d5d8; }
+.plus { width: 0; opacity: 0; transition: width 200ms, margin 200ms, opacity 200ms; }
+.chosen .plus { width: 16px; margin-left: 8px; opacity: 1; }
+#kinds button { transition: background 200ms, color 200ms; }
+/* No incognito tabs yet. */
+.incognito main:empty { background: no-repeat center / 72px url("incognito.svg"); }
+.rail .chosen:focus-visible { outline-offset: 2px; }

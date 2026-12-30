@@ -513,6 +513,78 @@ class HeliumTest(Case):
         self.assertEqual(extensions["pinned_extensions"], [name])
         self.assertEqual(list(extensions["settings"]), [name])
 
+        self.assertEqual(json.loads((ours / "preferences.json").read_text())["homepage"], f"chrome-extension://{name}/button")
+
+    def test_an_older_profile_gets_the_buttons(self):
+        ours = json.loads((REPO / "rootfs/usr/share/thor/helium/preferences.json").read_text())
+        text = (REPO / "rootfs/usr/libexec/thor/helium-buttons").read_text()
+        tool = self.put("helium-buttons", text.replace("/usr/share/thor/helium", str(REPO / "rootfs/usr/share/thor/helium")), 0o755)
+
+        def bring(settings, name):
+            path = self.put(f"{name}/Default/Preferences", json.dumps(settings))
+            self.assertEqual(self.run_tool(tool, str(self.root / name)).returncode, 0)
+            self.assertTrue((self.root / name / "Thor buttons").exists())
+            return json.loads(path.read_text())
+
+        old = {"browser": {"show_home_button": False}, "helium": {"browser": {"show_menu_button": False, "layout": 2}}}
+        new = bring(old, "old")
+        self.assertEqual(new["homepage"], ours["homepage"])
+        self.assertTrue(new["browser"]["show_home_button"])
+        self.assertEqual(new["helium"]["browser"], {"show_menu_button": True, "layout": 2})
+
+    def test_extensions_open_by_shortcut(self):
+        tool = REPO / "rootfs/usr/libexec/thor/helium-extensions"
+        own = json.loads((REPO / "rootfs/usr/share/thor/helium/preferences.json").read_text())["extensions"]
+        blocker = next(iter(own["commands"].values()))["extension"]
+        profile = "config/net.imput.helium/Default"
+        self.put(f"{profile}/Extensions/vault/2_0/manifest.json", json.dumps({"action": {"default_popup": "vault.html"}}))
+        self.put(f"{profile}/Extensions/plain/1_0/manifest.json", "{}")
+        extensions = {
+            blocker: {"location": 5, "path": "/nowhere", "manifest": {"browser_action": {"default_popup": "blocker.html"}}},
+            "vault": {"path": "vault/2_0"},
+            "off": {"path": "vault/2_0", "disable_reasons": [1]},
+            "plain": {"path": "plain/1_0"},
+            "gone": {"path": "gone/1_0"},
+            **own["settings"],
+        }
+        settings = self.put(f"{profile}/Preferences", json.dumps({"extensions": own | {"settings": extensions}}))
+        pressed = self.root / "pressed"
+        self.put("bin/qs", f'#!/bin/sh\necho "$@" >{pressed}\n', 0o755)
+
+        def ask(question):
+            data = json.dumps(question).encode()
+            env = os.environ | {"XDG_CONFIG_HOME": str(self.root / "config"), "PATH": f"{self.root}/bin:{os.environ['PATH']}"}
+            result = subprocess.run([str(tool), "chrome-extension://ours/"], input=struct.pack("=I", len(data)) + data,
+                                    env=env, capture_output=True, check=True).stdout
+            self.assertEqual(struct.unpack("=I", result[:4])[0], len(result) - 4)
+            return json.loads(result[4:])
+
+        blockers = {"id": blocker, "incognito": True, "key": True, "page": "blocker.html"}
+        vaults = {"id": "vault", "incognito": False, "key": False, "page": "vault.html"}
+        self.assertEqual(ask({}), [blockers, vaults])
+        self.assertEqual(self.run_tool(tool, "keys", str(self.root / "config/net.imput.helium")).returncode, 0)
+        self.assertEqual(ask({}), [blockers, vaults | {"key": True}])
+        commands = json.loads(settings.read_text())["extensions"]["commands"]
+        self.assertEqual(commands["linux:Alt+Shift+2"], {"command_name": "_execute_action", "extension": "vault", "global": False})
+        ask({"press": "vault"})
+        self.assertEqual(pressed.read_text(), "-c pond-shell ipc call deck keys 56 42 3\n")
+
+    def test_the_home_button_shows_tabs(self):
+        tool = REPO / "build/helium-icon.py"
+        icon = runpy.run_path(str(tool))
+        house, is_number = icon["HOUSE"], icon["is_number"]
+        codes = {name: number for number, name in enumerate(sorted({part for part in house if not is_number(part)}))}
+        house = b"".join(struct.pack("<f", float(part)) if is_number(part) else struct.pack("<I", codes[part]) for part in house)
+        program = self.root / "program"
+        program.write_bytes(b"before" + house + b"after")
+        self.assertEqual(self.run_tool(tool, str(program)).returncode, 0)
+        changed = program.read_bytes()
+        self.assertEqual((len(changed), changed[:6], changed[-5:]), (len(house) + 11, b"before", b"after"))
+        self.assertNotIn(house, changed)
+        # Another house stays, and only a warning says so.
+        self.assertIn("::warning::", self.run_tool(tool, str(program)).stdout)
+        self.assertEqual(program.read_bytes(), changed)
+
     def test_one_grey(self):
         """niri only makes the exact color of Helium's theme see-through."""
         css = (REPO / "rootfs/usr/share/themes/ThorHelium/gtk-3.0/gtk.css").read_text()

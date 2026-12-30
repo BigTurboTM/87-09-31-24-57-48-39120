@@ -1,0 +1,95 @@
+#!/usr/bin/python3 -I
+"""The extensions in Helium, for our grid of tabs. An extension can't open what another one
+shows under its button, but each may have a shortcut that does.
+
+helium-extensions keys <profile>: before Helium starts, give a shortcut to those without one.
+Helium itself starts it with our extension's address, for one question in JSON:
+{} answers with the extensions that have a button, and {"press": id} presses its shortcut.
+"""
+import json
+import os
+import pathlib
+import re
+import struct
+import subprocess
+import sys
+
+OURS = "hanaofaffnipoajfciilmcfepjfimech"
+BUILT_IN = 5
+# Linux key codes.
+CODES = {"Ctrl": 29, "Shift": 42, "Alt": 56, "0": 11} | {str(n): n + 1 for n in range(1, 10)}
+for first, row in (16, "QWERTYUIOP"), (30, "ASDFGHJKL"), (44, "ZXCVBNM"):
+    CODES |= {key: first + index for index, key in enumerate(row)}
+
+
+def with_button(profile, settings):
+    """The id, the settings and the button of each extension that has one, and its kind."""
+    for id, own in settings.get("extensions", {}).get("settings", {}).items():
+        try:
+            manifest = own.get("manifest") or json.loads(
+                (profile / "Default/Extensions" / own["path"] / "manifest.json").read_text("utf-8-sig"))
+            kind = next((kind for kind in ("action", "browser_action", "page_action") if kind in manifest), None)
+            if id != OURS and not own.get("disable_reasons") and kind:
+                yield id, own, manifest[kind], kind
+        except (KeyError, OSError, ValueError, TypeError, AttributeError):
+            continue
+
+
+def shortcuts(settings):
+    """The shortcut that presses the button of each extension."""
+    return {command["extension"]: keys.partition(":")[2]
+            for keys, command in settings.get("extensions", {}).get("commands", {}).items()
+            if keys.startswith("linux:") and re.fullmatch(r"_execute_(browser_|page_)?action", command.get("command_name", ""))}
+
+
+def give_keys(profile):
+    # Another window of a Helium that is running would write its own settings over these.
+    try:
+        os.kill(int(os.readlink(profile / "SingletonLock").rpartition("-")[2]), 0)
+        return
+    except (OSError, ValueError):
+        pass
+    path = profile / "Default/Preferences"
+    settings = json.loads(path.read_text())
+    have = shortcuts(settings)
+    new = [(id, kind) for id, _, _, kind in with_button(profile, settings) if id not in have]
+    if not new:
+        return
+    commands = settings["extensions"].setdefault("commands", {})
+    free = (keys for key in "1234567890QWEYUOPASDFGHJKLZXCVNM" if (keys := f"linux:Alt+Shift+{key}") not in commands)
+    for (id, kind), keys in zip(new, free):
+        commands[keys] = {"command_name": f"_execute_{kind}", "extension": id, "global": False}
+    beside = path.with_name("Preferences.thor")
+    with open(beside, "w", opener=lambda name, flags: os.open(name, flags, 0o600)) as file:
+        json.dump(settings, file)
+    beside.replace(path)
+
+
+def answer(profile, press=None):
+    settings = json.loads((profile / "Default/Preferences").read_text())
+    have = shortcuts(settings)
+    if not press:
+        return [{
+            "id": id,
+            "incognito": own.get("incognito", False) or own.get("location") == BUILT_IN,
+            # One that is new since Helium started has no shortcut yet. Its page opens as a tab.
+            "key": id in have,
+            "page": button.get("default_popup", ""),
+        } for id, own, button, _ in with_button(profile, settings)]
+    codes = " ".join(str(CODES[key]) for key in have[press].split("+"))
+    subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "deck", "keys", codes],
+                   check=True, timeout=3, stdout=subprocess.DEVNULL)
+    return True
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "keys":
+        try:
+            give_keys(pathlib.Path(sys.argv[2]))
+        except (OSError, ValueError, AttributeError, KeyError) as error:
+            sys.exit(f"Extensions stay without shortcuts: {error}")
+    else:
+        config = os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config"
+        length = struct.unpack("=I", sys.stdin.buffer.read(4))[0]
+        reply = json.dumps(answer(pathlib.Path(config, "net.imput.helium"), **json.loads(sys.stdin.buffer.read(length)))).encode()
+        sys.stdout.buffer.write(struct.pack("=I", len(reply)) + reply)

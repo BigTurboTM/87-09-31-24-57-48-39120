@@ -1,0 +1,7 @@
+{
+  "name": "thor.extensions",
+  "description": "Helium's extensions, for the grid of tabs",
+  "path": "/usr/libexec/thor/helium-extensions",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://hanaofaffnipoajfciilmcfepjfimech/"]
+}

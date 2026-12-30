@@ -8,8 +8,12 @@ if [[ ! -e $profile ]]; then
     cp "$ours/local-state.json" "$profile/Local State"
     cp "$ours/preferences.json" "$profile/Default/Preferences"
     chmod -R u+rwX,go= "$profile"
-    touch "$profile/First Run"
+    touch "$profile/First Run" "$profile/Thor buttons"
 fi
+[[ -e "$profile/Thor buttons" ]] || /usr/libexec/thor/helium-buttons "$profile"
+/usr/libexec/thor/helium-extensions keys "$profile"
+mkdir -p "$profile/NativeMessagingHosts"
+ln -sf /usr/share/thor/helium/thor.extensions.json "$profile/NativeMessagingHosts/"
 
 # Helium takes its colors from GTK's theme. This one has the exact grey that our
 # niri makes see-through: see glass-bars in niri's settings.
@@ -18,5 +22,7 @@ export GTK_THEME=ThorHelium
 # The tabs are behind one button: a grid of our own, as Helium has none. It also
 # loads a page again when it is pulled down. Helium's settings hide the usual row
 # of tabs, and the window needs no close button. Swipe sideways for the page before.
+# The button is Helium's home button, whose page is /button of our extension. The
+# other extensions are in the grid: helium-extensions opens them from there.
 exec /usr/lib/helium/helium-wrapper --overscroll-history-navigation=1 \
-    --hide-window-buttons --load-extension=/usr/share/thor/helium/tabs "$@"
+    --hide-window-buttons --hide-extensions-menu --load-extension=/usr/share/thor/helium/tabs "$@"

@@ -1,0 +1,275 @@
+diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
+index 6146850..b0cfcee 100644
+--- a/niri-config/src/lib.rs
++++ b/niri-config/src/lib.rs
+@@ -1882,6 +1882,7 @@ mod tests {
+                     geometry_corner_radius: None,
+                     clip_to_geometry: None,
+                     glass_bars: None,
++                    open_over_own_app: None,
+                     baba_is_float: None,
+                     block_out_from: None,
+                     variable_refresh_rate: None,
+diff --git a/niri-config/src/window_rule.rs b/niri-config/src/window_rule.rs
+index bd5c8c9..1d12873 100644
+--- a/niri-config/src/window_rule.rs
++++ b/niri-config/src/window_rule.rs
+@@ -74,6 +74,9 @@ pub struct WindowRule {
+     pub clip_to_geometry: Option<bool>,
+     #[knuffel(child)]
+     pub glass_bars: Option<GlassBars>,
++    /// Open in the tabbed column of the focused window, if that is the same app's.
++    #[knuffel(child, unwrap(argument))]
++    pub open_over_own_app: Option<bool>,
+     #[knuffel(child, unwrap(argument))]
+     pub baba_is_float: Option<bool>,
+     #[knuffel(child, unwrap(argument))]
+diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
+index e2d11e0..1b82974 100644
+--- a/niri-ipc/src/lib.rs
++++ b/niri-ipc/src/lib.rs
+@@ -1411,6 +1411,9 @@ pub struct WindowLayout {
+     /// the distance from the corner of the black backdrop to the corner of the (centered) window
+     /// contents.
+     pub window_offset_in_tile: (f64, f64),
++    /// Whether another window of the same tabbed column is shown instead of this one.
++    #[serde(default)]
++    pub is_behind_tab: bool,
+ }
+ 
+ /// Output configuration change result.
+diff --git a/src/handlers/compositor.rs b/src/handlers/compositor.rs
+index 3140b50..52b1938 100644
+--- a/src/handlers/compositor.rs
++++ b/src/handlers/compositor.rs
+@@ -16,7 +16,7 @@ use smithay::wayland::compositor::{
+     SurfaceAttributes,
+ };
+ use smithay::wayland::dmabuf::get_dmabuf;
+-use smithay::wayland::shell::xdg::{ToplevelCachedState, XdgToplevelSurfaceData};
++use smithay::wayland::shell::xdg::{ToplevelCachedState, ToplevelSurface, XdgToplevelSurfaceData};
+ use smithay::wayland::shm::{ShmHandler, ShmState};
+ use smithay::wayland::viewporter::ViewportCachedState;
+ use smithay::{delegate_compositor, delegate_shm};
+@@ -250,6 +250,16 @@ impl CompositorHandler for State {
+                         })
+                         .map(|(mapped, _)| mapped.window.clone());
+ 
++                    // Some apps look like one window with several windows on the same place.
++                    let app_id = |toplevel: &ToplevelSurface| {
++                        with_toplevel_role(toplevel, |role| role.app_id.clone())
++                    };
++                    let over = (rules.open_over_own_app == Some(true))
++                        .then(|| self.niri.layout.focus())
++                        .flatten()
++                        .filter(|focused| app_id(focused.toplevel()) == app_id(toplevel))
++                        .map(|focused| focused.window.clone());
++
+                     // The mapped pre-commit hook deals with dma-bufs on its own.
+                     self.remove_default_dmabuf_pre_commit_hook(surface);
+                     let hook = add_mapped_toplevel_pre_commit_hook(toplevel);
+@@ -259,7 +269,7 @@ impl CompositorHandler for State {
+                     };
+                     let window = mapped.window.clone();
+ 
+-                    let target = if let Some(p) = &parent {
++                    let target = if let Some(p) = parent.as_ref().or(over.as_ref()) {
+                         // Open dialogs next to their parent window.
+                         AddWindowTarget::NextTo(p)
+                     } else if let Some(id) = workspace_id {
+diff --git a/src/ipc/client.rs b/src/ipc/client.rs
+index d572b48..9127884 100644
+--- a/src/ipc/client.rs
++++ b/src/ipc/client.rs
+@@ -734,6 +734,7 @@ fn print_window(window: &Window) {
+         window_size,
+         tile_pos_in_workspace_view,
+         window_offset_in_tile,
++        is_behind_tab: _,
+     } = window.layout;
+ 
+     println!("  Layout:");
+diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
+index 8099c16..7acc50c 100644
+--- a/src/layout/scrolling.rs
++++ b/src/layout/scrolling.rs
+@@ -947,6 +947,14 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         }
+     }
+ 
++    /// The column that has this window, if it shows one window at a time.
++    pub fn tabbed_column_of(&self, window: &W::Id) -> Option<usize> {
++        self.columns
++            .iter()
++            .position(|col| col.contains(window))
++            .filter(|idx| self.columns[*idx].display_mode == ColumnDisplay::Tabbed)
++    }
++
+     pub fn add_tile_right_of(
+         &mut self,
+         right_of: &W::Id,
+@@ -2431,6 +2439,8 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+                     let layout = WindowLayout {
+                         // Our indices are 1-based, consistent with the actions.
+                         pos_in_scrolling_layout: Some((col_idx + 1, tile_idx + 1)),
++                        is_behind_tab: col.display_mode == ColumnDisplay::Tabbed
++                            && tile_idx != col.active_tile_idx,
+                         ..tile.ipc_layout_template()
+                     };
+                     (tile, layout)
+diff --git a/src/layout/tile.rs b/src/layout/tile.rs
+index 1c4835e..62c2aa7 100644
+--- a/src/layout/tile.rs
++++ b/src/layout/tile.rs
+@@ -875,6 +875,7 @@ impl<W: LayoutElement> Tile<W> {
+             window_size: self.window().ipc_size().into(),
+             tile_pos_in_workspace_view: None,
+             window_offset_in_tile: self.window_loc().into(),
++            is_behind_tab: false,
+         }
+     }
+ 
+diff --git a/src/layout/workspace.rs b/src/layout/workspace.rs
+index b4cbc89..954313f 100644
+--- a/src/layout/workspace.rs
++++ b/src/layout/workspace.rs
+@@ -681,8 +681,19 @@ impl<W: LayoutElement> Workspace<W> {
+                         self.floating_is_active = FloatingActive::No;
+                     }
+                 } else {
+-                    self.scrolling
+-                        .add_tile_right_of(next_to, tile, activate, width, is_full_width);
++                    let over = tile.window().rules().open_over_own_app == Some(true);
++                    match self.scrolling.tabbed_column_of(next_to).filter(|_| over) {
++                        Some(col_idx) => self
++                            .scrolling
++                            .add_tile_to_column(col_idx, None, tile, activate),
++                        None => self.scrolling.add_tile_right_of(
++                            next_to,
++                            tile,
++                            activate,
++                            width,
++                            is_full_width,
++                        ),
++                    }
+ 
+                     if activate {
+                         self.floating_is_active = FloatingActive::No;
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+index 35398aa..d09dc5e 100644
+--- a/src/tests/mod.rs
++++ b/src/tests/mod.rs
+@@ -10,6 +10,7 @@ mod floating;
+ mod fullscreen;
+ mod keyboard_output;
+ mod layer_shell;
++mod over_own_app;
+ mod remove_output;
+ mod touch_cursor;
+ mod transactions;
+diff --git a/src/tests/over_own_app.rs b/src/tests/over_own_app.rs
+new file mode 100644
+index 0000000..5d73266
+--- /dev/null
++++ b/src/tests/over_own_app.rs
+@@ -0,0 +1,76 @@
++use niri_config::Config;
++use wayland_client::protocol::wl_surface::WlSurface;
++
++use super::client::ClientId;
++use super::*;
++use crate::utils::with_toplevel_role;
++
++fn open_window(f: &mut Fixture, id: ClientId, app_id: &str) -> WlSurface {
++    let window = f.client(id).create_window();
++    let surface = window.surface.clone();
++    window.xdg_toplevel.set_app_id(app_id.to_owned());
++    window.commit();
++    f.roundtrip(id);
++
++    let window = f.client(id).window(&surface);
++    window.attach_new_buffer();
++    window.set_size(800, 400);
++    window.ack_last_and_commit();
++    f.double_roundtrip(id);
++    surface
++}
++
++/// The app, the column and whether another tab hides it, of each window from left to right.
++fn places(f: &mut Fixture) -> Vec<(String, usize, bool)> {
++    let mut places = Vec::new();
++    f.niri().layout.with_windows(|mapped, _, _, layout| {
++        let app_id = with_toplevel_role(mapped.toplevel(), |role| role.app_id.clone().unwrap());
++        let (column, tile) = layout.pos_in_scrolling_layout.unwrap();
++        places.push(((column, tile), app_id, layout.is_behind_tab));
++    });
++    places.sort();
++    places
++        .into_iter()
++        .map(|((column, _), app_id, behind)| (app_id, column, behind))
++        .collect()
++}
++
++#[test]
++fn windows_of_one_app_share_a_place() {
++    let config = r#"window-rule {
++        match app-id="browser"
++        default-column-display "tabbed"
++        open-over-own-app true
++    }"#;
++    let mut f = Fixture::with_config(Config::parse_mem(config).unwrap());
++    f.add_output(1, (853, 480));
++    let id = f.add_client();
++    let place = |app: &str, column, behind| (app.to_owned(), column, behind);
++
++    open_window(&mut f, id, "browser");
++    let second = open_window(&mut f, id, "browser");
++    assert_eq!(
++        places(&mut f),
++        [place("browser", 1, true), place("browser", 1, false)]
++    );
++
++    // Other apps get a place of their own, and so does a window that opens from there.
++    open_window(&mut f, id, "editor");
++    open_window(&mut f, id, "browser");
++    assert_eq!(
++        places(&mut f),
++        [
++            place("browser", 1, true),
++            place("browser", 1, false),
++            place("editor", 2, false),
++            place("browser", 3, false),
++        ]
++    );
++
++    // The first one is back once the second one is closed.
++    let window = f.client(id).window(&second);
++    window.attach_null();
++    window.commit();
++    f.double_roundtrip(id);
++    assert_eq!(places(&mut f)[0], place("browser", 1, false));
++}
+diff --git a/src/window/mod.rs b/src/window/mod.rs
+index 215176b..bd1c6bc 100644
+--- a/src/window/mod.rs
++++ b/src/window/mod.rs
+@@ -108,6 +108,9 @@ pub struct ResolvedWindowRules {
+     /// Bars of one solid color to make see-through.
+     pub glass_bars: Option<niri_config::window_rule::GlassBars>,
+ 
++    /// Whether to open in the tabbed column of the focused window, if that is the same app's.
++    pub open_over_own_app: Option<bool>,
++
+     /// Whether to bob this window up and down.
+     pub baba_is_float: Option<bool>,
+ 
+@@ -297,6 +300,9 @@ impl ResolvedWindowRules {
+                 if let Some(x) = rule.geometry_corner_radius {
+                     resolved.geometry_corner_radius = Some(x);
+                 }
++                if let Some(x) = rule.open_over_own_app {
++                    resolved.open_over_own_app = Some(x);
++                }
+                 if let Some(x) = rule.glass_bars {
+                     resolved.glass_bars = Some(x);
+                 }

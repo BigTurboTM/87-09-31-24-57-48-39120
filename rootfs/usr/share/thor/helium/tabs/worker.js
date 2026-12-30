@@ -1,58 +1,91 @@
-import {takePicture} from "./pictures.js";
+import {allTabs, ask, goTo, here, isGrid, onAsk} from "./both.js";
+import {dropPicture, takePicture} from "./pictures.js";
 
-chrome.storage.session.setAccessLevel({accessLevel: "TRUSTED_CONTEXTS"});
+// After an update of ours, the one from before would stay for as long as a grid is open.
+addEventListener("install", () => skipWaiting());
 
-const isGrid = tab => /^chrome:\/\/newtab|^chrome-extension:.*\/(open|grid)\.html/.test(tab.pendingUrl || tab.url);
+const store = chrome.storage.session;
+store.setAccessLevel({accessLevel: "TRUSTED_CONTEXTS"});
+const windows = () => chrome.windows.getAll({windowTypes: ["normal"]});
 
 // The grid is a tab too, which is gone once another one is in front.
-chrome.action.onClicked.addListener(async tab => {
-    if (!isGrid(tab)) {
-        await takePicture(tab);
-        return chrome.tabs.create({url: "open.html", index: tab.index + 1, windowId: tab.windowId});
-    }
-    const others = (await chrome.tabs.query({windowId: tab.windowId})).filter(other => !isGrid(other));
-    const last = others.sort((one, two) => two.lastAccessed - one.lastAccessed)[0];
-    if (last) await chrome.tabs.update(last.id, {active: true});
-});
-chrome.tabs.onActivated.addListener(async ({tabId, windowId}) => {
-    const tabs = await chrome.tabs.query({windowId});
-    await chrome.tabs.remove(tabs.filter(tab => tab.id !== tabId && isGrid(tab)).map(tab => tab.id));
-});
-
-// The button is a square with the number of tabs in it.
-async function drawButton() {
-    const all = await chrome.tabs.query({lastFocusedWindow: true, windowType: "normal"});
-    const tabs = all.filter(tab => !isGrid(tab));
-    if (!all.length) return;
-    const text = tabs.length > 99 ? "∞" : String(tabs.length);
-    const imageData = {};
-    for (const size of [16, 32, 48]) {
-        const pen = new OffscreenCanvas(size, size).getContext("2d");
-        pen.scale(size / 16, size / 16);
-        pen.strokeStyle = pen.fillStyle = "#f2f2f4";
-        pen.lineWidth = 1.5;
-        pen.beginPath();
-        pen.roundRect(1.25, 1.25, 13.5, 13.5, 3.5);
-        pen.stroke();
-        pen.font = `600 ${text.length > 1 ? 8 : 9}px Inter, sans-serif`;
-        pen.textAlign = "center";
-        const box = pen.measureText(text);
-        pen.fillText(text, 8, 8 + (box.actualBoundingBoxAscent - box.actualBoundingBoxDescent) / 2);
-        imageData[size] = pen.getImageData(0, 0, size, size);
-    }
-    await chrome.action.setIcon({imageData});
+async function openGrid(tab) {
+    await takePicture(tab);
+    await chrome.tabs.create({url: here === "normal" ? "open.html" : "grid.html", index: tab.index + 1, windowId: tab.windowId});
 }
 
+const lastTabs = async () => (await allTabs()).filter(tab => !isGrid(tab)).sort((one, two) => two.lastAccessed - one.lastAccessed);
+
+// The button opens the grid, and goes back to the last tab from there.
+async function press() {
+    const [tab] = await chrome.tabs.query({active: true, lastFocusedWindow: true});
+    if (!tab) return;
+    if (!isGrid(tab)) return openGrid(tab);
+    const [last] = await lastTabs();
+    if (last) await goTo(last);
+}
+chrome.action.onClicked.addListener(press);
+
+// Helium's settings make this page the home page, so its home button is the button for
+// the tabs. An answer without content leaves the page in front as it is.
+addEventListener("fetch", event => {
+    if (new URL(event.request.url).pathname !== "/button") return;
+    event.respondWith(new Response(null, {status: 204, headers: {"Content-Type": "text/html"}}));
+    event.waitUntil(press());
+});
+
+async function closeAll() {
+    await store.remove("incognito");
+    for (const {id} of await chrome.windows.getAll()) await chrome.windows.remove(id);
+}
+
+onAsk({
+    async show() {
+        const tabs = (await allTabs()).filter(tab => tab.active).sort((one, two) => two.lastAccessed - one.lastAccessed);
+        if (!tabs.length) return chrome.windows.create(here === "normal" ? {} : {incognito: true, url: "grid.html"});
+        const front = tabs.find(isGrid) ?? tabs[0];
+        if (!isGrid(front)) await openGrid(front);
+        await chrome.windows.update(front.windowId, {focused: true});
+    },
+    // Without tabs, an incognito window is only there while the grid is open.
+    async tidy() {
+        if ((await allTabs()).every(isGrid)) await closeAll();
+    },
+    quit: closeAll,
+});
+
+// Another extension only opens what its button would show for its shortcut, which our
+// program presses. It is about the page in front, so that has to be back first.
+chrome.runtime.onMessage.addListener(({id, key, page}) => {
+    (async () => {
+        if (!key) return chrome.tabs.create({url: page ? `chrome-extension://${id}/${page.replace(/^\//, "")}` : `chrome://extensions/?id=${id}`});
+        const [last] = await lastTabs();
+        if (last) await goTo(last);
+        await new Promise(resolve => setTimeout(resolve, 200));
+        await chrome.runtime.sendNativeMessage("thor.extensions", {press: id});
+    })();
+});
+
+const askIncognito = async what => (await store.get("incognito")).incognito && ask(what);
+
+chrome.tabs.onActivated.addListener(async ({tabId, windowId}) => {
+    const tabs = await chrome.tabs.query({windowId});
+    const front = tabs.find(tab => tab.id === tabId);
+    await chrome.tabs.remove(tabs.filter(tab => tab !== front && isGrid(tab)).map(tab => tab.id));
+    if (here === "normal" && front && !isGrid(front)) await askIncognito("tidy");
+});
+chrome.windows.onRemoved.addListener(async () => {
+    if ((await windows()).length) return;
+    // To the user it is one window, so its incognito tabs close with it.
+    if (here === "normal") await askIncognito("quit");
+});
+if (here === "incognito") store.set({incognito: true});
+// Incognito ends too soon to say so when its window is closed. The normal one gets the focus then.
+else chrome.windows.onFocusChanged.addListener(async id => {
+    if (id !== chrome.windows.WINDOW_ID_NONE && await askIncognito("answer") === false) await store.remove("incognito");
+});
+
 chrome.tabs.onUpdated.addListener((id, change, tab) => {
-    // A new tab counts once it has a page.
-    if (change.url) drawButton();
     if (change.status === "complete" && tab.active && !isGrid(tab)) setTimeout(takePicture, 500, tab);
 });
-chrome.tabs.onRemoved.addListener(id => {
-    chrome.storage.session.remove(String(id));
-    drawButton();
-});
-for (const event of [chrome.tabs.onCreated, chrome.tabs.onAttached, chrome.tabs.onDetached,
-    chrome.windows.onFocusChanged, chrome.runtime.onStartup, chrome.runtime.onInstalled])
-    event.addListener(() => drawButton());
-drawButton();
+chrome.tabs.onRemoved.addListener(id => dropPicture(id));

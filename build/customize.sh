@@ -228,11 +228,13 @@ grep -qx 'Exec=helium %U' /usr/share/applications/helium.desktop || die "Helium 
 grep -qx 'Name=Helium Browser' /usr/share/applications/helium.desktop || die "Helium has no name"
 grep -q '^Categories=.*WebBrowser' /usr/share/applications/helium.desktop || die "the gamepad would not know Helium as a browser"
 install -D -m 0644 /usr/lib/helium/product_logo_256.png /usr/share/icons/hicolor/256x256/apps/helium.png
-# Helium keeps the grid of tabs it knows until the version is another.
+# Helium keeps the grid of tabs it knows until the version is another, and its worker
+# until that has another name.
 tabs=/usr/share/thor/helium/tabs
 sum=$(cat "$tabs"/* | cksum | cut -d' ' -f1)
-sed -i "s/\"version\": \"1\"/\"version\": \"1.$((sum >> 16)).$((sum & 65535))\"/" "$tabs/manifest.json"
-grep -q '"version": "1\.[0-9]' "$tabs/manifest.json" || die "the grid of tabs has no version"
+mv "$tabs/worker.js" "$tabs/worker-$sum.js"
+sed -i "s/worker\.js/worker-$sum.js/; s/\"version\": \"1\"/\"version\": \"1.$((sum >> 16)).$((sum & 65535))\"/" "$tabs/manifest.json"
+grep -q '"version": "1\.[0-9]' "$tabs/manifest.json" && grep -q "\"worker-$sum.js\"" "$tabs/manifest.json" || die "the grid of tabs has no version"
 # Wherever Armada names Firefox, which is deleted below. /etc belongs to the user;
 # programs skip its missing Firefox and find these.
 grep -rlF org.mozilla.firefox.desktop /usr/share --include='*.list' --include='*rc' --include='*.js' --include='*.conf' 2>/dev/null |

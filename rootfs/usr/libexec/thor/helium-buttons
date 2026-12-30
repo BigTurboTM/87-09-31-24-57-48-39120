@@ -1,0 +1,38 @@
+#!/usr/bin/python3 -I
+"""Bring the newer buttons to a Helium from before them: the tab button on the left, and
+the three dots on the right.
+
+Usage: helium-buttons <profile>
+
+Runs once for each user, before Helium starts.
+"""
+import json
+import os
+import pathlib
+import sys
+
+profile = pathlib.Path(sys.argv[1])
+# Another window of a Helium that is running would write its own settings over these.
+try:
+    os.kill(int(os.readlink(profile / "SingletonLock").rpartition("-")[2]), 0)
+    sys.exit()
+except (OSError, ValueError):
+    pass
+
+path = profile / "Default/Preferences"
+try:
+    settings = json.loads(path.read_text())
+    ours = json.loads(pathlib.Path("/usr/share/thor/helium/preferences.json").read_text())
+    browser, buttons = settings.setdefault("browser", {}), settings.setdefault("helium", {}).setdefault("browser", {})
+    # The tab button takes the place of the home button, and there is no other way to the tabs.
+    settings |= {key: ours[key] for key in ("homepage", "homepage_is_newtabpage")}
+    browser["show_home_button"] = True
+    buttons["show_menu_button"] = True
+    new = path.with_name("Preferences.thor")
+    with open(new, "w", opener=lambda name, flags: os.open(name, flags, 0o600)) as file:
+        json.dump(settings, file)
+    new.replace(path)
+except (OSError, ValueError, AttributeError) as error:
+    sys.exit(f"Helium keeps its old buttons: {error}")
+finally:
+    (profile / "Thor buttons").touch()
