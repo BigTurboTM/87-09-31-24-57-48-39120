@@ -1,0 +1,121 @@
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -4197,6 +4197,18 @@
+         (pos_within_output.y >= output_size(output).h - edge).then(|| output.clone())
+     }
+ 
++    /// Every touchscreen counts its fingers from 0, but for the clients there is only one.
++    fn new_touch_slot<I: InputBackend>(&mut self, evt: &I::TouchDownEvent) -> TouchSlot {
++        let slots = &mut self.niri.touch_slots;
++        let key = (evt.device().id(), evt.slot());
++        slots.remove(&key);
++        let slot = (0..)
++            .map(|id| TouchSlot::from(Some(id)))
++            .find(|slot| !slots.values().any(|used| used == slot))
++            .unwrap();
++        slots.insert(key, slot);
++        slot
++    }
+     fn on_touch_down<I: InputBackend>(&mut self, evt: I::TouchDownEvent) {
+         let Some(handle) = self.niri.seat.get_touch() else {
+             return;
+@@ -4204,7 +4216,7 @@
+         let Some(pos) = self.compute_touch_location(&evt) else {
+             return;
+         };
+-        let slot = evt.slot();
++        let slot = self.new_touch_slot::<I>(&evt);
+ 
+         // We're using touch, hide the pointer. Do it before the touch reaches the client: when the
+         // pointer leaves in the middle of a tap, Qt takes the tap back.
+@@ -4398,7 +4410,10 @@
+         let Some(handle) = self.niri.seat.get_touch() else {
+             return;
+         };
+-        let slot = evt.slot();
++        let key = (evt.device().id(), evt.slot());
++        let Some(slot) = self.niri.touch_slots.remove(&key) else {
++            return;
++        };
+ 
+         if let Some(capture) = self.niri.screenshot_ui.pointer_up(Some(slot)) {
+             if capture {
+@@ -4440,7 +4455,10 @@
+         let Some(pos) = self.compute_touch_location(&evt) else {
+             return;
+         };
+-        let slot = evt.slot();
++        let key = (evt.device().id(), evt.slot());
++        let Some(&slot) = self.niri.touch_slots.get(&key) else {
++            return;
++        };
+ 
+         self.niri.touch_tap = self.niri.touch_tap.take().filter(|tap| {
+             let moved = pos - tap.pos;
+@@ -4539,6 +4557,7 @@
+             return;
+         };
+         self.niri.touched.clear();
++        self.niri.touch_slots.clear();
+         self.niri.touch_tap = None;
+         handle.cancel(self);
+     }
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -366,6 +366,8 @@
+     pub touch_tap: Option<TouchTap>,
+     /// What each finger that is down went down on.
+     pub touched: HashMap<TouchSlot, Touched>,
++    /// The number of each finger that is down, by its touchscreen and the number it has there.
++    pub touch_slots: HashMap<(String, TouchSlot), TouchSlot>,
+     /// What decides when a pointer that was hidden by touch comes back.
+     pub pointer_after_touch: Option<PointerAfterTouch>,
+     pub pointer_inactivity_timer: Option<RegistrationToken>,
+@@ -2649,6 +2651,7 @@
+             pointer_visibility: PointerVisibility::Visible,
+             touch_tap: None,
+             touched: HashMap::new(),
++            touch_slots: HashMap::new(),
+             pointer_after_touch: None,
+             pointer_inactivity_timer: None,
+             pointer_inactivity_timer_got_reset: false,
+--- a/src/tests/touch_cursor.rs
++++ b/src/tests/touch_cursor.rs
+@@ -19,7 +19,7 @@
+ 
+ impl Device for TestInput {
+     fn id(&self) -> String {
+-        String::from("test")
++        format!("test{}", self.0)
+     }
+     fn name(&self) -> String {
+         String::from("test")
+@@ -125,8 +125,8 @@
+ 
+ impl TouchEvent<TestInput> for TestEvent {
+     fn slot(&self) -> TouchSlot {
+-        // As with two real touchscreens, no two fingers have the same number.
+-        Some(u32::from(self.2) - 1).into()
++        // Every touchscreen counts its own fingers from 0.
++        Some(u32::from(self.2 / 10)).into()
+     }
+ }
+ impl TouchDownEvent<TestInput> for TestEvent {}
+@@ -326,8 +326,8 @@
+         send(&mut f, InputEvent::TouchUp { event: at(1) });
+     }
+     send(&mut f, InputEvent::TouchUp { event: at(2) });
+-    assert_eq!(heard(&mut f, bottom), ["down 1", "up 1"]);
+-    assert_eq!(heard(&mut f, top), ["down 0", "up 0", "down 0", "up 0"]);
++    assert_eq!(heard(&mut f, bottom), ["down 0", "up 0"]);
++    assert_eq!(heard(&mut f, top), ["down 1", "up 1", "down 1", "up 1"]);
+     assert!(!f.niri().seat.get_touch().unwrap().is_grabbed());
+ }
+ 
+@@ -344,5 +344,5 @@
+     // Beside the window.
+     let event = TestEvent(1270., 300., 11);
+     send(&mut f, InputEvent::TouchDown { event });
+-    assert_eq!(heard(&mut f, id), ["down 0", "down 10"]);
++    assert_eq!(heard(&mut f, id), ["down 0", "down 1"]);
+ }

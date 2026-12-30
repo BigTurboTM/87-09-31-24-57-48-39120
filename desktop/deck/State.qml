@@ -191,7 +191,8 @@ Singleton {
   // keyboard focus, and otherwise to where the keyboard types.
   readonly property bool panelOpen: shown && view !== ""
   // niri has keys for the overview, but not for a keyboard that a program plays.
-  readonly property bool inOverview: Shell.NiriMsg.overviewOpen && !panelOpen && !paletteShown && !Settings.State.opened && !Ask.shown
+  readonly property bool inOverview: Shell.NiriMsg.overviewOpen && !panelOpen && !paletteShown && !Settings.State.opened
+      && !FilePicker.opened && !Ask.shown
   // Shows what its buttons act on. The first press only shows it.
   property bool guided: false
   signal pressed(int code)
@@ -212,7 +213,9 @@ Singleton {
     onButton: (code, pressed) => VirtualInput.button(code, pressed)
     onMoved: (dx, dy) => VirtualInput.move(dx, dy)
     onScrolled: (dx, dy) => {
-      if (root.shown && root.view === "apps" || Settings.State.opened || Account.shown || Ask.shown) root.turned(dy);
+      if (Ask.shown) root.turned(dy);
+      else if (FilePicker.opened) FilePicker.turned(dy);
+      else if (root.shown && root.view === "apps" || Settings.State.opened || Account.shown) root.turned(dy);
       else VirtualInput.scrollFocused(dx, dy);
     }
     onAsked: what => root.padAsked(what)
@@ -284,6 +287,13 @@ Singleton {
     if (Account.shown) {
       if (what === "back") Account.back();
       return;
+    }
+    if (FilePicker.opened) {
+      if (what === "back") FilePicker.back();
+      if (what === "previous" || what === "next") FilePicker.stepped(what === "next" ? 1 : -1);
+      if (["back", "previous", "next"].includes(what)) return;
+      FilePicker.cancel();
+      if (what === "close") return;
     }
     const panel = panelOpen || paletteShown;
     if (what === "apps") {

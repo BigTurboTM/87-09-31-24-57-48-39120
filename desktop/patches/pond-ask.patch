@@ -6,8 +6,8 @@ index 8f130dc..9f8a514 100644
  
  // These are over windows, and not for long.
  layer-rule {
--    match namespace="^pond-((palette|screenshot|top-keyboard)$|calendar-|battery-|notification-|settings-)"
-+    match namespace="^pond-((palette|screenshot|top-keyboard|ask)$|calendar-|battery-|notification-|settings-)"
+-    match namespace="^pond-((palette|screenshot|files|top-keyboard)$|calendar-|battery-|notification-|settings-)"
++    match namespace="^pond-((palette|screenshot|files|top-keyboard|ask)$|calendar-|battery-|notification-|settings-)"
      background-effect {
          xray false
          saturation 1.9

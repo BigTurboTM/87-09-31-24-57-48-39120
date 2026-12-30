@@ -15,7 +15,7 @@ git init -q "$work"
 cd "$work"
 git fetch -q --depth 1 https://github.com/bflycomputer/pond-interface "$POND_COMMIT"
 git checkout -q FETCH_HEAD
-git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones,pond-wallpapers,pond-look,pond-ask}.patch
+git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones,pond-wallpapers,pond-look,pond-files,pond-ask}.patch
 
 find . -name __pycache__ -prune -exec rm -r {} +
 rm wallpaper/included/*.jpg
@@ -51,7 +51,7 @@ python3 -I "$theme/fill.py" "$theme/kitty.conf" >"$pond/config/kitty/current-the
 install -D -m 0644 "$theme/90-thor.gschema.override" -t "$out/usr/share/glib-2.0/schemas"
 # KDE's icon loader crashes the shell if two threads use it, so only ordinary pictures may load in the background.
 background=$(cd "$pond/shell" && grep -rlE 'asynchronous: *true' --include='*.qml' . | sed 's,^\./,,' | sort | xargs)
-if [[ $background != "media/Player.qml settings/appearance/WallpaperTile.qml" ]]; then
+if [[ $background != "deck/FileIcon.qml media/Player.qml settings/appearance/WallpaperTile.qml" ]]; then
     echo "ERROR: icons may load in the background in one of: $background" >&2
     exit 1
 fi
