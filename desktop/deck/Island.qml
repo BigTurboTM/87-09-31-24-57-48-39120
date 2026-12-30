@@ -55,16 +55,16 @@ PanelWindow {
       }
     }
     ParallelAnimation {
-      NumberAnimation { target: root; property: "down"; to: 1; duration: 380 * (1 - root.down); easing.type: Easing.OutCubic }
-      NumberAnimation { target: root; property: "wide"; to: 1; duration: 420 * (1 - root.wide); easing.type: Easing.OutCubic }
+      NumberAnimation { target: root; property: "down"; to: 1; duration: Shell.Look.moveTime * (1 - root.down); easing.type: Shell.Look.ease }
+      NumberAnimation { target: root; property: "wide"; to: 1; duration: Shell.Look.moveTime * (1 - root.wide); easing.type: Shell.Look.ease }
     }
     PauseAnimation { duration: 60 }
-    NumberAnimation { target: root; property: "opened"; to: 1; duration: 460; easing.type: Easing.InOutCubic }
+    NumberAnimation { target: root; property: "opened"; to: 1; duration: Shell.Look.moveTime; easing.type: Shell.Look.ease }
   }
   SequentialAnimation {
     id: leave
-    NumberAnimation { target: root; property: "ink"; to: 0; duration: 320; easing.type: Easing.InOutQuad }
-    NumberAnimation { target: root; property: "wide"; to: 0; duration: 420; easing.type: Easing.InOutCubic }
+    NumberAnimation { target: root; property: "ink"; to: 0; duration: Shell.Look.moveTime; easing.type: Shell.Look.ease }
+    NumberAnimation { target: root; property: "wide"; to: 0; duration: Shell.Look.moveTime; easing.type: Shell.Look.ease }
     ScriptAction {
       script: {
         root.shown = null;
@@ -111,8 +111,8 @@ PanelWindow {
           elide: Text.ElideRight
           color: "white"
           font.family: Shell.Theme.fontFamily
-          font.weight: Font.DemiBold
-          font.pixelSize: 13
+          font.weight: Shell.Look.chosenWeight
+          font.pixelSize: Shell.Look.secondSize
         }
         Text {
           id: message
@@ -123,9 +123,9 @@ PanelWindow {
           text: String(root.shown?.body ?? "").replace(/\s+/g, " ")
           textFormat: Text.PlainText
           elide: Text.ElideRight
-          color: Qt.rgba(1, 1, 1, 0.7)
+          color: Shell.Look.secondOnGrey
           font.family: Shell.Theme.fontFamily
-          font.pixelSize: 13
+          font.pixelSize: Shell.Look.secondSize
         }
       }
     }

@@ -1,0 +1,81 @@
+--- a/src/armada-splash.c
++++ b/src/armada-splash.c
+@@ -26,6 +26,7 @@
+ #include <unistd.h>
+ 
+ #include "font8x8_basic.h"
++#include "ribbon.h"
+ #include "stb_truetype.h"   // declarations only; implementation in stb_impl.c
+ 
+ static volatile sig_atomic_t running = 1;
+@@ -42,7 +43,6 @@
+ static int SW, SH;
+ static uint32_t *shadow;      // SW*SH ARGB8888
+ static uint32_t bg = 0xFF000000;
+-static const float splash_rgb_gain = 0.5f;
+ 
+ static uint32_t *img;
+ static int img_w, img_h;
+@@ -112,7 +112,7 @@
+ static uint32_t g_appid = 0x41524D41u; // STEAM_GAME appid; match GAMESCOPE_FALLBACK_APPID
+ 
+ // Layout is authored against a 1080px short axis and scales from it.
+-static int auto_text_px(int ref) { return ref * 55 / 1080; }
++static int auto_text_px(int ref) { return ref * 41 / 1080; }
+ // 377 = the asset's own height, i.e. the logo at design scale.
+ static int auto_logo_px(int ref) { return ref * 377 / 1080; }
+ // Box to box, not ink to ink: the logo and the text line both carry padding.
+@@ -189,8 +189,6 @@
+     uint32_t cps[512];
+     int n = utf8_cps(s, cps, 512);
+     int x = (SW - tt_text_w(cps, n)) / 2; if (x < 0) x = 0;
+-    int sh = g_text_px / 20; if (sh < 1) sh = 1;
+-    tt_blit(cps, n, x + sh, baseline + sh, 0xFF000000, 150, 255);   // soft drop shadow
+     tt_blit(cps, n, x, baseline, color, 255, 255);                  // text
+ }
+ 
+@@ -242,7 +240,8 @@
+ }
+ 
+ static void compose(const char *status) {
+-    for (int i = 0; i < SW * SH; i++) shadow[i] = bg;
++    if (!ribbon(shadow, SW, SH))
++        for (int i = 0; i < SW * SH; i++) shadow[i] = bg;
+ 
+     char buf[512];
+     snprintf(buf, sizeof buf, "%s", status ? status : "");
+@@ -253,8 +252,8 @@
+         char *nl = strchr(p, '\n');
+         if (nl) *nl = 0;
+         if (*p) {
+-            uint32_t col = 0xFFFFFFFF;
+-            if (*p == '!') { col = 0xFFFF4040; p++; }
++            uint32_t col = 0xFFE0E2E6;
++            if (*p == '!') p++;
+             n = wrap(p, col, maxw, n);
+         }
+         if (!nl) break;
+@@ -299,14 +298,6 @@
+         else draw_text_centered(g_lines[i], ty, text_scale, g_linecol[i]);
+         ty += line_h;
+     }
+-
+-    for (int i = 0; i < SW * SH; i++) {
+-        uint32_t pixel = shadow[i];
+-        uint32_t r = ((pixel >> 16) & 255) * splash_rgb_gain + 0.5f;
+-        uint32_t g = ((pixel >> 8) & 255) * splash_rgb_gain + 0.5f;
+-        uint32_t b = (pixel & 255) * splash_rgb_gain + 0.5f;
+-        shadow[i] = (pixel & 0xFF000000) | (r << 16) | (g << 8) | b;
+-    }
+ }
+ 
+ static int load_image(const char *path) {
+@@ -826,7 +817,7 @@
+     if (!strcmp(arg(argc, argv, "--layout", "group"), "split")) g_layout = 1;
+     g_appid = (uint32_t)strtoul(arg(argc, argv, "--appid", "0x41524d41"), NULL, 0);
+     load_font(arg(argc, argv, "--font", "/usr/share/armada/splash/font.ttf"), g_text_px);
+-    load_image(image);
++    if (0) load_image(image);   // the ribbon takes its place
+     img_src = img; img_src_w = img_w; img_src_h = img_h;
+     g_logo_px_req = atoi(arg(argc, argv, "--logo-height", "0"));
+     scale_logo(g_logo_px_req > 0 ? g_logo_px_req : auto_logo_px(text_ref));

@@ -82,7 +82,7 @@ Item {
   // Some show it very clearly themselves.
   readonly property Item target: used && current?.activeFocusOnTab && current.highlighted !== true
       // Around the whole field, not only its text.
-      ? (current.cursorPosition === undefined ? current : current.parent) : null
+      ? (current.cursorPosition === undefined ? current.ringed ?? current : current.parent) : null
   Deck.Ring {
     parent: root.target ?? root
     visible: root.target !== null
