@@ -13,6 +13,8 @@ RuntimeDirectory=thor-android
 ExecStartPre=/usr/bin/touch /run/thor-android/no-gamepad
 # Android's own prompts get a window too, see desktop/android/prompts.c.
 ExecStartPre=-/usr/bin/install -CDm 0644 /usr/share/thor/android-prompts.so /var/lib/waydroid/overlay/odm/lib64/hw/hwcomposer.waydroid.so
+# They get our look too, see desktop/android/look.
+ExecStartPre=-/usr/bin/install -CDm 0644 -t /var/lib/waydroid/overlay/system/product/overlay /usr/share/thor/thor-look-android.apk /usr/share/thor/thor-look-systemui.apk
 # Android starts without this too, but hangs in places.
 ExecStartPre=-/usr/libexec/thor/android-manifest
 ExecStart=/usr/libexec/thor/android-windows
