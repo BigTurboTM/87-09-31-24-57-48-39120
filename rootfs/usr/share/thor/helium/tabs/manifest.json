@@ -6,5 +6,9 @@
   "permissions": ["tabs", "activeTab", "storage", "favicon"],
   "host_permissions": ["<all_urls>"],
   "background": {"service_worker": "worker.js", "type": "module"},
-  "action": {"default_title": "Tabs", "default_popup": "grid.html"}
+  "incognito": "split",
+  "chrome_url_overrides": {"newtab": "grid.html"},
+  "content_scripts": [{"matches": ["<all_urls>"], "js": ["pull.js"], "run_at": "document_start"}],
+  "commands": {"_execute_action": {"suggested_key": {"default": "Alt+T"}}},
+  "action": {"default_title": "Tabs"}
 }

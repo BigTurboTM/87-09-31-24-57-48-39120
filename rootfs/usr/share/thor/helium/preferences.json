@@ -1,6 +1,6 @@
 {
   "extensions": {"theme": {"system_theme": 1}, "pinned_extensions": ["hanaofaffnipoajfciilmcfepjfimech"],
-                 "settings": {"hanaofaffnipoajfciilmcfepjfimech": {"incognito": true}}},
+                 "settings": {"hanaofaffnipoajfciilmcfepjfimech": {"incognito": true, "ack_ntp_bubble": true}}},
   "browser": {"custom_chrome_frame": true, "show_home_button": false, "show_forward_button": false},
   "bookmark_bar": {"show_on_all_tabs": false},
   "helium": {

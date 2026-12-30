@@ -2,10 +2,28 @@ import {takePicture} from "./pictures.js";
 
 chrome.storage.session.setAccessLevel({accessLevel: "TRUSTED_CONTEXTS"});
 
+const isGrid = tab => /^chrome:\/\/newtab|^chrome-extension:.*\/(open|grid)\.html/.test(tab.pendingUrl || tab.url);
+
+// The grid is a tab too, which is gone once another one is in front.
+chrome.action.onClicked.addListener(async tab => {
+    if (!isGrid(tab)) {
+        await takePicture(tab);
+        return chrome.tabs.create({url: "open.html", index: tab.index + 1, windowId: tab.windowId});
+    }
+    const others = (await chrome.tabs.query({windowId: tab.windowId})).filter(other => !isGrid(other));
+    const last = others.sort((one, two) => two.lastAccessed - one.lastAccessed)[0];
+    if (last) await chrome.tabs.update(last.id, {active: true});
+});
+chrome.tabs.onActivated.addListener(async ({tabId, windowId}) => {
+    const tabs = await chrome.tabs.query({windowId});
+    await chrome.tabs.remove(tabs.filter(tab => tab.id !== tabId && isGrid(tab)).map(tab => tab.id));
+});
+
 // The button is a square with the number of tabs in it.
 async function drawButton() {
-    const tabs = await chrome.tabs.query({lastFocusedWindow: true, windowType: "normal"});
-    if (!tabs.length) return;
+    const all = await chrome.tabs.query({lastFocusedWindow: true, windowType: "normal"});
+    const tabs = all.filter(tab => !isGrid(tab));
+    if (!all.length) return;
     const text = tabs.length > 99 ? "∞" : String(tabs.length);
     const imageData = {};
     for (const size of [16, 32, 48]) {
@@ -26,7 +44,9 @@ async function drawButton() {
 }
 
 chrome.tabs.onUpdated.addListener((id, change, tab) => {
-    if (change.status === "complete" && tab.active) setTimeout(takePicture, 500, tab);
+    // A new tab counts once it has a page.
+    if (change.url) drawButton();
+    if (change.status === "complete" && tab.active && !isGrid(tab)) setTimeout(takePicture, 500, tab);
 });
 chrome.tabs.onRemoved.addListener(id => {
     chrome.storage.session.remove(String(id));
