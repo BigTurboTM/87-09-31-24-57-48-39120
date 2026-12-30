@@ -93,7 +93,7 @@ if [[ $what == shrink ]]; then
     exit
 fi
 adb shell am start -W -n $app/.MainActivity
-shown "One More Step"
+shown "One more step"
 picture script
 files=/data/media/0/Android/data/$app/files
 
@@ -103,13 +103,13 @@ adb shell cat $files/result.txt | tee "$pictures/answer.txt" | tr '|' '\n'
 grep -q '|end=1' "$pictures/answer.txt"
 home
 adb shell am start -W -n $app/.MainActivity
-shown "Not Ready"
+shown "Not ready"
 picture emulator
 
 # The same screen as a Thor with our OS would show it, except for the model.
 adb shell am force-stop $app
 adb shell am start -W -n $app/.MainActivity
-shown "One More Step"
+shown "One more step"
 adb push "$here/thor-answer.txt" $files/result.txt >/dev/null
 adb shell "chmod 666 $files/result.txt"
 home
@@ -131,12 +131,12 @@ link_disk
 adb reverse tcp:8099 tcp:8099
 adb shell am force-stop $app
 adb shell am start -W -n $app/.MainActivity
-shown "Ready to Install"
+shown "Ready to install"
 picture ready
 # A short press does nothing.
-press "Hold to Erase and Install" 300
-shown "Ready to Install"
-press "Hold to Erase and Install" 2500
+press "Hold to erase and install" 300
+shown "Ready to install"
+press "Hold to erase and install" 2500
 shown "Downloading"
 picture installing
 stays
@@ -147,21 +147,21 @@ shown "Downloading"
 picture installing-dark
 stays
 # Neither does a short press stop it.
-press "Hold to Stop" 300
+press "Hold to stop" 300
 shown "Downloading"
-press "Hold to Stop" 2500
-shown "Install Stopped"
+press "Hold to stop" 2500
+shown "Install stopped"
 picture stopped
 # There is a way out now.
 home
 adb shell am start -W -n $app/.MainActivity
-press "Try Again"
-shown "Ready to Continue"
+press "Try again"
+shown "Ready to continue"
 picture go-on
-press "Hold to Continue" 2500
+press "Hold to continue" 2500
 shown "Downloading"
-press "Hold to Stop" 2500
-shown "Install Stopped"
+press "Hold to stop" 2500
+shown "Install stopped"
 rm "$work/slow"
 # As after the helper restarted Android to make room: the install goes on without the app being opened.
 adb shell "echo restart=yes >>/data/data/$app/files/install/install.properties; stop; setprop sys.boot_completed 0; start"
