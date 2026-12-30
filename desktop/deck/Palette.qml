@@ -17,8 +17,6 @@ PanelWindow {
   WlrLayershell.namespace: "pond-palette"
   WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
   WlrLayershell.exclusionMode: ExclusionMode.Ignore
-  // Otherwise it would take the taps on the on-screen keyboard.
-  margins.bottom: name === Deck.State.targetName ? Deck.Keyboard.height : 0
   BackgroundEffect.blurRegion: Shell.Theme.translucent ? panel.blurRegion : null
 
   // Apps first. An empty field shows them all.
@@ -112,7 +110,7 @@ PanelWindow {
       x: 6
       y: search.height
       width: parent.width - 12
-      // The on-screen keyboard leaves room for this.
+      // The keyboard on this screen leaves most of this free.
       height: Math.min(contentHeight, 5 * Shell.Look.rowHeight)
       clip: true
       boundsBehavior: Flickable.StopAtBounds

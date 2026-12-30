@@ -53,6 +53,8 @@ namespace PadLayout
     const QList<Cell>* firstRow(bool symbols, bool bar);
     // The rows under the first one
     const QList<QList<Cell>>& rows(bool symbols);
+    // What the small keyboard has above its symbols
+    const QList<Cell>& smallSymbolRow();
     // In place of all of them, for a PIN
     const QList<QList<Cell>>& digits();
 

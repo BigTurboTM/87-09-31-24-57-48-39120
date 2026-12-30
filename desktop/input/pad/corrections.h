@@ -1,5 +1,6 @@
 #pragma once
 
+#include "aim.h"
 #include "textlearner.h"
 #include "typedtext.h"
 #include "typingmemory.h"
@@ -37,14 +38,18 @@ public:
     // Asks the program whether a text is the one right before the cursor
     using TextCheck = std::function<CheckResult(const QByteArray&)>;
 
-    // The memory has to live longer
-    Corrections(PadKeyboard* keyboard, TypingMemory* memory, QObject* parent = nullptr);
+    // The memory has to live longer. Where the thumbs land is learned for each keyboard by its name.
+    Corrections(PadKeyboard* keyboard, TypingMemory* memory, const QString& name = "main", QObject* parent = nullptr);
     ~Corrections() override;
 
     // Without one, or if a program doesn't tell, only the last word can be fixed, and only by hand
     void setTextCheck(const TextCheck& check);
 
     void setEnabled(bool enabled);
+
+    Aim& aim() { return m_Aim; }
+    // A touch at this place types this letter. Call it before the key is sent.
+    void touched(char letter, QPointF at);
 
     // Call it before a key is sent, and keyPressed once it was. Programs repeat a key that is held by
     // themselves.
@@ -89,6 +94,10 @@ private:
 
     static Offer makeOffer(const TypedText::Word& word, const QByteArray& fix, bool last, int generation);
     void update();
+    std::vector<double> chancesOf(const QByteArray& letters) const;
+    void finishTaps(const QByteArray& word);
+    void learnTaps(const Aim::Taps& taps, const QByteArray& meant);
+    void forgetTaps();
     QList<QByteArray> fixesFor(const TypedText::Word& word);
     void checkOlderWords(bool again);
     void planCheckForLearning();
@@ -109,6 +118,11 @@ private:
     PadKeyboard* m_Keyboard;
     TypedText m_Typed;
     TypingMemory* m_Memory;
+    const QString m_Name;
+    Aim m_Aim;
+    // The touches of the last word, if it is none and a fix has to tell what they were for
+    Aim::Taps m_UnclearTaps;
+    QByteArray m_UnclearWord;
     TextLearner m_Learner;
     TextCheck m_TextCheck;
     bool m_Enabled = true;

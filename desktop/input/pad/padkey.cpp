@@ -142,6 +142,12 @@ const QList<QList<PadLayout::Cell>>& PadLayout::rows(bool symbols)
     return symbols ? s_Symbols : s_Letters;
 }
 
+const QList<PadLayout::Cell>& PadLayout::smallSymbolRow()
+{
+    static const QList<Cell> s_Row = parseRow("Esc Tab");
+    return s_Row;
+}
+
 const QList<QList<PadLayout::Cell>>& PadLayout::digits()
 {
     static const QList<QList<Cell>> s_Digits = {

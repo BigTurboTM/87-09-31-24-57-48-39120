@@ -25,9 +25,6 @@ fetch() { # <url> <commit> <directory>
 # layer. Anything that is already in the image must therefore not appear here.
 unpack_packages() {
     local packages=(niri jemalloc xwayland-satellite fastfetch grim)
-
-    # Only needed by the on-screen keyboard, which newer Armada releases have.
-    [[ -x /usr/bin/wheekboard ]] || packages+=(gnome-desktop3)
     mkdir "$work/rpms"
     dnf5 -yq download --resolve --setopt=install_weak_deps=False --destdir "$work/rpms" \
         --arch=aarch64 --arch=noarch --disable-repo='terra*' \
@@ -62,14 +59,14 @@ qt=$(rpm -q --qf '%{version} ' qt6-qtbase qt6-qtdeclarative)
 mapfile -t qt_packages < <(rpm -qa --qf '%{name}\n' 'qt6-*' | sort -u)
 dnf5 -yq versionlock add "${qt_packages[@]}" >/dev/null
 tools=(
-    cargo clang lld cmake gcc-c++ meson ninja-build git-core patch pkgconf-pkg-config binutils ImageMagick
+    cargo clang lld cmake gcc-c++ ninja-build git-core patch pkgconf-pkg-config binutils ImageMagick
     qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtdeclarative-private-devel
     qt6-qtshadertools-devel qt6-qtsvg-devel qt6-qtwayland-devel spirv-tools kf6-networkmanager-qt-devel
     cli11-devel jemalloc-devel libdrm-devel libxcb-devel pam-devel vulkan-headers
     wayland-devel wayland-protocols-devel
-    libinput-devel libseat-devel mesa-libgbm-devel pango-devel pipewire-devel libdisplay-info-devel
+    libinput-devel libseat-devel mesa-libgbm-devel cairo-gobject-devel pango-devel pipewire-devel libdisplay-info-devel
     systemd-devel libxkbcommon-devel
-    glib2-devel gtk3-devel gnome-desktop3-devel libbsd-devel
+    glib2-devel
 )
 install_tools "${tools[@]}" || install_tools "${tools[@]}" || install_tools "${tools[@]}" ||
     { tail -50 "$work/dnf.log"; die "could not install the build tools"; }
@@ -96,24 +93,6 @@ build_niri() {
     NIRI_BUILD_VERSION_STRING="${NIRI_TAG#v} (Thor)" cargo build -q --release --locked
     mkdir -p "$out/usr/bin"
     strip -o "$out/usr/bin/niri" target/release/niri
-}
-
-# --- On-screen keyboard, until Armada ships it ---
-build_wheekboard() {
-    if [[ -x /usr/bin/wheekboard ]]; then
-        echo "Armada has Wheekboard, using it"
-        return
-    fi
-    cd "$work"
-    curl -fsSL --retry 3 -o wheekboard.tar.gz \
-        "https://gitlab.com/CalcProgrammer1/wheekboard/-/archive/$WHEEKBOARD_COMMIT/wheekboard-$WHEEKBOARD_COMMIT.tar.gz"
-    echo "$WHEEKBOARD_SHA256  wheekboard.tar.gz" | sha256sum -c -
-    tar -xf wheekboard.tar.gz
-    meson setup --prefix=/usr --libdir=lib64 --buildtype=release wheekboard "wheekboard-$WHEEKBOARD_COMMIT" >/dev/null
-    # Meson leaves this out, and then newer versions of its libraries are picked, or none if one was withdrawn.
-    cp "wheekboard-$WHEEKBOARD_COMMIT/Cargo.lock" wheekboard/
-    ninja -C wheekboard >/dev/null
-    DESTDIR=$out meson install -C wheekboard --no-rebuild >/dev/null
 }
 
 # --- kitty, Pond's terminal ---
@@ -209,7 +188,6 @@ fetch_fonts() {
 
 fetch_fonts
 add_kitty
-build_wheekboard
 build_pond
 build_input
 build_android
