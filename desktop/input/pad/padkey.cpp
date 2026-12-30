@@ -63,7 +63,7 @@ QHash<QString, PadKey*> makeKeys()
     add("Win", Kind::Modifier, "Win", "Win", PadKey::k_Win);
     add("123", Kind::Symbols, "123", "123", 0);
     add("abc", Kind::Symbols, "abc", "abc", 0);
-    for (const char* name : { "Apps", "Overview", "Resize", "Close" }) {
+    for (const char* name : { "Apps", "Close" }) {
         add(name, Kind::Action, name, name, 0);
     }
 
@@ -167,10 +167,6 @@ const QList<QList<const PadKey*>>& PadLayout::stripLeft()
 
 const QList<QList<const PadKey*>>& PadLayout::stripRight()
 {
-    // Close is in the corner, like in most windows
-    static const QList<QList<const PadKey*>> s_Columns = {
-        { PadKey::get("Apps"), PadKey::get("Overview") },
-        { PadKey::get("Close"), PadKey::get("Resize") },
-    };
+    static const QList<QList<const PadKey*>> s_Columns = { { PadKey::get("Apps"), PadKey::get("Close") } };
     return s_Columns;
 }

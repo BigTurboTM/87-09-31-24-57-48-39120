@@ -32,9 +32,17 @@ constexpr qreal swipeShare = 0.33;
 constexpr qreal swipeJump = 11;
 // In units, like all sizes here.
 constexpr qreal margin = 1.8, keyGap = 1, sideWidth = 13, keyRadius = 2.1;
-// Keys with a name instead of a character are a little darker.
+// The strip, and the space for suggestions between what else is on it.
+constexpr qreal stripHeight = 48 / 4.32, stripSide = 70 / 4.32;
+// A finger on it slides from here on. Thumbs move less than that while they tap.
+constexpr qreal slideStart = 5 / 4.32;
+// The suggestions stay on it this long after the last key.
+constexpr int wordsMs = 2500;
+// A finger that rested this long before it lifts has no speed left.
+constexpr int restedMs = 80;
 // The small keyboard's edges, above its bar, down to its letters, and right of its bar for a button.
 constexpr qreal smallEdge = 1.5, smallTop = 3.4, smallLetters = 11, smallRight = 9.6;
+// Keys with a name instead of a character are a little darker.
 constexpr float keyStrength = 1.05f, namedKeyStrength = .85f;
 // How far one of 120 parts of a wheel click goes, so that the page follows the fingers.
 constexpr qreal wheelPart = InputSink::wheelClick / 120;
@@ -90,6 +98,16 @@ PadArea::PadArea(QQuickItem *parent) : QQuickItem(parent), m_keyboard(this), m_t
     m_typingEnds.setSingleShot(true);
     m_typingEnds.setInterval(typingMs);
     connect(&m_typingEnds, &QTimer::timeout, this, [this]() { setTyping(false); });
+    m_wordsEnd.setSingleShot(true);
+    m_wordsEnd.setInterval(wordsMs);
+    connect(&m_wordsEnd, &QTimer::timeout, this, [this]() {
+        if (!m_touchedSuggestion.isEmpty()) {
+            m_wordsEnd.start();
+            return;
+        }
+        m_hadWords = false;
+        emit suggestionsChanged();
+    });
     m_lingerEnds.setSingleShot(true);
     m_lingerEnds.setInterval(lingerMs);
     connect(&m_lingerEnds, &QTimer::timeout, this, &PadArea::endLinger);
@@ -153,6 +171,7 @@ void PadArea::scrollSideways(int amount) {
 void PadArea::forgetText() {
     if (m_corrections)
         m_corrections->forget();
+    hideWords();
 }
 
 void PadArea::setOutput(InputSink *output) {
@@ -183,6 +202,8 @@ void PadArea::setReadsText(bool reads) {
 }
 
 void PadArea::readField() {
+    if (m_readsText && m_field->isSecret())
+        hideWords();
     m_corrections->setEnabled(m_corrects && !(m_readsText && m_field->isSecret()));
     if (m_readsText && m_field->isActive())
         emit textFieldEntered();
@@ -228,6 +249,14 @@ void PadArea::setHasActions(bool has) {
     if (m_hasActions == has)
         return;
     m_hasActions = has;
+    releaseAll();
+    arrange();
+}
+
+void PadArea::setHasStrip(bool has) {
+    if (m_hasStrip == has)
+        return;
+    m_hasStrip = has;
     releaseAll();
     arrange();
 }
@@ -294,6 +323,7 @@ void PadArea::arrange() {
     const QRectF area = QRectF(0, 0, width(), height()).adjusted(edge, edge, -edge, -edge);
     if (m_small) {
         m_trackpadBounds = QRectF();
+        m_stripBounds = QRectF();
         m_lettersBounds = area.adjusted(0, smallLetters * u - edge, 0, 0);
         m_barBounds = QRectF(area.left(), smallTop * u, width() - smallRight * u - edge, (smallLetters - smallTop) * u - gap / 2);
         if (m_symbols)
@@ -302,25 +332,31 @@ void PadArea::arrange() {
         finishArranging();
         return;
     }
-    const QRectF strip(area.left(), area.top(), area.width(), area.height() * PadLayout::k_StripShare);
+    // Suggestions are above the letters, which stay where they are when the symbols are shown.
+    // With a strip they are above the trackpad, and the letters are still at the same place.
+    const auto &rows = m_digits ? PadLayout::digits() : PadLayout::rows(m_symbols);
+    const qreal padHeight = area.height() * PadLayout::k_StripShare;
+    const qreal rowHeight = (area.height() - padHeight - 2 * gap - gap * rows.size()) / (rows.size() + PadLayout::k_BarHeight);
+    const qreal firstHeight = PadLayout::k_BarHeight * rowHeight;
+    const QRectF first(area.left(), m_hasStrip ? area.top() : area.top() + padHeight + 2 * gap, area.width(), firstHeight);
+    const QRectF strip(area.left(), m_hasStrip ? first.bottom() + gap : area.top(), area.width(), padHeight);
     const qreal left = arrangeColumns(PadLayout::stripLeft(), strip, gap);
     const auto actions = m_hasActions ? PadLayout::stripRight() : QList<QList<const PadKey *>>();
     const qreal rightWidth = actions.size() * (sideWidth * u + gap);
     arrangeColumns(actions, strip.adjusted(strip.width() - rightWidth + gap, 0, 0, 0), gap);
     m_trackpadBounds = strip.adjusted(left, 0, -rightWidth, 0);
 
-    m_lettersBounds = area.adjusted(0, strip.height() + 2 * gap, 0, 0);
+    // The keys of the symbols take the strip's place.
+    const auto *firstRow = m_lettersHidden ? nullptr : PadLayout::firstRow(m_symbols, true);
+    m_stripBounds = m_hasStrip && !firstRow ? QRectF(0, 0, width(), stripHeight * u) : QRectF();
+    m_lettersBounds = area.adjusted(0, strip.bottom() + 2 * gap - area.top(), 0, 0);
     m_barBounds = QRectF();
     if (!m_lettersHidden) {
-        // Suggestions are above the letters, which stay where they are when the symbols are shown.
-        const auto &rows = m_digits ? PadLayout::digits() : PadLayout::rows(m_symbols);
-        const qreal rowHeight = (m_lettersBounds.height() - gap * rows.size()) / (rows.size() + PadLayout::k_BarHeight);
-        const QRectF first(area.left(), m_lettersBounds.top(), area.width(), PadLayout::k_BarHeight * rowHeight);
-        if (const auto *row = PadLayout::firstRow(m_symbols, true))
-            arrangeRow(*row, first, gap);
+        if (firstRow)
+            arrangeRow(*firstRow, first, gap);
         else if (!m_digits)
-            m_barBounds = first;
-        arrangeRows(rows, m_lettersBounds.adjusted(0, first.height() + gap, 0, 0), gap);
+            m_barBounds = m_hasStrip ? m_stripBounds.adjusted(stripSide * u, 0, -stripSide * u, 0) : first;
+        arrangeRows(rows, m_hasStrip ? m_lettersBounds : m_lettersBounds.adjusted(0, first.height() + gap, 0, 0), gap);
     }
     // As large as what the light on it is worked out at.
     m_bend = Reflection::bend(QSize(96, qBound(8, qRound(96 * height() / width()), 240)), size() / u, topShare());
@@ -420,6 +456,7 @@ void PadArea::arrangeSuggestions() {
             left += width;
         }
     }
+    m_hadWords |= m_wordsEnd.isActive() && (!m_suggestions.isEmpty() || refused());
     emit suggestionsChanged();
 }
 
@@ -510,10 +547,22 @@ void PadArea::fingerDown(int id, QPointF at, qint64 time) {
     }
     // Fast typing with overlapping thumbs keeps its order.
     typeWaiting();
-    if (!m_touchedSuggestion.isEmpty())
+    if (!m_touchedSuggestion.isEmpty()) {
+        // Its finger may still be there, but it's done.
+        if (m_slidingFinger == m_suggestionFinger)
+            m_sliding.reset();
         useSuggestion(m_suggestionStart);
+    }
     m_down.insert(id, time);
-    if (m_barBounds.contains(at)) {
+    // As far as the trackpad, as the nearest key could be Close.
+    const bool onStrip = !m_stripBounds.isEmpty() && at.y() < m_trackpadBounds.top();
+    if (onStrip) {
+        if (m_sliding)
+            return;
+        m_sliding = Sliding{at, at.x(), 0, time, false, suggesting()};
+        m_slidingFinger = id;
+    }
+    if (suggesting() && m_barBounds.contains(at)) {
         const int suggestion = suggestionAt(at.x());
         if (suggestion < 0)
             return;
@@ -523,6 +572,8 @@ void PadArea::fingerDown(int id, QPointF at, qint64 time) {
         arrangeSuggestions();
         return;
     }
+    if (onStrip)
+        return;
     if (m_trackpadBounds.contains(at)) {
         m_trackpad.fingerDown(id, toTrackpad(at), time);
         return;
@@ -594,6 +645,8 @@ void PadArea::type(Finger &finger, const PadKey *key) {
     m_keyboard.press(key);
     finger.typed = key;
     m_corrections->keyPressed(key);
+    if ((c || key->vk == 0x08) && !m_keyboard.isShortcut())
+        showWords();
     if (key->kind == PadKey::Kind::Normal) {
         finger.held = std::make_unique<QTimer>();
         finger.held->setSingleShot(true);
@@ -644,7 +697,38 @@ void PadArea::endLinger() {
     showPressed();
 }
 
+void PadArea::slide(QPointF at, qint64 time) {
+    const QPointF way = at - m_sliding->landed;
+    if (!m_sliding->slides) {
+        if (std::abs(way.x()) < slideStart * unit() || std::abs(way.x()) < std::abs(way.y()))
+            return;
+        m_sliding->slides = true;
+        m_touchedSuggestion.clear();
+        // The windows are what counts now.
+        hideWords();
+        arrangeSuggestions();
+    }
+    // Smooth, because the panel isn't read evenly.
+    if (time > m_sliding->time)
+        m_sliding->speed = (m_sliding->speed + (at.x() - m_sliding->x) * 1000 / (time - m_sliding->time)) / 2;
+    m_sliding->x = at.x();
+    m_sliding->time = time;
+    emit stripSlid(way.x());
+}
+
+void PadArea::endSlide(qint64 time) {
+    const Sliding sliding = *std::exchange(m_sliding, std::nullopt);
+    if (sliding.slides)
+        emit stripLeft(time - sliding.time < restedMs ? sliding.speed : 0);
+    else if (!sliding.onWords)
+        emit stripTapped(sliding.landed.x());
+}
+
 void PadArea::fingerMoved(int id, QPointF at, qint64 time) {
+    if (m_sliding && id == m_slidingFinger) {
+        slide(at, time);
+        return;
+    }
     m_trackpad.fingerMoved(id, toTrackpad(at), time);
     const auto finger = m_fingers.find(id);
     const bool canSwipe = finger != m_fingers.end() && finger->second.waiting;
@@ -700,7 +784,14 @@ void PadArea::letGo(int id) {
 void PadArea::fingerUp(int id, QPointF at, qint64 time) {
     m_down.remove(id);
     m_resting.remove(id);
-    if (!m_touchedSuggestion.isEmpty() && id == m_suggestionFinger) {
+    const bool suggests = !m_touchedSuggestion.isEmpty() && id == m_suggestionFinger;
+    if (m_sliding && id == m_slidingFinger) {
+        if (suggests)
+            m_sliding.reset();
+        else
+            endSlide(time);
+    }
+    if (suggests) {
         useSuggestion(at);
         return;
     }
@@ -727,6 +818,23 @@ void PadArea::useSuggestion(QPointF at) {
         m_corrections->dismiss(label);
     else
         m_corrections->choose(label);
+    showWords();
+    arrangeSuggestions();
+}
+
+void PadArea::hideWords() {
+    if (!m_wordsEnd.isActive())
+        return;
+    m_wordsEnd.stop();
+    m_hadWords = false;
+    emit suggestionsChanged();
+}
+
+void PadArea::showWords() {
+    if (!m_hasStrip)
+        return;
+    m_wordsEnd.start();
+    // There may be some already.
     arrangeSuggestions();
 }
 
@@ -740,6 +848,8 @@ void PadArea::releaseAll() {
         m_typingEnds.start();
     m_keyboard.releaseAll();
     m_trackpad.cancel();
+    if (const auto sliding = std::exchange(m_sliding, std::nullopt); sliding && sliding->slides)
+        emit stripLeft(0);
     if (!m_touchedSuggestion.isEmpty()) {
         m_touchedSuggestion.clear();
         arrangeSuggestions();
