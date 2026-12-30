@@ -2,7 +2,7 @@
 """Put the values of Look.qml into another program's file.
 
 Usage: fill.py <file>, which prints it. In the file, @window@ becomes #202022,
-@window:rgb@ becomes 32,32,34, and @panelRadius@ becomes 16.
+@window:rgb@ becomes 32,32,34, @low:argb@ becomes #12ffffff, and @panelRadius@ becomes 16.
 """
 import pathlib
 import re
@@ -31,11 +31,16 @@ def fill(text):
             raise SystemExit(f"Look.qml has no {name}")
         if not form:
             return known[name]
+        if form == "argb" and known[name].startswith("rgba"):
+            opacity = float(known[name].rsplit(" ", 1)[1].rstrip(")"))
+            return f"#{round(opacity * 255):02x}ffffff"
         if not re.fullmatch("#[0-9A-Fa-f]{6}", known[name]):
             raise SystemExit(f"{name} is not a solid color")
+        if form == "argb":
+            return "#ff" + known[name][1:].lower()
         return ",".join(str(part) for part in bytes.fromhex(known[name][1:]))
 
-    return re.sub(r"@(\w+)(:rgb)?@", value, text)
+    return re.sub(r"@(\w+)(?::(argb|rgb))?@", value, text)
 
 
 if __name__ == "__main__":

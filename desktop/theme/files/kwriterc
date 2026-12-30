@@ -1,0 +1,22 @@
+[General]
+Show Menu Bar=false
+Show Status Bar=false
+Show welcome view for new window=false
+
+[KTextEditor Document]
+Show Spaces=0
+
+[KTextEditor Renderer]
+Auto Color Theme Selection=false
+Color Theme=Glass
+Text Font=@font@,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+
+[KTextEditor View]
+Folding Bar=false
+Icon Bar=false
+Line Numbers=false
+Scroll Bar MiniMap=false
+
+[MainWindow]
+MenuBar=Disabled
+StatusBar=Disabled

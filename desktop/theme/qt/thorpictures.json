@@ -1,0 +1,7 @@
+{
+    "CacheThumbnail": false,
+    "KPlugin": {
+        "MimeTypes": ["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp", "image/avif", "image/heif", "image/jxl", "image/tiff"],
+        "Name": "Pictures"
+    }
+}

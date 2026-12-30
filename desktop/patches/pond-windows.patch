@@ -1,0 +1,29 @@
+diff --git a/config/niri/shell/config.kdl b/config/niri/shell/config.kdl
+index 41321b1..0b87e91 100644
+--- a/config/niri/shell/config.kdl
++++ b/config/niri/shell/config.kdl
+@@ -76,3 +76,24 @@ layer-rule {
+         liquid "soft"
+     }
+ }
++
++// KDE's programs, which our style makes see-through, and the terminal: windows of
++// blurred wallpaper. That is blurred once and used again, so it costs next to nothing.
++window-rule {
++    match app-id="^org\\.kde\\."
++    match app-id="^kitty$"
++    background-effect {
++        blur true
++        xray true
++        saturation 1.5
++    }
++    // Menus are over the window's text, so that has to be blurred.
++    popups {
++        geometry-corner-radius 14
++        background-effect {
++            blur true
++            xray false
++            saturation 1.5
++        }
++    }
++}

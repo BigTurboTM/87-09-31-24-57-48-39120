@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<!DOCTYPE gui SYSTEM "kpartgui.dtd">
+<gui name="dolphin" version="999" translationDomain="kxmlgui6">
+    <MenuBar>
+        <Menu name="file">
+            <text>File</text>
+            <Action name="new_menu"/>
+        </Menu>
+    </MenuBar>
+    <ToolBar noMerge="1" name="mainToolBar">
+        <text>Main Toolbar</text>
+        <Action name="go_back"/>
+        <Action name="go_forward"/>
+        <Action name="url_navigators"/>
+        <Action name="view_settings"/>
+        <Action name="toggle_search"/>
+        <Action name="hamburger_menu"/>
+    </ToolBar>
+</gui>

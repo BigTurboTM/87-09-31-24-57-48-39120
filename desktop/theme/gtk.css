@@ -1,0 +1,81 @@
+/* GTK 3's programs in the look of our desktop. GTK 4's take only its accent color.
+   Between two @ are values from Look.qml, see fill.py. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+@define-color window @acrylic@;
+@define-color view @view@;
+@define-color popup @menu@;
+@define-color second @secondOnGrey@;
+@define-color low @low@;
+@define-color middle @middle@;
+@define-color high @high@;
+/* What programs ask for by name. */
+@define-color theme_bg_color @acrylic@;
+@define-color theme_fg_color @text@;
+@define-color theme_base_color @view@;
+@define-color theme_text_color @text@;
+@define-color theme_selected_bg_color @selection@;
+@define-color theme_selected_fg_color @text@;
+@define-color accent_bg_color @selection@;
+@define-color accent_color @text@;
+@define-color borders alpha(white, 0.08);
+
+* { text-shadow: none; -gtk-icon-shadow: none; outline-color: alpha(white, 0.85); -gtk-outline-radius: @rowRadius@px; }
+window, dialog, .background { background-color: @window; color: white; }
+decoration, window.csd, dialog.csd { border-radius: @panelRadius@px; box-shadow: none; }
+headerbar, .titlebar { min-height: 52px; padding: 0 10px; background: @window; border: none; box-shadow: none; border-radius: 0; }
+headerbar .title { font-weight: @titleWeight@; font-size: @textSize@px; }
+actionbar > revealer > box, .dialog-action-box { background: @window; border: none; padding: 8px; }
+
+button { min-height: 22px; padding: 7px 16px; border: none; border-radius: 99px; background: @middle; color: white; box-shadow: none; font-weight: 500; }
+button:hover, button:active, button:checked { background: @high; border: none; box-shadow: none; color: white; }
+button:disabled { background: @low; color: alpha(white, 0.38); }
+button.suggested-action { background: white; color: @mainText@; }
+button.suggested-action:hover, button.suggested-action:active { background: #dedfe1; color: @mainText@; }
+button.suggested-action:disabled { background: @low; color: alpha(white, 0.38); }
+button.destructive-action { background: @danger@; color: @mainText@; }
+button.image-button { padding: 7px; min-width: 22px; }
+button.flat, .path-bar button { background: transparent; }
+button.flat:hover, .path-bar button:hover { background: @low; }
+.path-bar button, .path-bar.linked > button, .path-bar.linked > button:first-child, .path-bar.linked > button:last-child, .linked > button { border-radius: 99px; }
+.path-bar button { padding: 7px 12px; }
+.path-bar button.slider-button { padding: 7px 4px; }
+filechooser .path-bar.linked > button:only-child { border-radius: 99px; }
+filechooser #pathbarbox { background: @view; border: none; padding: 6px; }
+.path-bar button:checked { background: @middle; }
+
+entry { min-height: 38px; padding: 0 14px; border: none; border-radius: 12px; background: @low; color: white; box-shadow: none; caret-color: white; }
+entry:focus { background: @middle; border: none; box-shadow: none; }
+entry selection, selection { background: @selection@; color: white; }
+
+.view, treeview.view, textview text, iconview { background: @view; color: white; border: none; }
+treeview.view { -GtkTreeView-vertical-separator: 16; border-color: transparent; }
+treeview.view:hover { background: @low; }
+treeview.view:selected, treeview.view:selected:focus { background: #48484b; color: white; }
+treeview.view header button, treeview.view header button:hover { min-height: 20px; font-size: 13px; padding: 6px 8px; border-radius: 0; background: @view; color: @second; border: none; font-weight: 500; }
+
+list, .sidebar, stacksidebar, placessidebar { background: @window; border: none; }
+.sidebar row, placessidebar row, row { min-height: @rowHeight@px; border-radius: @rowRadius@px; margin: 0 8px; padding: 0 4px; color: white; }
+.sidebar row:hover, row:hover { background: @low; }
+.sidebar row:selected, row:selected, .sidebar row:selected:hover { background: @middle; color: white; }
+separator, paned > separator { background: transparent; min-width: 1px; min-height: 1px; border: none; }
+
+menu, .menu, popover.background, .context-menu { background: @popup; border: none; border-radius: @menuRadius@px; padding: 6px; box-shadow: none; }
+menuitem, modelbutton.flat { min-height: 28px; padding: 6px 12px; border-radius: 9px; }
+menuitem:hover, modelbutton.flat:hover { background: @middle; color: white; box-shadow: none; }
+
+switch { min-width: 46px; min-height: 26px; border: none; border-radius: 99px; background: alpha(white, 0.28); font-size: 0; }
+switch:checked { background: white; }
+switch slider { min-width: 20px; min-height: 20px; margin: 3px; border: none; border-radius: 99px; background: white; box-shadow: none; }
+switch:checked slider { background: #282829; }
+check, radio { min-width: 20px; min-height: 20px; border: none; background: @high; color: @mainText@; box-shadow: none; }
+check { border-radius: 6px; }
+check:checked, radio:checked, check:indeterminate { background: white; color: @mainText@; }
+
+scrollbar { background: transparent; border: none; }
+scrollbar slider { min-width: 5px; min-height: 40px; border: 3px solid transparent; border-radius: 99px; background: alpha(white, 0.28); background-clip: padding-box; }
+scale trough, progressbar trough { min-height: 5px; border: none; border-radius: 99px; background: alpha(white, 0.28); }
+scale highlight, progressbar progress { min-height: 5px; border: none; border-radius: 99px; background: white; }
+scale slider { min-width: 22px; min-height: 22px; border: none; border-radius: 99px; background: white; box-shadow: none; }
+tooltip, tooltip.background { background: @popup; border: none; border-radius: @rowRadius@px; }
+infobar > revealer > box { background: @popup; border: none; }
+combobox button { border-radius: 99px; }
