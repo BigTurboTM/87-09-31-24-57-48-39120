@@ -12,11 +12,12 @@ Type=exec
 ExecStart=/usr/libexec/thor/android-setup
 Nice=19
 IOSchedulingClass=idle
-# Without a connection or enough space, it looks again later.
+# Without a connection or enough space, it looks again later. Soon at first, as the clock
+# may still be wrong right after the first connection, and no server is trusted then.
 Restart=on-failure
 RestartPreventExitStatus=3
-RestartSec=30
-RestartSteps=5
+RestartSec=5
+RestartSteps=7
 RestartMaxDelaySec=10min
 
 [Install]

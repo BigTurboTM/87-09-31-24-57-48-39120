@@ -17,6 +17,9 @@ ExecStartPre=-/usr/bin/install -CDm 0644 /usr/share/thor/android-prompts.so /var
 ExecStartPre=-/usr/bin/install -CDm 0644 -t /var/lib/waydroid/overlay/system/product/overlay /usr/share/thor/thor-look-android.apk /usr/share/thor/thor-look-systemui.apk
 # Android starts without this too, but hangs in places.
 ExecStartPre=-/usr/libexec/thor/android-manifest
+# Nobody sees Android's startup animation, but every start waits until it has played.
+# Here and not in android-setup, for the Thors that have Android already.
+ExecStartPre=-/usr/bin/sh -c 'cd /var/lib/waydroid && { grep -q "^debug.sf.nobootanimation=" waydroid_base.prop || echo debug.sf.nobootanimation=1 >>waydroid_base.prop; }'
 ExecStart=/usr/libexec/thor/android-windows
 # Home and Back are the controller's own again.
 ExecStopPost=/usr/libexec/thor/android-windows stopped
