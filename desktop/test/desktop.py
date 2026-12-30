@@ -320,25 +320,11 @@ def login():
                                env=os.environ | {"LIBGL_ALWAYS_SOFTWARE": "1"},
                                stdout=open(RESULTS / "login.log", "w", encoding="utf-8"), stderr=subprocess.STDOUT)
     window = lambda: [w for w in windows() if w["pid"] == greeter.pid]
-    if wait("the login screen opens", lambda: len(window()) == 2, 30):
-        # It has a window for each screen, here both on the top one, and asks for the PIN only in one that
-        # fills it. They also ask to fill the screen and for the focus themselves, at any moment, and niri's
-        # action only switches between the two sizes. So look before each step.
-        one = window()[0]["id"]
-
-        def filled():
-            now = next(w for w in window() if w["id"] == one)
-            action = None
-            if not now["is_focused"]:
-                action = "focus-window"
-            elif now["layout"]["window_size"] != [853, 480]:
-                action = "fullscreen-window"
-            if action:
-                subprocess.run(["niri", "msg", "action", action, "--id", str(one)], check=False)
-            time.sleep(2)
-            return not action
-
-        wait("it fills the screen in front", filled, 30)
+    if wait("the login screen opens", window, 30):
+        # It opens a window for each screen, and each then fills its screen by itself.
+        full = lambda: next((w for w in window() if w["layout"]["window_size"] == [853, 480]), None)
+        if one := wait("it fills the top screen", full, 20):
+            subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(one["id"])], check=False)
         time.sleep(3)
         # 1, 2, delete, 0
         for x, y in ((342, 159), (427, 159), (511, 321), (427, 321)):
