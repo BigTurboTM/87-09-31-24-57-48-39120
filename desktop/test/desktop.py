@@ -70,6 +70,9 @@ def picture(name):
     print(f"      {name}: {shown}, windows: {[w['app_id'] for w in windows()]}", flush=True)
     for screen, output in (("top", TOP), ("bottom", BOTTOM)):
         subprocess.run(["grim", "-c", "-t", "jpeg", "-q", "88", "-o", output, RESULTS / f"{name}-{screen}.jpg"], check=False)
+    if name.startswith("4-top-keyboard"):
+        shot = subprocess.run(["grim", "-c", "-t", "jpeg", "-q", "80", "-o", TOP, "-"], capture_output=True, check=False)
+        print(f"PICTURE {name} {base64.b64encode(shot.stdout).decode()}", flush=True)
 
 
 def touch(screen, x0, y0, x1=None, y1=None, seconds=0.08, fingers=1, pause=0.6):
