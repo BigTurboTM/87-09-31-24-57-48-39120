@@ -1,53 +1,87 @@
-const grid = document.getElementById("grid");
+import {allTabs, goTo, here, isGrid, showOther} from "./both.js";
+import {getPicture} from "./pictures.js";
+
+const grid = document.getElementById("grid"), kinds = document.getElementById("kinds");
 const add = (parent, tag, name, more = {}) =>
     parent.appendChild(Object.assign(document.createElement(tag), {className: name, ...more}));
 
-const me = await chrome.tabs.getCurrent();
-const tabs = (await chrome.tabs.query({windowId: me.windowId})).filter(tab => tab.id !== me.id);
-const last = Math.max(...tabs.map(tab => tab.lastAccessed));
-const pictures = await chrome.storage.session.get(tabs.map(tab => String(tab.id)));
-
 // The worker closes this tab as soon as another one is in front.
-const go = card => chrome.tabs.update(card.tab, {active: true});
-const back = () => grid.firstElementChild && go(grid.querySelector(".current"));
+const back = () => grid.querySelector(".current .open")?.click();
 
-function show(tab) {
-    const card = add(grid, "div", "card", {tab: tab.id});
-    const open = add(card, "button", "open", {onclick: () => go(card)});
+async function show(tab, picture) {
+    const card = add(grid, "div", "card");
+    card.dataset.tab = tab.id;
+    const open = add(card, "button", "open", {onclick: () => goTo(tab)});
     const title = add(open, "div", "title");
     const icon = new URL(chrome.runtime.getURL("/_favicon/"));
-    icon.search = new URLSearchParams({pageUrl: tab.url || tab.pendingUrl || "", size: 64});
+    if (tab.url === "chrome://newtab/") icon.pathname = "/incognito.svg";
+    else icon.search = new URLSearchParams({pageUrl: tab.url || tab.pendingUrl || "", size: 64});
     add(title, "img", "", {src: icon, alt: ""});
     add(title, "span", "", {textContent: tab.title || "New tab"});
-    const picture = add(open, "div", "picture");
-    if (pictures[tab.id]) picture.style.backgroundImage = `url(${pictures[tab.id]})`;
-    else add(picture, "img", "", {src: icon, alt: ""});
-    const close = add(card, "button", "close", {ariaLabel: "Close", tabIndex: -1});
-    close.innerHTML = '<svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg>';
-    close.onclick = async () => {
-        const next = card.nextElementSibling ?? card.previousElementSibling;
-        await chrome.tabs.remove(tab.id);
-        card.remove();
-        if (card.classList.contains("current")) next?.classList.add("current");
-        next?.querySelector(".open").focus();
-    };
-    return card;
+    const place = add(open, "div", "picture");
+    if (picture) place.style.backgroundImage = `url(${picture})`;
+    else add(place, "img", "", {src: icon, alt: ""});
+    const close = add(card, "button", "close", {ariaLabel: "Close", tabIndex: -1, onclick: () => chrome.tabs.remove(tab.id)});
+    close.innerHTML = '<svg viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8"/></svg>';
 }
 
-for (const tab of tabs) {
-    const card = show(tab);
-    if (tab.lastAccessed !== last) continue;
-    card.classList.add("current");
-    card.querySelector(".open").focus({focusVisible: false});
+// Tabs also change while the other kind is in front.
+async function draw() {
+    const tabs = (await allTabs()).filter(tab => !isGrid(tab));
+    const pictures = await Promise.all(tabs.map(tab => getPicture(tab.id)));
+    const cards = [...grid.children];
+    // Without the card that had the focus, the next one gets it.
+    const at = cards.findIndex(card => card.contains(document.activeElement));
+    const focus = [...cards.slice(at), ...cards.slice(0, Math.max(at, 0)).reverse()].map(card => card.dataset.tab);
+    const first = !cards.length, {scrollTop} = grid;
+    grid.replaceChildren();
+    tabs.forEach((tab, index) => show(tab, pictures[index]));
+    const last = tabs.reduce((one, two) => one?.lastAccessed > two.lastAccessed ? one : two, undefined);
+    const find = id => grid.querySelector(`[data-tab="${id}"]`);
+    const current = last && find(last.id);
+    current?.classList.add("current");
+    grid.scrollTop = scrollTop;
+    if (first) current?.scrollIntoView({block: "center"});
+    const next = first ? current : at < 0 ? undefined : focus.map(find).find(Boolean);
+    next?.querySelector(".open").focus({focusVisible: false, preventScroll: true});
 }
-grid.querySelector(".current")?.scrollIntoView({block: "center"});
+let waiting;
+const drawSoon = () => {
+    clearTimeout(waiting);
+    waiting = setTimeout(draw, 50);
+};
+await draw();
+chrome.tabs.onCreated.addListener(drawSoon);
+chrome.tabs.onRemoved.addListener(drawSoon);
+chrome.tabs.onUpdated.addListener((id, change) => (change.title || change.favIconUrl) && drawSoon());
 
-for (const button of document.querySelectorAll("nav button"))
+for (const button of document.querySelectorAll("[data-open]"))
+    button.onclick = () => chrome.tabs.create({url: button.dataset.open});
+
+// A tap on the other kind of tabs shows those, and a tap on this kind opens a new one.
+const choose = kind => {
+    for (const button of kinds.children) {
+        const chosen = button.dataset.kind === kind;
+        const words = button.dataset.kind === "normal" ? "tab" : "incognito tab";
+        button.classList.toggle("chosen", chosen);
+        button.ariaLabel = chosen ? `New ${words}` : `Show ${words}s`;
+    }
+};
+choose(here);
+document.documentElement.classList.add(here);
+for (const button of kinds.children)
     button.onclick = async () => {
-        const {open} = button.dataset;
-        if (open !== "private") return chrome.tabs.create(open ? {url: open} : {});
-        await chrome.windows.create({incognito: true});
-        await back();
+        const {kind} = button.dataset;
+        if (kinds.inert) return;
+        if (kind === here) return chrome.tabs.create({});
+        kinds.inert = true;
+        choose(kind);
+        await showOther();
+        // This grid is behind the other one now.
+        setTimeout(() => {
+            choose(here);
+            kinds.inert = false;
+        }, 500);
     };
 
 // The gamepad's arrows go to the nearest button in their direction.

@@ -42,6 +42,7 @@ unpack() { # <version> <checksum> <directory>
     rm -f "$app/chromedriver"
     cp "$work/helium/usr/share/applications/helium.desktop" "$app/"
     [[ -x $app/helium && -x $app/helium-wrapper && -f $app/product_logo_256.png ]] || die "Helium's package looks different now"
+    python3 -I "$here/helium-icon.py" "$app/helium"
     chmod -R a+rX,go-w "$app"
 }
 

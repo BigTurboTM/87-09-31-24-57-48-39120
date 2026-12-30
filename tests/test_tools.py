@@ -513,6 +513,45 @@ class HeliumTest(Case):
         self.assertEqual(extensions["pinned_extensions"], [name])
         self.assertEqual(list(extensions["settings"]), [name])
 
+        self.assertEqual(json.loads((ours / "preferences.json").read_text())["homepage"], f"chrome-extension://{name}/button")
+
+    def test_an_older_profile_gets_the_buttons(self):
+        ours = json.loads((REPO / "rootfs/usr/share/thor/helium/preferences.json").read_text())
+        text = (REPO / "rootfs/usr/libexec/thor/helium-buttons").read_text()
+        tool = self.put("helium-buttons", text.replace("/usr/share/thor/helium", str(REPO / "rootfs/usr/share/thor/helium")), 0o755)
+
+        def bring(settings, name):
+            path = self.put(f"{name}/Default/Preferences", json.dumps(settings))
+            self.assertEqual(self.run_tool(tool, str(self.root / name)).returncode, 0)
+            self.assertTrue((self.root / name / "Thor buttons").exists())
+            return json.loads(path.read_text())
+
+        old = {"browser": {"show_home_button": False}, "helium": {"browser": {"show_menu_button": False, "layout": 2}}}
+        new = bring(old, "old")
+        self.assertEqual(new["homepage"], ours["homepage"])
+        self.assertTrue(new["browser"]["show_home_button"])
+        self.assertEqual(new["helium"]["browser"], {"show_menu_button": True, "show_extensions_button": False, "layout": 2})
+        # The user's own home button stays, and so do the extensions with the old tab button.
+        new = bring(old | {"homepage": "https://example.org"}, "own")
+        self.assertEqual(new["homepage"], "https://example.org")
+        self.assertNotIn("show_extensions_button", new["helium"]["browser"])
+
+    def test_the_home_button_shows_tabs(self):
+        tool = REPO / "build/helium-icon.py"
+        icon = runpy.run_path(str(tool))
+        house, is_number = icon["HOUSE"], icon["is_number"]
+        codes = {name: number for number, name in enumerate(sorted({part for part in house if not is_number(part)}))}
+        house = b"".join(struct.pack("<f", float(part)) if is_number(part) else struct.pack("<I", codes[part]) for part in house)
+        program = self.root / "program"
+        program.write_bytes(b"before" + house + b"after")
+        self.assertEqual(self.run_tool(tool, str(program)).returncode, 0)
+        changed = program.read_bytes()
+        self.assertEqual((len(changed), changed[:6], changed[-5:]), (len(house) + 11, b"before", b"after"))
+        self.assertNotIn(house, changed)
+        # Another house stays, and only a warning says so.
+        self.assertIn("::warning::", self.run_tool(tool, str(program)).stdout)
+        self.assertEqual(program.read_bytes(), changed)
+
     def test_one_grey(self):
         """niri only makes the exact color of Helium's theme see-through."""
         css = (REPO / "rootfs/usr/share/themes/ThorHelium/gtk-3.0/gtk.css").read_text()

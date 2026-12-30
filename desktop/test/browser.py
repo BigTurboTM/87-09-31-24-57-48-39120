@@ -27,7 +27,10 @@ await file.write('kiwi');await file.close();document.title='saved'}</script>"""
 loads = []
 PROFILE = HOME / ".config/net.imput.helium/Default/Preferences"
 # On the page, as parts of the top screen.
-TABS, FIRST_TAB, SECOND_TAB = (0.921, 0.056), (0.324, 0.3), (0.584, 0.3)
+TABS, FIRST_TAB, SECOND_TAB = (0.206, 0.063), (0.324, 0.3), (0.584, 0.3)
+CLOSE_FIRST = (0.422, 0.17)
+# The switch between the kinds of tabs. The chosen one is wider.
+SHOW_NORMAL, SHOW_INCOGNITO, NEW_INCOGNITO = (0.852, 0.904), (0.938, 0.904), (0.926, 0.904)
 FIELD, FILE, LINK, SAVE = (0.35, 0.35), (0.75, 0.35), (0.3, 0.68), (0.75, 0.65)
 
 
@@ -44,7 +47,13 @@ class Page(http.server.BaseHTTPRequestHandler):
 
 
 def browser():
-    return next((w for w in windows() if w["app_id"] == "helium"), None)
+    return next((w for w in windows() if w["app_id"] == "helium" and not w["layout"]["is_behind_tab"]), None)
+
+
+def places():
+    """How many windows Helium has, and on how many places."""
+    layouts = [w["layout"] for w in windows() if w["app_id"] == "helium"]
+    return len(layouts), sum(not layout["is_behind_tab"] for layout in layouts)
 
 
 def title():
@@ -103,6 +112,31 @@ def main():
     touch("top", *TABS, pause=2)
     touch("top", *FIRST_TAB, pause=2)
     wait("and back", lambda: "/ up" in title(), 5)
+
+    touch("top", *TABS, pause=2)
+    touch("top", *SHOW_INCOGNITO, pause=3)
+    wait("incognito tabs have a window in the same place", lambda: places() == (2, 1) and title().startswith("Tabs"), 5)
+    touch("top", *NEW_INCOGNITO, pause=2)
+    wait("another tap opens an incognito tab", lambda: "Incognito" in title(), 5)
+    touch("top", *TABS, pause=2)
+    touch("top", *NEW_INCOGNITO, pause=2)
+    touch("top", *TABS, pause=2)
+    picture("browser-7-incognito")
+    touch("top", *SECOND_TAB, pause=2)
+    wait("and one more, in the same window", lambda: "Incognito" in title() and places() == (2, 1), 5)
+    touch("top", *TABS, pause=2)
+    touch("top", *SHOW_NORMAL, pause=2)
+    picture("browser-8-normal")
+    touch("top", *FIRST_TAB, pause=2)
+    wait("the switch goes back to the normal tabs", lambda: "/ up" in title() and places() == (2, 1), 5)
+    touch("top", *TABS, pause=2)
+    touch("top", *SHOW_INCOGNITO, pause=2)
+    touch("top", *CLOSE_FIRST, pause=1)
+    touch("top", *CLOSE_FIRST, pause=1)
+    picture("browser-9-no-incognito")
+    touch("top", *SHOW_NORMAL, pause=2)
+    touch("top", *FIRST_TAB, pause=2)
+    wait("without incognito tabs, their window is gone", lambda: "/ up" in title() and places() == (1, 1), 5)
 
     touch("top", *FIELD, pause=1.2)
     for letter in "etu":

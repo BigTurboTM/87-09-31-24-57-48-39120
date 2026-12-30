@@ -345,7 +345,7 @@ Singleton {
   function windowsInOrder() {
     const spaces = Shell.NiriMsg.workspaces.filter(w => w.output === targetName);
     const place = w => [spaces.find(space => space.id === w.workspaceId).idx].concat(w.layout?.pos_in_scrolling_layout ?? [999, w.id]);
-    return Object.values(Shell.NiriMsg._windows).filter(w => spaces.some(space => space.id === w.workspaceId))
+    return Object.values(Shell.NiriMsg._windows).filter(w => !w.layout?.is_behind_tab && spaces.some(space => space.id === w.workspaceId))
         .map(w => ({id: w.id, place: place(w)}))
         .sort((a, b) => a.place[0] - b.place[0] || a.place[1] - b.place[1] || a.place[2] - b.place[2])
         .map(w => w.id);

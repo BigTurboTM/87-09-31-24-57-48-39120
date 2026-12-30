@@ -1,0 +1,16 @@
+diff --git a/shell/NiriMsg.qml b/shell/NiriMsg.qml
+index b3ae690..47aa7e8 100644
+--- a/shell/NiriMsg.qml
++++ b/shell/NiriMsg.qml
+@@ -390,8 +390,9 @@ Singleton {
+ 
+     const list = [];
+     for (const id in _windows) {
+-        // An Android prompt is only there until it is answered.
+-        if (_windows[id].appId !== "waydroid.prompt") list.push(_windows[id]);
++        // An Android prompt is only there until it is answered. A window behind another one
++        // in the same place, like Helium's for incognito, is no other window to the user.
++        if (_windows[id].appId !== "waydroid.prompt" && !_windows[id].layout?.is_behind_tab) list.push(_windows[id]);
+     }
+     list.sort(_compareWindows);
+ 

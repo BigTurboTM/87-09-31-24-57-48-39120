@@ -15,7 +15,7 @@ git init -q "$work"
 cd "$work"
 git fetch -q --depth 1 https://github.com/bflycomputer/pond-interface "$POND_COMMIT"
 git checkout -q FETCH_HEAD
-git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones,pond-wallpapers,pond-look,pond-files,pond-ask,pond-windows}.patch
+git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones,pond-wallpapers,pond-look,pond-files,pond-ask,pond-windows,pond-tabs}.patch
 
 find . -name __pycache__ -prune -exec rm -r {} +
 rm wallpaper/included/*.jpg
@@ -86,6 +86,14 @@ cat >>"$pond/config/niri/shell/config.kdl" <<'END'
 window-rule {
     match app-id="^helium$"
     glass-bars color="#18181aab" height=41
+    // Incognito tabs have a window of their own. It takes the place of the other one, so they look like one.
+    default-column-display "tabbed"
+    open-over-own-app true
+    tab-indicator {
+        active-color "transparent"
+        inactive-color "transparent"
+        urgent-color "transparent"
+    }
     background-effect {
         blur true
         xray true
