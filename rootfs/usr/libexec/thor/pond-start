@@ -21,19 +21,7 @@ turn_screens() {
     done
 }
 
-# The shell starts it when a window covers our own keyboard on the bottom screen.
-prepare_keyboard() {
-    local schema=com.gitlab.CalcProgrammer1.Wheekboard
-
-    # thor-screen moves it while the bottom screen is off.
-    if [[ -n "${ARMADA_VIRTUAL_KEYBOARD_CONNECTOR:-}" ]]; then
-        gsettings set "$schema" preferred-display "$ARMADA_VIRTUAL_KEYBOARD_CONNECTOR"
-    fi
-    gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true
-}
-
 turn_screens
-prepare_keyboard
 systemctl --user --no-block start thor-desktop-pad.service
 systemctl --user --no-block start thor-update-check.timer
 # Does nothing before Android is set up.

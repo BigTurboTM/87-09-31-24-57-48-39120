@@ -48,6 +48,10 @@ public:
     // The place of the first word in alphabetical order that is not before this text
     int placeOf(const QByteArray& text) const;
     int atPlace(int place) const { return m_Alphabet[place]; }
+    // How likely the words from one place in alphabetical order to before another are anywhere, together
+    double shareOfPlaces(int from, int to) const;
+    // The same in a group
+    double shareOfPlaces(int group, int from, int to, double otherwise) const;
 
 private:
     int findIn(int group, int word) const;
@@ -58,6 +62,10 @@ private:
     double m_Total = 0;
     // The numbers of the words in alphabetical order
     std::vector<int> m_Alphabet;
+    // The place of each word there
+    std::vector<int> m_Places;
+    // How common the words before each place there are, together
+    std::vector<double> m_Sums;
 
     // The words that follow the word n are those from m_Starts[n] to m_Starts[n + 1], by number. Every
     // such pair is a group itself, for the words that follow both.

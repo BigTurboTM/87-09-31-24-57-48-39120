@@ -25,8 +25,6 @@ PanelWindow {
   WlrLayershell.namespace: "pond-ask"
   WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
   WlrLayershell.exclusionMode: ExclusionMode.Ignore
-  // Otherwise it would take the taps on the on-screen keyboard.
-  margins.bottom: Deck.Keyboard.height
   // What is below gets the taps while this fades out.
   mask: open ? null : nothing
   Region { id: nothing }
@@ -71,8 +69,12 @@ PanelWindow {
   Rectangle {
     id: card
     objectName: "ask"
-    readonly property real room: root.width - 40
+    // Beside the small keyboard, which is opened after this and so is above it.
+    readonly property real beside: Deck.Keyboard.shown ? Deck.Keyboard.width * root.width / 853 : 0
+    readonly property real room: root.width - beside - 40
     anchors.centerIn: parent
+    anchors.horizontalCenterOffset: (Deck.Keyboard.left ? beside : -beside) / 2
+    Behavior on anchors.horizontalCenterOffset { NumberAnimation { duration: Shell.Look.moveTime; easing.type: Shell.Look.ease } }
     width: Math.min(320, room)
     height: parts.height + 40
     radius: Shell.Look.panelRadius

@@ -75,6 +75,12 @@ WordModel::WordModel(const QByteArray& data)
         m_Alphabet.push_back(i);
     }
     std::sort(m_Alphabet.begin(), m_Alphabet.end(), [this](int a, int b) { return m_Words.at(a) < m_Words.at(b); });
+    m_Places.assign(words, -1);
+    m_Sums.assign(1, 0);
+    for (int number : m_Alphabet) {
+        m_Places[number] = m_Sums.size() - 1;
+        m_Sums.push_back(m_Sums.back() + m_Counts[number]);
+    }
 }
 
 int WordModel::findIn(int group, int word) const
@@ -109,4 +115,25 @@ int WordModel::placeOf(const QByteArray& text) const
 {
     return std::lower_bound(m_Alphabet.begin(), m_Alphabet.end(), text,
                             [this](int number, const QByteArray& text) { return m_Words.at(number) < text; }) - m_Alphabet.begin();
+}
+
+double WordModel::shareOfPlaces(int from, int to) const
+{
+    return (m_Sums[to] - m_Sums[from]) / (m_Total + k_More);
+}
+
+double WordModel::shareOfPlaces(int group, int from, int to, double otherwise) const
+{
+    if (group == k_Unknown || m_Starts[group] == m_Starts[group + 1]) {
+        return otherwise;
+    }
+    double sum = 0;
+    for (int at = m_Starts[group]; at < m_Starts[group + 1]; at++) {
+        const int place = m_Places[m_Followers[at]];
+        if (place >= from && place < to) {
+            sum += count(m_FollowerCounts[at]);
+        }
+    }
+    const int different = m_Starts[group + 1] - m_Starts[group];
+    return (sum + different * otherwise) / (m_Totals[group] + different);
 }

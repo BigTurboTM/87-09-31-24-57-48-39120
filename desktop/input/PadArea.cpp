@@ -33,6 +33,8 @@ constexpr qreal swipeJump = 11;
 // In units, like all sizes here.
 constexpr qreal margin = 1.8, keyGap = 1, sideWidth = 13, keyRadius = 2.1;
 // Keys with a name instead of a character are a little darker.
+// The small keyboard's edges, above its bar, down to its letters, and right of its bar for a button.
+constexpr qreal smallEdge = 1.5, smallTop = 3.4, smallLetters = 11, smallRight = 9.6;
 constexpr float keyStrength = 1.05f, namedKeyStrength = .85f;
 // How far one of 120 parts of a wheel click goes, so that the page follows the fingers.
 constexpr qreal wheelPart = InputSink::wheelClick / 120;
@@ -78,7 +80,7 @@ int toLinux(int vk) {
 
 } // namespace
 
-PadArea::PadArea(QQuickItem *parent) : QQuickItem(parent), m_keyboard(this), m_trackpad(this) {
+PadArea::PadArea(QQuickItem *parent) : QQuickItem(parent), m_keyboard(this), m_trackpad(this), m_field(TextField::shared()) {
     // Otherwise Qt drops all but the last of a finger's moves between two pictures. If one
     // takes long, a swipe looks like a jump then, and a letter is lost if the panel missed
     // a lift. Qt reads this at the first touch.
@@ -94,29 +96,25 @@ PadArea::PadArea(QQuickItem *parent) : QQuickItem(parent), m_keyboard(this), m_t
 }
 
 PadArea::~PadArea() {
-    // It still says that the text field is left, when the corrections are gone.
-    m_field.disconnect(this);
+    m_field->disconnect(this);
+    m_field->setWatching(this, false);
     releaseAll();
     // What was typed is learned once it's over.
     forgetText();
 }
 
 void PadArea::componentComplete() {
-    m_memory = std::make_unique<TypingMemory>(
+    m_memory = TypingMemory::shared(
         m_words, QFileInfo(m_words).path() + "/word-model-en.bin",
         QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/pond-interface/learned-words.json");
-    m_corrections = std::make_unique<Corrections>(&m_keyboard, m_memory.get());
+    m_corrections = std::make_unique<Corrections>(&m_keyboard, m_memory.get(), m_name);
     m_corrections->setTextCheck([this](const QByteArray &text) {
         using Result = Corrections::CheckResult;
-        return !m_field.isKnown() ? Result::Unknown : m_field.before().endsWith(text) ? Result::Same : Result::Different;
+        return !m_readsText || !m_field->isKnown() ? Result::Unknown : m_field->before().endsWith(text) ? Result::Same : Result::Different;
     });
     connect(m_corrections.get(), &Corrections::changed, this, &PadArea::arrangeSuggestions);
-    connect(&m_field, &TextField::entered, this, [this]() {
-        m_corrections->setEnabled(m_corrects && !m_field.isSecret());
-        if (m_field.isActive())
-            emit textFieldEntered();
-    });
-    m_corrections->setEnabled(m_corrects);
+    connect(m_field.get(), &TextField::entered, this, &PadArea::readField);
+    readField();
     QQuickItem::componentComplete();
     arrange();
 }
@@ -172,12 +170,22 @@ void PadArea::setCorrects(bool corrects) {
     m_corrects = corrects;
     forgetText();
     if (m_corrections)
-        m_corrections->setEnabled(m_corrects && !m_field.isSecret());
+        m_corrections->setEnabled(m_corrects && !(m_readsText && m_field->isSecret()));
 }
 
 void PadArea::setReadsText(bool reads) {
+    if (m_readsText == reads)
+        return;
     m_readsText = reads;
-    m_field.setWatching(reads);
+    m_field->setWatching(this, reads);
+    if (m_corrections)
+        readField();
+}
+
+void PadArea::readField() {
+    m_corrections->setEnabled(m_corrects && !(m_readsText && m_field->isSecret()));
+    if (m_readsText && m_field->isActive())
+        emit textFieldEntered();
 }
 
 // Layout
@@ -195,6 +203,14 @@ void PadArea::setLettersHidden(bool hidden) {
     m_lettersHidden = hidden;
     releaseAll();
     forgetText();
+    arrange();
+}
+
+void PadArea::setSmall(bool small) {
+    if (m_small == small)
+        return;
+    m_small = small;
+    releaseAll();
     arrange();
 }
 
@@ -274,8 +290,18 @@ void PadArea::arrange() {
     m_slots.clear();
     m_keyMaps.clear();
 
-    const qreal gap = keyGap * u, edge = margin * u;
+    const qreal gap = keyGap * u, edge = (m_small ? smallEdge : margin) * u;
     const QRectF area = QRectF(0, 0, width(), height()).adjusted(edge, edge, -edge, -edge);
+    if (m_small) {
+        m_trackpadBounds = QRectF();
+        m_lettersBounds = area.adjusted(0, smallLetters * u - edge, 0, 0);
+        m_barBounds = QRectF(area.left(), smallTop * u, width() - smallRight * u - edge, (smallLetters - smallTop) * u - gap / 2);
+        if (m_symbols)
+            arrangeRow(PadLayout::smallSymbolRow(), std::exchange(m_barBounds, QRectF()), gap);
+        arrangeRows(PadLayout::rows(m_symbols), m_lettersBounds, gap);
+        finishArranging();
+        return;
+    }
     const QRectF strip(area.left(), area.top(), area.width(), area.height() * PadLayout::k_StripShare);
     const qreal left = arrangeColumns(PadLayout::stripLeft(), strip, gap);
     const auto actions = m_hasActions ? PadLayout::stripRight() : QList<QList<const PadKey *>>();
@@ -294,12 +320,22 @@ void PadArea::arrange() {
             arrangeRow(*row, first, gap);
         else if (!m_digits)
             m_barBounds = first;
-        qreal top = first.bottom() + gap;
-        for (const auto &row : rows) {
-            arrangeRow(row, QRectF(area.left(), top, area.width(), rowHeight), gap);
-            top += rowHeight + gap;
-        }
+        arrangeRows(rows, m_lettersBounds.adjusted(0, first.height() + gap, 0, 0), gap);
     }
+    // As large as what the light on it is worked out at.
+    m_bend = Reflection::bend(QSize(96, qBound(8, qRound(96 * height() / width()), 240)), size() / u, topShare());
+    finishArranging();
+}
+
+void PadArea::finishArranging() {
+    const qreal u = unit();
+    QHash<char, QRectF> letters;
+    for (const Slot &slot : std::as_const(m_slots)) {
+        const char c = slot.key->character(false);
+        if (c >= 'a' && c <= 'z')
+            letters.insert(c, QRectF(slot.bounds.topLeft() / u, slot.bounds.size() / u));
+    }
+    m_corrections->aim().place(letters);
 
     for (const Slot &slot : std::as_const(m_slots)) {
         QVariantMap map = toMap(slot.bounds);
@@ -311,9 +347,6 @@ void PadArea::arrange() {
         map["shiftedSymbol"] = swiped ? swiped->shiftedLabel : QString();
         m_keyMaps.append(map);
     }
-    // As large as what the light on it is worked out at.
-    m_bend = Reflection::bend(QSize(96, qBound(8, qRound(96 * height() / width()), 240)), size() / u, topShare());
-
     polish();
     emit arranged();
     showPressed();
@@ -321,6 +354,9 @@ void PadArea::arrange() {
 }
 
 void PadArea::updatePolish() {
+    // The small one draws its keys itself.
+    if (m_small)
+        return;
     QList<GlassShape::Key> shapes;
     const auto add = [&](const QRectF &bounds, float strength, qreal radius) {
         shapes.append({QRectF(bounds.topLeft() * m_scale, bounds.size() * m_scale), strength, float(radius * m_scale)});
@@ -331,6 +367,14 @@ void PadArea::updatePolish() {
         add(pane, namedKeyStrength, m_paneRadius);
     m_shape = GlassShape::render((size() * m_scale).toSize(), shapes, unit() * m_scale, true);
     emit shaped();
+}
+
+void PadArea::arrangeRows(const QList<QList<PadLayout::Cell>> &rows, QRectF area, qreal gap) {
+    const qreal height = (area.height() - gap * (rows.size() - 1)) / rows.size();
+    for (const auto &row : rows) {
+        arrangeRow(row, QRectF(area.left(), area.top(), area.width(), height), gap);
+        area.setTop(area.top() + height + gap);
+    }
 }
 
 void PadArea::arrangeRow(const QList<PadLayout::Cell> &row, QRectF area, qreal gap) {
@@ -400,6 +444,13 @@ const PadKey *PadArea::keyAt(QPointF at) const {
     }
     // The bar above the digits stays empty.
     return m_digits && best > 2 * keyGap * unit() ? nullptr : nearest;
+}
+
+const PadKey *PadArea::aim(const PadKey *nearest, QPointF at) const {
+    const char c = nearest->character(false);
+    // A shortcut isn't a word.
+    return c < 'a' || c > 'z' || m_keyboard.isShortcut() ? nearest
+        : PadKey::get(QString(QLatin1Char(m_corrections->aim().choose(c, at / unit()))));
 }
 
 // Fingers
@@ -477,9 +528,13 @@ void PadArea::fingerDown(int id, QPointF at, qint64 time) {
         return;
     }
 
-    const PadKey *key = keyAt(at);
-    if (!key)
+    // The handle is there.
+    if (m_small && at.y() < smallTop * unit())
         return;
+    const PadKey *nearest = keyAt(at);
+    if (!nearest)
+        return;
+    const PadKey *key = aim(nearest, at);
     m_resting.insert(id, {at, at});
     if (key->kind == PadKey::Kind::Symbols) {
         m_symbols = !m_symbols;
@@ -499,6 +554,7 @@ void PadArea::fingerDown(int id, QPointF at, qint64 time) {
 
     Finger &finger = m_fingers[id] = Finger();
     finger.key = key;
+    finger.nearest = nearest;
     finger.landed = at;
     finger.still = std::make_unique<QTimer>();
     finger.still->setSingleShot(true);
@@ -531,6 +587,9 @@ void PadArea::type(Finger &finger, const PadKey *key) {
     if (finger.hold)
         finger.hold->stop();
     endLinger();
+    const char c = key->character(false);
+    if (key == finger.key && c >= 'a' && c <= 'z' && !m_keyboard.isShortcut())
+        m_corrections->touched(c, finger.landed / unit());
     m_corrections->beforeKey(key);
     m_keyboard.press(key);
     finger.typed = key;
@@ -570,6 +629,9 @@ void PadArea::follow(Finger &finger, QPointF at) {
     }
     if (swipe != finger.swipe) {
         finger.swipe = swipe;
+        // Nothing says which symbol is likely, so it's the one under the finger.
+        if (swipe > 0)
+            finger.key = finger.nearest;
         showPressed();
     }
 }

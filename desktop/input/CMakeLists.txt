@@ -18,7 +18,7 @@ endforeach()
 
 # What doesn't need a compositor, for the tests too.
 set(pad pad/padkey.cpp pad/padkeyboard.cpp pad/trackpad.cpp pad/typedtext.cpp pad/wordfixer.cpp pad/corrections.cpp
-    pad/learnedwords.cpp pad/textlearner.cpp pad/typingmemory.cpp pad/wordmodel.cpp pad/wordpredictor.cpp
+    pad/aim.cpp pad/learnedwords.cpp pad/textlearner.cpp pad/typingmemory.cpp pad/wordmodel.cpp pad/wordpredictor.cpp
     pad/reflection.cpp pad/glassshape.cpp)
 
 qt_add_qml_module(thor_input
@@ -28,7 +28,7 @@ qt_add_qml_module(thor_input
     SOURCES InputSink.h KeyReader.h VirtualInput.h VirtualInput.cpp KernelInput.h KernelInput.cpp Globals.h Globals.cpp TextField.h TextField.cpp PadArea.h PadArea.cpp
         FramePace.h FramePace.cpp Gamepad.h Gamepad.cpp
         GameWindow.h GameWindow.cpp SystemKey.h SystemKey.cpp ImageTexture.h ImageTexture.cpp ${pad}
-    QML_FILES PadView.qml
+    QML_FILES PadView.qml KeyLabel.qml WordBar.qml
 )
 qt_add_shaders(thor_input shaders PREFIX /thor/input BASE pad FILES pad/gather.frag pad/fall.frag pad/glass.frag)
 # For the first setup.
