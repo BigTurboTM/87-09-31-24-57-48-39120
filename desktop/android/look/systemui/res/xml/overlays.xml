@@ -1,0 +1,15 @@
+<!-- What replaces what. Without this list, Android would not take our names in the layouts for its own. -->
+<overlay>
+    <item target="layout/auth_container_view" value="@layout/auth_container_view"/>
+    <item target="layout/auth_credential_password_view" value="@layout/auth_credential_password_view"/>
+    <item target="dimen/biometric_dialog_animation_translation_offset" value="@dimen/biometric_dialog_animation_translation_offset"/>
+    <item target="id/background" value="@id/background"/>
+    <item target="id/panel" value="@id/panel"/>
+    <item target="id/biometric_scrollview" value="@id/biometric_scrollview"/>
+    <item target="id/layout" value="@id/layout"/>
+    <item target="id/title" value="@id/title"/>
+    <item target="id/subtitle" value="@id/subtitle"/>
+    <item target="id/description" value="@id/description"/>
+    <item target="id/lockPassword" value="@id/lockPassword"/>
+    <item target="id/error" value="@id/error"/>
+</overlay>

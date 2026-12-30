@@ -419,10 +419,10 @@ def login():
                                stdout=open(RESULTS / "login.log", "w", encoding="utf-8"), stderr=subprocess.STDOUT)
     window = lambda: [w for w in windows() if w["pid"] == greeter.pid]
     if wait("the login screen opens", window, 30):
-        # It opens one for each screen, in any order. Only the one in use is on top.
-        login = str(window()[0]["id"])
-        for action in ("focus-window", "fullscreen-window"):
-            subprocess.run(["niri", "msg", "action", action, "--id", login], check=False)
+        # It opens a window for each screen, and each then fills its screen by itself.
+        full = lambda: next((w for w in window() if w["layout"]["window_size"] == [853, 480]), None)
+        if one := wait("it fills the top screen", full, 20):
+            subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(one["id"])], check=False)
         time.sleep(3)
         # 1, 2, delete, 0
         for x, y in ((342, 159), (427, 159), (511, 321), (427, 321)):

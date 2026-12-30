@@ -1,0 +1,450 @@
+diff --git a/src/layout/floating.rs b/src/layout/floating.rs
+index 2139c84..2c38585 100644
+--- a/src/layout/floating.rs
++++ b/src/layout/floating.rs
+@@ -1,3 +1,4 @@
++use std::cell::RefCell;
+ use std::cmp::max;
+ use std::iter::zip;
+ use std::rc::Rc;
+@@ -10,6 +11,7 @@ use smithay::backend::renderer::gles::GlesRenderer;
+ use smithay::utils::{Logical, Point, Rectangle, Scale, Serial, Size};
+ 
+ use super::closing_window::{ClosingWindow, ClosingWindowRenderElement};
++use super::prompt::PromptGlass;
+ use super::scrolling::ColumnWidth;
+ use super::tile::{Tile, TileRenderElement, TileRenderSnapshot};
+ use super::workspace::{InteractiveResize, ResolvedSize};
+@@ -18,6 +20,7 @@ use super::{
+ };
+ use crate::animation::{Animation, Clock};
+ use crate::niri_render_elements;
++use crate::render_helpers::background_effect::BackgroundEffectElement;
+ use crate::render_helpers::renderer::NiriRenderer;
+ use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
+ use crate::render_helpers::xray::XrayPos;
+@@ -64,6 +67,9 @@ pub struct FloatingSpace<W: LayoutElement> {
+     /// What dims the screen.
+     prompt_dim_buffer: SolidColorBuffer,
+ 
++    /// The glass behind the prompts.
++    prompt_glass: RefCell<PromptGlass>,
++
+     /// View size for this space.
+     view_size: Size<f64, Logical>,
+ 
+@@ -85,6 +91,7 @@ niri_render_elements! {
+         Tile = TileRenderElement<R>,
+         ClosingWindow = ClosingWindowRenderElement,
+         PromptDim = SolidColorRenderElement,
++        PromptGlass = BackgroundEffectElement,
+     }
+ }
+ 
+@@ -227,6 +234,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
+             closing_windows: Vec::new(),
+             prompt_dim: None,
+             prompt_dim_buffer: SolidColorBuffer::new(view_size, [0., 0., 0., 1.]),
++            prompt_glass: RefCell::new(PromptGlass::new()),
+             view_size,
+             working_area,
+             scale,
+@@ -287,6 +295,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
+             self.prompt_dim = Some(Animation::new(self.clock.clone(), now, to, 0., config));
+         } else if to == 0. && self.prompt_dim.as_ref().is_some_and(Animation::is_done) {
+             self.prompt_dim = None;
++            self.prompt_glass.get_mut().clear();
+         }
+     }
+ 
+@@ -1161,16 +1170,34 @@ impl<W: LayoutElement> FloatingSpace<W> {
+         xray_pos: XrayPos,
+         push: &mut dyn FnMut(FloatingSpaceRenderElement<R>),
+     ) {
++        let mut pane = None;
+         for (tile, tile_pos) in self.tiles_with_render_positions() {
+             if tile.window().is_prompt() {
+                 let xray_pos = xray_pos.offset(tile_pos);
+                 tile.render(ctx.r(), tile_pos, xray_pos, false, &mut |elem| {
+                     push(elem.into())
+                 });
++                if pane.is_none() {
++                    pane = tile.window().prompt_pane().map(|(mut pane, blur)| {
++                        pane.geometry.loc += tile_pos;
++                        (pane, blur)
++                    });
++                }
+             }
+         }
+ 
+         if let Some(anim) = &self.prompt_dim {
++            let (pane, blur) = pane.unzip();
++            self.prompt_glass.borrow_mut().render(
++                ctx.as_gles(),
++                pane,
++                blur,
++                self.scale,
++                anim.clamped_value(),
++                xray_pos,
++                &mut |elem| push(elem.into()),
++            );
++
+             let elem = SolidColorRenderElement::from_buffer(
+                 &self.prompt_dim_buffer,
+                 Point::from((0., 0.)),
+diff --git a/src/layout/mod.rs b/src/layout/mod.rs
+index 76ea76c..40e341f 100644
+--- a/src/layout/mod.rs
++++ b/src/layout/mod.rs
+@@ -54,6 +54,7 @@ use workspace::{WorkspaceAddWindowTarget, WorkspaceId};
+ 
+ pub use self::monitor::MonitorRenderElement;
+ use self::monitor::{Monitor, WorkspaceSwitch};
++use self::prompt::PromptPane;
+ use self::workspace::{OutputId, Workspace};
+ use crate::animation::{Animation, Clock};
+ use crate::input::swipe_tracker::SwipeTracker;
+@@ -81,6 +82,7 @@ pub mod focus_ring;
+ pub mod insert_hint_element;
+ pub mod monitor;
+ pub mod opening_window;
++pub mod prompt;
+ pub mod scrolling;
+ pub mod shadow;
+ pub mod tab_indicator;
+@@ -156,6 +158,12 @@ pub trait LayoutElement {
+         false
+     }
+ 
++    /// The part of such a prompt that belongs on glass, relative to its window's geometry, and how
++    /// to blur what is behind it.
++    fn prompt_pane(&self) -> Option<(PromptPane, niri_config::Blur)> {
++        None
++    }
++
+     /// Returns the location of the element's buffer relative to the element's visual geometry.
+     ///
+     /// I.e. if the element has CSD shadows, its buffer location will have negative coordinates.
+diff --git a/src/layout/prompt.rs b/src/layout/prompt.rs
+new file mode 100644
+index 0000000..9048a66
+--- /dev/null
++++ b/src/layout/prompt.rs
+@@ -0,0 +1,210 @@
++//! The glass behind Android's own prompts.
++
++use std::sync::Arc;
++
++use niri_config::{BackgroundEffect as EffectConfig, CornerRadius, Liquid};
++use smithay::backend::renderer::gles::GlesRenderer;
++use smithay::utils::{Logical, Point, Rectangle, Scale, Size};
++
++use crate::render_helpers::background_effect::{
++    BackgroundEffect, BackgroundEffectElement, RenderParams,
++};
++use crate::render_helpers::xray::XrayPos;
++use crate::render_helpers::RenderCtx;
++use crate::utils::region::{TransformedRegion, ALPHA_MARKS};
++
++// Android's prompts are see-through, and these are their sizes. They have to be the same as in
++// desktop/android/look.
++
++/// What is around the sheet in its window, and the radius of its corners.
++const PROMPT_SHEET_MARGIN: f64 = 8.;
++const PROMPT_SHEET_RADIUS: f64 = 20.;
++/// The card in the middle of a prompt that fills Android's screen, and its radius.
++const PROMPT_CARD: (f64, f64) = (320., 184.);
++const PROMPT_CARD_RADIUS: f64 = 16.;
++
++/// The part of a prompt that is on glass.
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub struct PromptPane {
++    pub geometry: Rectangle<f64, Logical>,
++    pub radius: f64,
++    /// Whether Android fades it in and out, and not only moves it.
++    pub fades: bool,
++}
++
++impl PromptPane {
++    /// Finds it by what Android draws: `drawn` in a window of the size `window`.
++    pub fn new(window: Size<f64, Logical>, drawn: Rectangle<f64, Logical>) -> Option<Self> {
++        // Sizes are rounded on their way here.
++        if drawn.size.w >= window.w - 2. && drawn.size.h >= window.h - 2. {
++            let size = Size::from(PROMPT_CARD);
++            let loc = drawn.loc + (drawn.size - size).downscale(2.).to_point();
++            return Some(Self {
++                geometry: Rectangle::new(loc, size),
++                radius: PROMPT_CARD_RADIUS,
++                fades: true,
++            });
++        }
++
++        let margin = PROMPT_SHEET_MARGIN;
++        let size = drawn.size - Size::from((2. * margin, 2. * margin));
++        (size.w > 2. * PROMPT_SHEET_RADIUS && size.h > 2. * PROMPT_SHEET_RADIUS).then(|| Self {
++            geometry: Rectangle::new(drawn.loc + Point::from((margin, margin)), size),
++            radius: PROMPT_SHEET_RADIUS,
++            fades: false,
++        })
++    }
++
++    /// Describes it as a program does that asks for glass, in physical pixels.
++    fn region(&self, scale: f64, alpha: f64) -> TransformedRegion {
++        let size = self
++            .geometry
++            .size
++            .to_physical_precise_round::<_, i32>(scale);
++        let radius = (self.radius * scale).round() as i32;
++
++        let mut rects = vec![Rectangle::new(
++            Point::new(0, radius),
++            Size::new(size.w, size.h - 2 * radius),
++        )];
++        for row in 0..radius {
++            let r = f64::from(radius);
++            let up = r - f64::from(row) - 0.5;
++            let inset = (r - (r * r - up * up).sqrt()).round() as i32;
++            let row_size = Size::new(size.w - 2 * inset, 1);
++            rects.push(Rectangle::new(Point::new(inset, row), row_size));
++            let from_below = Point::new(inset, size.h - 1 - row);
++            rects.push(Rectangle::new(from_below, row_size));
++        }
++        rects.push(Rectangle::new(
++            Point::new(ALPHA_MARKS + size.w / 2, ALPHA_MARKS + size.h / 2),
++            Size::new((alpha * 100.).round() as i32, 1),
++        ));
++
++        TransformedRegion {
++            rects: Arc::new(rects),
++            scale: Scale::from(1. / scale),
++            offset: self.geometry.loc,
++        }
++    }
++}
++
++/// The glass, which stays for a moment when the prompt is gone.
++#[derive(Debug)]
++pub struct PromptGlass {
++    effect: BackgroundEffect,
++    /// What was drawn last: the pane, and how much of it showed in percent.
++    last: Option<(PromptPane, i32)>,
++}
++
++impl PromptGlass {
++    pub fn new() -> Self {
++        Self {
++            effect: BackgroundEffect::new(),
++            last: None,
++        }
++    }
++
++    pub fn clear(&mut self) {
++        self.last = None;
++    }
++
++    /// Draws the glass for `pane`, or where the last one was. `alpha` is how much of the dim
++    /// behind the prompt shows, from 0 to 1.
++    pub fn render(
++        &mut self,
++        ctx: RenderCtx<GlesRenderer>,
++        pane: Option<PromptPane>,
++        blur: Option<niri_config::Blur>,
++        scale: f64,
++        alpha: f64,
++        xray_pos: XrayPos,
++        push: &mut dyn FnMut(BackgroundEffectElement),
++    ) {
++        let is_gone = pane.is_none();
++        let Some(pane) = pane.or(self.last.map(|(pane, _)| pane)) else {
++            return;
++        };
++        let alpha = if pane.fades || is_gone { alpha } else { 1. };
++        let percent = (alpha.clamp(0., 1.) * 100.).round() as i32;
++        if percent == 0 {
++            return;
++        }
++
++        if let Some(blur) = blur {
++            self.effect.update_config(blur);
++        }
++        // It is over windows, which only a real copy of the screen has.
++        let config = EffectConfig {
++            blur: Some(true),
++            xray: Some(false),
++            liquid: Some(Liquid::Soft),
++            ..Default::default()
++        };
++        self.effect
++            .update_render_elements(CornerRadius::default(), config, true);
++        if self.last != Some((pane, percent)) {
++            self.effect.damage();
++            self.last = Some((pane, percent));
++        }
++
++        let params = RenderParams {
++            geometry: pane.geometry,
++            subregion: Some(pane.region(scale, alpha)),
++            clip: None,
++            scale,
++        };
++        self.effect.render(ctx, None, params, xray_pos, push);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// What the glass program gets to see.
++    fn shape(pane: PromptPane, alpha: f64) {
++        for scale in [1., 1.5, 2.25] {
++            let shapes = pane.region(scale, alpha).shapes();
++            assert_eq!(shapes.len(), 1);
++            let geometry = shapes[0].geometry;
++            assert!((geometry.loc.x - pane.geometry.loc.x).abs() < 0.01);
++            assert!((geometry.loc.y - pane.geometry.loc.y).abs() < 0.01);
++            assert!((geometry.size.w - pane.geometry.size.w).abs() < 1.);
++            assert!((geometry.size.h - pane.geometry.size.h).abs() < 1.);
++            assert!((shapes[0].radius.unwrap() - pane.radius).abs() < 0.7);
++            assert!((f64::from(shapes[0].alpha) - alpha).abs() < 0.01);
++        }
++    }
++
++    #[test]
++    fn finds_the_sheet() {
++        let window = Size::from((853., 480.));
++        let drawn = Rectangle::new((0., 290.).into(), (854., 190.).into());
++        let pane = PromptPane::new(window, drawn).unwrap();
++        assert_eq!(
++            pane.geometry,
++            Rectangle::new((8., 298.).into(), (838., 174.).into())
++        );
++        assert!(!pane.fades);
++        shape(pane, 1.);
++    }
++
++    #[test]
++    fn finds_the_card() {
++        let window = Size::from((853., 480.));
++        let pane = PromptPane::new(window, Rectangle::from_size(window)).unwrap();
++        assert_eq!(
++            pane.geometry,
++            Rectangle::new((266.5, 148.).into(), (320., 184.).into())
++        );
++        assert!(pane.fades);
++        shape(pane, 0.4);
++    }
++
++    #[test]
++    fn nothing_is_no_pane() {
++        let window = Size::from((853., 480.));
++        assert_eq!(PromptPane::new(window, Rectangle::default()), None);
++    }
++}
+diff --git a/src/utils/region.rs b/src/utils/region.rs
+index 49dd21c..ddf837a 100644
+--- a/src/utils/region.rs
++++ b/src/utils/region.rs
+@@ -31,7 +31,7 @@ pub struct Shape {
+ }
+ 
+ /// Where a region says how much of its shapes shows. See [`TransformedRegion::shapes()`].
+-const ALPHA_MARKS: i32 = -20000;
++pub const ALPHA_MARKS: i32 = -20000;
+ 
+ impl Shape {
+     /// Intersects damage with this shape. See [`TransformedRegion::filter_damage()`].
+diff --git a/src/window/mapped.rs b/src/window/mapped.rs
+index b240d1d..d7e690c 100644
+--- a/src/window/mapped.rs
++++ b/src/window/mapped.rs
+@@ -6,6 +6,7 @@ use niri_config::{Color, Config, CornerRadius, GradientInterpolation, WindowRule
+ use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
+ use smithay::backend::renderer::element::Kind;
+ use smithay::backend::renderer::gles::GlesRenderer;
++use smithay::backend::renderer::utils::RendererSurfaceStateUserData;
+ use smithay::desktop::space::SpaceElement as _;
+ use smithay::desktop::{PopupKind, PopupManager, Window};
+ use smithay::output::{self, Output};
+@@ -14,7 +15,10 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+ use smithay::reexports::wayland_server::Resource as _;
+ use smithay::utils::{Logical, Point, Rectangle, Scale, Serial, Size, Transform};
+-use smithay::wayland::compositor::{remove_pre_commit_hook, with_states, HookId, SurfaceData};
++use smithay::wayland::compositor::{
++    remove_pre_commit_hook, with_states, with_surface_tree_downward, HookId, SurfaceData,
++    TraversalAction,
++};
+ use smithay::wayland::seat::WaylandFocus;
+ use smithay::wayland::shell::xdg::{
+     SurfaceCachedState, ToplevelCachedState, ToplevelConfigure, ToplevelSurface,
+@@ -24,6 +28,7 @@ use wayland_backend::server::Credentials;
+ 
+ use super::{ResolvedWindowRules, WindowRef};
+ use crate::handlers::KdeDecorationsModeState;
++use crate::layout::prompt::PromptPane;
+ use crate::layout::{
+     ConfigureIntent, InteractiveResizeData, LayoutElement, LayoutElementRenderElement,
+     LayoutElementRenderSnapshot, SizingMode,
+@@ -43,7 +48,7 @@ use crate::render_helpers::{background_effect, BakedBuffer, RenderCtx, RenderTar
+ use crate::utils::id::IdCounter;
+ use crate::utils::transaction::Transaction;
+ use crate::utils::{
+-    get_credentials_for_surface, send_scale_transform, update_tiled_state,
++    get_credentials_for_surface, send_scale_transform, surface_geo, update_tiled_state,
+     with_toplevel_last_uncommitted_configure, with_toplevel_role, with_toplevel_role_and_current,
+     ResizeEdge,
+ };
+@@ -675,6 +680,52 @@ impl LayoutElement for Mapped {
+         self.is_prompt
+     }
+ 
++    fn prompt_pane(&self) -> Option<(PromptPane, niri_config::Blur)> {
++        if !self.is_prompt {
++            return None;
++        }
++
++        // Android's layers are subsurfaces. The prompt is the largest one. The window's own surface
++        // is always as large as the screen, and empty.
++        let window = self.toplevel().wl_surface();
++        let mut drawn = Rectangle::<f64, Logical>::default();
++        with_surface_tree_downward(
++            window,
++            Point::<f64, Logical>::default(),
++            |_, states, loc| {
++                let geo = surface_geo(states).unwrap_or_default();
++                TraversalAction::DoChildren(*loc + geo.loc.to_f64())
++            },
++            |surface, states, loc| {
++                if surface == window {
++                    return;
++                }
++                let data = states.data_map.get::<RendererSurfaceStateUserData>();
++                let Some(data) = data.map(|data| data.lock().unwrap()) else {
++                    return;
++                };
++                let Some(view) = data.view() else {
++                    return;
++                };
++                let mut size = view.dst.to_f64();
++                // While the prompt moves in, the part below the screen is cut off.
++                if let Some(buffer) = data.buffer_size().filter(|_| view.src.size.w > 0.) {
++                    let whole = f64::from(buffer.h) * size.w / view.src.size.w;
++                    size.h = f64::max(size.h, whole);
++                }
++                if size.w * size.h > drawn.size.w * drawn.size.h {
++                    drawn = Rectangle::new(*loc + view.offset.to_f64(), size);
++                }
++            },
++            |_, _, _| true,
++        );
++
++        let geometry = self.window.geometry().to_f64();
++        drawn.loc -= geometry.loc;
++        let pane = PromptPane::new(geometry.size, drawn)?;
++        Some((pane, self.blur_config))
++    }
++
+     fn ipc_size(&self) -> Size<i32, Logical> {
+         let size = self.window.geometry().size;
+         if !self.is_android || self.is_prompt {
