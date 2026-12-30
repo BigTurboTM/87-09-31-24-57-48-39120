@@ -52,6 +52,7 @@ Singleton {
 
   // The tap that closes one of our own panels isn't for the window below it.
   readonly property bool panelOpen: Deck.State.paletteShown || Settings.State.opened || Deck.FilePicker.opened
+      || Deck.Ask.shown
   onPanelOpenChanged: {
     putAway();
     if (!panelOpen) closing.restart();
@@ -64,6 +65,9 @@ Singleton {
     target: Deck.State
     function onTargetWindowChanged() { root.putAway(); }
   }
+
+  // How much of its side it takes, on the usual 853 x 480.
+  readonly property real width: 392
 
   // Where it was left: at which side, and how far above the lower edge.
   property bool left: false

@@ -1,0 +1,4 @@
+[portal]
+DBusName=org.freedesktop.impl.portal.desktop.thor_questions
+Interfaces=org.freedesktop.impl.portal.Access;
+UseIn=niri

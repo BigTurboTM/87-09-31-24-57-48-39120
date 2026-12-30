@@ -23,7 +23,14 @@ grep -qx "Name=Terminal" /usr/share/applications/kitty.desktop || die "kitty is 
 [[ -f /usr/lib/systemd/user/niri.service && -x /usr/bin/niri-session ]] || die "niri's session files are gone"
 [[ -d /usr/share/icons/breeze_cursors ]] || die "the cursor theme is gone"
 [[ -f /usr/lib/systemd/user/plasma-kwin_wayland.service ]] || die "Plasma's KWin service is gone, so the top screen would not stay the main one"
-[[ -x /usr/libexec/kf6/polkit-kde-authentication-agent-1 ]] || die "the password prompt is gone"
+# The shell shows the PIN prompt itself.
+[[ -u /usr/lib/polkit-1/polkit-agent-helper-1 || -f /usr/lib/systemd/system/polkit-agent-helper.socket ]] || die "nothing checks the PIN for a prompt"
+# And the questions of programs, which start what they know as zenity and kdialog.
+for name in zenity kdialog; do
+    [[ $(readlink /usr/bin/$name) == ../libexec/thor/questions && -x /usr/libexec/thor/dialogs/$name ]] || die "$name would not ask in our dialog"
+done
+grep -q '^org.freedesktop.impl.portal.Access=thor-questions;' /usr/share/xdg-desktop-portal/niri-portals.conf || die "apps would ask in another dialog"
+/usr/bin/python3 -I -c 'import gi; gi.require_version("Gio", "2.0"); from gi.repository import Gio' || die "Python can't answer the portal"
 # steam-default-session asks for it by name.
 [[ -f /usr/lib/systemd/user/gamescope-session-plus@.service ]] || die "Game Mode runs as another unit now"
 # Our keyboard takes the place of Plasma in Game Mode.

@@ -1,0 +1,3 @@
+#!/usr/bin/bash
+# sudo starts this without arguments of ours, when it has no terminal to ask in.
+exec /usr/libexec/thor/questions askpass "$@"
