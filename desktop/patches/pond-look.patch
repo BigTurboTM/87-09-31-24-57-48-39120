@@ -1,0 +1,4349 @@
+diff --git a/shell/ActionButton.qml b/shell/ActionButton.qml
+index 4e44911..b000571 100644
+--- a/shell/ActionButton.qml
++++ b/shell/ActionButton.qml
+@@ -1,23 +1,46 @@
+ import QtQuick
+-Rectangle {
++
++// The button of all panels and questions: a capsule, drawn a little lower than what a
++// finger can hit. A view has at most one main button.
++Item {
+   id: root
+   property string text: ""
+-  property real textOpacity: 0.8
++  property bool main: false
++  // Only for the factory reset.
++  property bool danger: false
+   property bool interactive: true
++  // Where the controller's ring goes.
++  readonly property Item ringed: face
+   signal clicked
+-  implicitWidth: 146
+-  implicitHeight: 40
+-  radius: 10
+-  color: pointer.containsMouse ? PanelStyle.drawerHover : PanelStyle.drawerFill
++  implicitWidth: Math.max(Look.buttonHeight * 2, label.implicitWidth + 36)
++  implicitHeight: Look.rowHeight
+   opacity: interactive ? 1 : 0.4
+-  Text {
+-    anchors.centerIn: parent
+-    text: root.text
+-    color: Theme.colors.text
+-    opacity: root.textOpacity
+-    font.family: Theme.fontFamily
+-    font.weight: Font.Medium
+-    font.pixelSize: 13
++  activeFocusOnTab: visible && interactive
++  function press() { if (interactive) clicked(); }
++  Accessible.role: Accessible.Button
++  Accessible.name: text
++  Accessible.onPressAction: press()
++  Keys.onReturnPressed: event => { if (!event.isAutoRepeat) press(); }
++  Keys.onEnterPressed: event => { if (!event.isAutoRepeat) press(); }
++  Keys.onSpacePressed: event => { if (!event.isAutoRepeat) press(); }
++
++  Rectangle {
++    id: face
++    readonly property color base: root.danger ? Look.danger : root.main ? Look.main : Look.middle
++    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
++    height: Look.buttonHeight
++    radius: height / 2
++    color: !pointer.containsMouse ? base : root.danger || root.main ? Qt.darker(base, 1.1) : Look.high
++    Behavior on color { ColorAnimation { duration: Look.pressTime; easing.type: Look.ease } }
++    Text {
++      id: label
++      anchors.centerIn: parent
++      text: root.text
++      color: root.danger || root.main ? Look.mainText : Look.text
++      font.family: Theme.fontFamily
++      font.weight: root.danger || root.main ? Look.chosenWeight : Look.textWeight
++      font.pixelSize: Look.textSize
++    }
+   }
+   MouseArea {
+     id: pointer
+@@ -25,6 +48,6 @@ Rectangle {
+     enabled: root.interactive
+     hoverEnabled: true
+     cursorShape: Qt.PointingHandCursor
+-    onClicked: root.clicked()
++    onClicked: root.press()
+   }
+ }
+diff --git a/shell/BottomControls.qml b/shell/BottomControls.qml
+index f332ae5..dc85a79 100644
+--- a/shell/BottomControls.qml
++++ b/shell/BottomControls.qml
+@@ -179,7 +179,7 @@ Card {
+     enabled: root.collapseProgress <= 0.001
+     NumberAnimation {
+       duration: PanelStyle.controlDuration
+-      easing.type: Easing.OutCubic
++      easing.type: Look.ease
+     }
+   }
+ 
+@@ -190,8 +190,8 @@ Card {
+     text: "No internet"
+     color: Theme.colors.text
+     font.family: Theme.fontFamily
+-    font.weight: Font.Medium
+-    font.pixelSize: 13
++    font.weight: Look.textWeight
++    font.pixelSize: Look.secondSize
+     opacity: root.noInternet && root.wifiContentVisible
+         && root.collapseProgress <= 0.001 ? 0.6 : 0
+     visible: opacity > 0
+@@ -212,7 +212,6 @@ Card {
+     Row {
+       height: 19
+       spacing: 4
+-      opacity: 0.6
+       Image {
+         width: 14
+         height: 14
+@@ -224,8 +223,8 @@ Card {
+         text: Wifi.State.uploadRate
+         color: Theme.colors.text
+         font.family: Theme.fontFamily
+-        font.weight: Font.Medium
+-        font.pixelSize: 13
++        font.weight: Look.textWeight
++        font.pixelSize: Look.secondSize
+         verticalAlignment: Text.AlignVCenter
+       }
+     }
+@@ -241,7 +240,6 @@ Card {
+     Row {
+       height: 19
+       spacing: 4
+-      opacity: 0.6
+       Image {
+         width: 14
+         height: 14
+@@ -253,8 +251,8 @@ Card {
+         text: Wifi.State.downloadRate
+         color: Theme.colors.text
+         font.family: Theme.fontFamily
+-        font.weight: Font.Medium
+-        font.pixelSize: 13
++        font.weight: Look.textWeight
++        font.pixelSize: Look.secondSize
+         verticalAlignment: Text.AlignVCenter
+       }
+     }
+@@ -331,7 +329,7 @@ Card {
+         bottomRightRadius: action.slot === 3 ? outer : inner
+         color: action.selected ? Theme.colors.sidebarButtonSelected
+             : action.hovered ? Theme.colors.sidebarButtonHover : Theme.colors.sidebarButtonRest
+-        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
++        Behavior on color { ColorAnimation { duration: Look.pressTime; easing.type: Look.ease } }
+       }
+ 
+       Repeater {
+diff --git a/shell/Card.qml b/shell/Card.qml
+index 93e2746..824e96d 100644
+--- a/shell/Card.qml
++++ b/shell/Card.qml
+@@ -26,6 +26,6 @@ Rectangle {
+   HoverHandler { id: cardHover }
+   Behavior on color {
+     enabled: Theme.translucent || animateClassicColor
+-    ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
++    ColorAnimation { duration: Look.pressTime; easing.type: Look.ease }
+   }
+ }
+diff --git a/shell/CardLayer.qml b/shell/CardLayer.qml
+index 4e47cfd..bea6dba 100644
+--- a/shell/CardLayer.qml
++++ b/shell/CardLayer.qml
+@@ -20,15 +20,12 @@ Item {
+       ? cardLoader.item.implicitHeight : 0
+   readonly property bool ready: cardLoader.status === Loader.Ready
+   readonly property real cardScale: width / PanelStyle.width
+-  readonly property real dividerY: cardLoader.item?.headerDividerY ?? 59.5
+-  readonly property bool hasHeaderDivider: cardLoader.item?.headerDividerVisible ?? true
+ 
+   clip: false
+ 
+   Shadow {
+     anchors.fill: parent
+-    cornerRadius: Theme.lerp(PanelStyle.radius, 14.38,
+-                             root.backingAmount)
++    cornerRadius: PanelStyle.radius
+     shadows: PanelStyle.frontShadows
+     visible: opacity > 0.001
+     opacity: 1 - root.backingAmount
+@@ -36,8 +33,7 @@ Item {
+ 
+   Shadow {
+     anchors.fill: parent
+-    cornerRadius: Theme.lerp(PanelStyle.radius, 14.38,
+-                             root.backingAmount)
++    cornerRadius: PanelStyle.radius
+     shadows: PanelStyle.backShadows
+     visible: opacity > 0.001
+     opacity: root.backingAmount
+@@ -58,8 +54,7 @@ Item {
+ 
+       Rectangle {
+         anchors.fill: parent
+-        radius: Theme.lerp(PanelStyle.radius, 14.38,
+-                           root.backingAmount)
++        radius: PanelStyle.radius
+         color: PanelStyle.panelGradient ? "transparent" : Theme.translucent ? PanelStyle.panelSurface : Qt.rgba(
+             Theme.lerp(PanelStyle.surface.r, PanelStyle.backSurface.r,
+                        root.backingAmount),
+@@ -89,17 +84,6 @@ Item {
+         }
+       }
+ 
+-      // Hide the divider when a security menu covers the header.
+-      Rectangle {
+-        x: 19.5 * root.cardScale
+-        y: root.dividerY * root.cardScale
+-        width: 276 * root.cardScale
+-        height: 1
+-        z: 2
+-        visible: root.hasHeaderDivider
+-        color: PanelStyle.outline
+-        antialiasing: false
+-      }
+     }
+ 
+   }
+diff --git a/shell/CardStack.qml b/shell/CardStack.qml
+index 7e73873..31ee95c 100644
+--- a/shell/CardStack.qml
++++ b/shell/CardStack.qml
+@@ -36,7 +36,7 @@ Item {
+   property real transitionFromInset: 22
+   property real transitionToInset: 22
+ 
+-  readonly property int collapseAllDuration: 200
++  readonly property int collapseAllDuration: Look.fadeTime
+   readonly property int depth: stackModel.count
+   readonly property var currentEntry: depth > 0
+       ? stackModel.get(depth - 1) : null
+@@ -68,16 +68,14 @@ Item {
+     NumberAnimation {
+       duration: root.opened ? PanelStyle.openDuration
+                             : root.collapseAllDuration
+-      easing.type: root.opened ? Easing.InOutCubic : Easing.Bezier
+-      easing.bezierCurve: [0.19, 1, 0.22, 1, 1, 1]
++      easing.type: Look.ease
+     }
+   }
+   Behavior on scale {
+     NumberAnimation {
+       duration: root.opened ? PanelStyle.openDuration
+                             : root.collapseAllDuration
+-      easing.type: root.opened ? Easing.InOutCubic : Easing.Bezier
+-      easing.bezierCurve: [0.19, 1, 0.22, 1, 1, 1]
++      easing.type: Look.ease
+     }
+   }
+ 
+@@ -200,7 +198,7 @@ Item {
+   Item {
+     id: backBounds
+     readonly property var card: root.depth > 1 ? layerRepeater.itemAt(root.depth - 2) : null
+-    readonly property real radius: 14.38
++    readonly property real radius: PanelStyle.radius
+     x: card ? card.x : 16
+     y: card ? card.y : 16
+     width: card ? card.width : 284
+@@ -272,8 +270,7 @@ Item {
+     from: 0
+     to: 1
+     duration: PanelStyle.pageDuration
+-    easing.type: Easing.Bezier
+-    easing.bezierCurve: [0.19, 1, 0.22, 1, 1, 1]
++    easing.type: Look.ease
+     onFinished: root.finishTransition()
+   }
+ 
+diff --git a/shell/DetailLine.qml b/shell/DetailLine.qml
+index 6617fd1..44e00a6 100644
+--- a/shell/DetailLine.qml
++++ b/shell/DetailLine.qml
+@@ -13,8 +13,8 @@ Item {
+     text: root.label
+     color: Theme.colors.text
+     font.family: Theme.fontFamily
+-    font.weight: Font.Medium
+-    font.pixelSize: 15
++    font.weight: Look.textWeight
++    font.pixelSize: Look.textSize
+   }
+   Text {
+     x: 0
+@@ -22,10 +22,9 @@ Item {
+     width: parent.width
+     elide: Text.ElideRight
+     text: root.value
+-    color: Theme.colors.text
+-    opacity: 0.7
++    color: Theme.colors.secondText
+     font.family: Theme.fontFamily
+-    font.weight: Font.Normal
+-    font.pixelSize: 13
++    font.weight: Look.textWeight
++    font.pixelSize: Look.secondSize
+   }
+ }
+diff --git a/shell/DeviceDetails.qml b/shell/DeviceDetails.qml
+index de11d50..2f9f3df 100644
+--- a/shell/DeviceDetails.qml
++++ b/shell/DeviceDetails.qml
+@@ -28,7 +28,7 @@ Item {
+       x: 19.5; y: 19.5; width: root.titleIcon ? 245 : 276
+       elide: Text.ElideRight
+       text: root.title; color: Theme.colors.text
+-      font.family: Theme.titleFontFamily; font.weight: Font.Normal; font.pixelSize: 20
++      font.family: Theme.titleFontFamily; font.weight: Look.titleWeight; font.pixelSize: Look.titleSize
+     }
+     Loader { x: 275.5; y: 23.5; width: 20; height: 20; sourceComponent: root.titleIcon }
+     Column {
+@@ -46,16 +46,16 @@ Item {
+       x: 20; y: parent.height - 88; width: 276; height: 36
+       visible: root.message !== ""; text: root.message
+       wrapMode: Text.Wrap; color: Theme.colors.errorText
+-      font.family: Theme.fontFamily; font.pixelSize: 12
++      font.family: Theme.fontFamily; font.pixelSize: Look.secondSize
+     }
+     ActionButton {
+-      x: 7.5; y: parent.height - 48.5
++      x: 7.5; width: 146; y: parent.height - 48.5
+       text: root.primaryText
+       interactive: root.interactive && root.primaryEnabled
+       onClicked: root.primaryClicked()
+     }
+     ActionButton {
+-      x: 161.5; y: parent.height - 48.5
++      x: 161.5; width: 146; y: parent.height - 48.5
+       text: root.secondaryText
+       interactive: root.interactive && root.secondaryEnabled
+       onClicked: root.secondaryClicked()
+diff --git a/shell/DeviceList.qml b/shell/DeviceList.qml
+index b6b140b..56c4f00 100644
+--- a/shell/DeviceList.qml
++++ b/shell/DeviceList.qml
+@@ -33,7 +33,7 @@ Item {
+       x: root.titleIcon.toString() !== "" ? 43.5 : 19.5
+       y: 19.5
+       text: root.title; color: Theme.colors.text
+-      font.family: Theme.titleFontFamily; font.weight: Font.Normal; font.pixelSize: 20
++      font.family: Theme.titleFontFamily; font.weight: Look.titleWeight; font.pixelSize: Look.titleSize
+     }
+     Loader { x: 241.5; y: 19.5; width: 54; height: 28; sourceComponent: root.headerControl }
+     ListView {
+@@ -51,14 +51,14 @@ Item {
+     Text {
+       x: 20; y: root.listTop + (root.footer ? 52 : 16); width: 276
+       text: root.emptyText; visible: deviceList.count === 0
+-      wrapMode: Text.Wrap; color: Theme.colors.text; opacity: 0.5
+-      font.family: Theme.fontFamily; font.pixelSize: 13
++      wrapMode: Text.Wrap; color: Theme.colors.secondText
++      font.family: Theme.fontFamily; font.pixelSize: Look.secondSize
+     }
+     Text {
+       x: 20; y: root.viewportHeight; width: 276; height: 38
+       text: root.message; visible: root.message !== ""
+       wrapMode: Text.Wrap; color: Theme.colors.errorText
+-      font.family: Theme.fontFamily; font.pixelSize: 12
++      font.family: Theme.fontFamily; font.pixelSize: Look.secondSize
+     }
+     ScrollShade {
+       view: deviceList
+diff --git a/shell/Field.qml b/shell/Field.qml
+index 5cffb4f..095ab98 100644
+--- a/shell/Field.qml
++++ b/shell/Field.qml
+@@ -9,7 +9,7 @@ Rectangle {
+   property real rightPadding: password ? 52 : 14
+   property bool readOnly: false
+   property bool highlighted: false
+-  property int textSize: 13
++  property int textSize: Look.textSize
+   signal accepted
+ 
+   readonly property bool hovered: fieldHover.hovered
+@@ -37,10 +37,9 @@ Rectangle {
+     width: parent.width - x - root.rightPadding
+     text: root.placeholderText
+     visible: editor.text.length === 0
+-    color: Theme.colors.text
+-    opacity: root.focused ? 0.3 : 0.5
++    color: Look.secondOnGrey
+     font.family: Theme.fontFamily
+-    font.weight: Font.Medium
++    font.weight: Look.textWeight
+     font.pixelSize: root.textSize
+   }
+ 
+@@ -56,7 +55,7 @@ Rectangle {
+     selectionColor: PanelStyle.accentText
+     selectedTextColor: Theme.colors.text
+     font.family: Theme.fontFamily
+-    font.weight: Font.Medium
++    font.weight: Look.textWeight
+     font.pixelSize: root.password && !root.revealed ? root.textSize - 1 : root.textSize
+     font.letterSpacing: root.password && !root.revealed ? 2 : 0
+     echoMode: root.password && !root.revealed
+@@ -79,19 +78,19 @@ Rectangle {
+   IconButton {
+     id: eyeButton
+     visible: root.password
+-    x: root.width - 36; y: 8; width: 28; height: 28
++    x: root.width - 40; y: 0; width: 40; height: 40
+     z: 2
+     iconWidth: 20; iconHeight: 20
+     iconSourceSize: Qt.size(20, 20)
+-    restingOpacity: 0.7
+-    hoverEasing: Easing.Linear
++    restingOpacity: 1
++    hoverEasing: Look.ease
+     iconSource: Qt.resolvedUrl(root.revealed ? "assets/eye-open.svg" : "assets/eye-closed.svg")
+     onClicked: root.revealed = !root.revealed
+ 
+     Rectangle {
+       anchors.fill: parent
+       z: -1
+-      radius: 4
++      radius: Look.rowRadius
+       color: eyeButton.hovered ? PanelStyle.controlHover : Qt.alpha(PanelStyle.controlHover, 0)
+       Behavior on color { ColorAnimation { duration: PanelStyle.controlDuration } }
+     }
+diff --git a/shell/HoverAnimation.qml b/shell/HoverAnimation.qml
+index 2ce2be5..da715c0 100644
+--- a/shell/HoverAnimation.qml
++++ b/shell/HoverAnimation.qml
+@@ -1,6 +1,6 @@
+ import QtQuick
+ 
+ NumberAnimation {
+-  duration: 120
+-  easing.type: Easing.OutCubic
++  duration: Look.pressTime
++  easing.type: Look.ease
+ }
+diff --git a/shell/IconButton.qml b/shell/IconButton.qml
+index 360e28e..91181fb 100644
+--- a/shell/IconButton.qml
++++ b/shell/IconButton.qml
+@@ -9,7 +9,7 @@ Item {
+   property real iconHeight: 14
+   property real restingOpacity: 0.6
+   property bool animateGlyphOpacity: true
+-  property int hoverEasing: Easing.OutCubic
++  property int hoverEasing: Look.ease
+   property string accessibleName: ""
+   readonly property bool hovered: pointer.containsMouse
+   property real glyphOpacity: hovered ? 1 : restingOpacity
+diff --git a/shell/KeyboardFeedback.qml b/shell/KeyboardFeedback.qml
+index 753ed9c..4469efa 100644
+--- a/shell/KeyboardFeedback.qml
++++ b/shell/KeyboardFeedback.qml
+@@ -75,8 +75,8 @@ Item {
+                 width: parent.width - 24
+                 y: (parent.height + metrics.capitalHeight) / 2 - baselineOffset
+                 text: row.modelData; elide: Text.ElideRight
+-                color: "#f8f9f9"; opacity: 0.6
+-                font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium
++                color: row.index === NiriMsg.keyboardLayoutIndex ? Look.text : Theme.colors.secondText
++                font.family: Theme.fontFamily; font.pixelSize: Look.secondSize; font.weight: Look.textWeight
+                 FontMetrics { id: metrics; font: label.font }
+               }
+               Rectangle {
+diff --git a/shell/Motion.qml b/shell/Motion.qml
+index e71ec40..5cbbadf 100644
+--- a/shell/Motion.qml
++++ b/shell/Motion.qml
+@@ -1,7 +1,6 @@
+ import QtQuick
+ 
+ NumberAnimation {
+-  duration: 300
+-  easing.type: Easing.BezierSpline
+-  easing.bezierCurve: [0.2, 0, 0, 1, 1, 1]
++  duration: Look.moveTime
++  easing.type: Look.ease
+ }
+diff --git a/shell/PanelCloseButton.qml b/shell/PanelCloseButton.qml
+index 14d5170..cf2b45f 100644
+--- a/shell/PanelCloseButton.qml
++++ b/shell/PanelCloseButton.qml
+@@ -25,7 +25,8 @@ Item {
+       anchors.centerIn: parent
+       width: 20
+       height: 20
+-      source: Qt.resolvedUrl("assets/wifi/close.svg")
++      source: Theme.icon("wifi/close.svg")
++      sourceSize: Qt.size(60, 60)
+       layer.enabled: Theme.translucent && (closeHover.hovered || !Qt.colorEqual(Theme.colors.closeGlyph, "white"))
+       layer.effect: MultiEffect { colorization: 1; colorizationColor: closeHover.hovered ? Theme.colors.closeHoverGlyph : Theme.colors.closeGlyph }
+     }
+diff --git a/shell/PanelStyle.qml b/shell/PanelStyle.qml
+index 9761db7..5f65c67 100644
+--- a/shell/PanelStyle.qml
++++ b/shell/PanelStyle.qml
+@@ -40,14 +40,14 @@ QtObject {
+   readonly property color enabledMark: "#B0FF4F"
+   readonly property int width: 316
+   readonly property int fieldWidth: 276
+-  readonly property int fieldHeight: 44
++  readonly property int fieldHeight: Look.rowHeight
+   readonly property int rowWidth: 300
+-  readonly property int rowHeight: 44
+-  readonly property int radius: 16
+-  readonly property int rowRadius: 12
+-  readonly property int pageDuration: 350
+-  readonly property int openDuration: 220
+-  readonly property int controlDuration: 120
++  readonly property int rowHeight: Look.rowHeight
++  readonly property int radius: Look.panelRadius
++  readonly property int rowRadius: Look.rowRadius
++  readonly property int pageDuration: Look.moveTime
++  readonly property int openDuration: Look.fadeTime
++  readonly property int controlDuration: Look.pressTime
+   readonly property real blurRevealOpacity: 0.25
+   readonly property var frontShadows: Theme.glass ? softShadow : [
+     { x: 0, y: -21, blur: 33.5, alpha: 0.06 },
+@@ -73,7 +73,7 @@ QtObject {
+   ]
+   readonly property color sliderFill: Theme.colors.sliderFill
+   readonly property color sliderBubble: Theme.colors.sliderBubble
+-  readonly property int audioRowHeight: 40
+-  readonly property int hoverExitDuration: 60
++  readonly property int audioRowHeight: Look.rowHeight
++  readonly property int hoverExitDuration: Look.pressTime
+   readonly property int hoverCollapseDelay: 76
+ }
+diff --git a/shell/ScrollWheel.qml b/shell/ScrollWheel.qml
+index 8b5de11..9b05c98 100644
+--- a/shell/ScrollWheel.qml
++++ b/shell/ScrollWheel.qml
+@@ -39,7 +39,7 @@ WheelHandler {
+   readonly property NumberAnimation wheelMotion: NumberAnimation {
+     target: root.view
+     property: "contentY"
+-    duration: 120
+-    easing.type: Easing.OutCubic
++    duration: Look.pressTime
++    easing.type: Look.ease
+   }
+ }
+diff --git a/shell/Slider.qml b/shell/Slider.qml
+index c2ac635..9c83dac 100644
+--- a/shell/Slider.qml
++++ b/shell/Slider.qml
+@@ -50,7 +50,7 @@ T.Slider {
+       radius: height / 2
+       color: root.muted ? "transparent" : root.trackColor
+       border.width: root.muted ? 1 : 0
+-      border.color: Qt.rgba(1, 1, 1, 0.2)
++      border.color: Look.high
+     }
+ 
+     Rectangle {
+@@ -59,7 +59,7 @@ T.Slider {
+       width: Math.max(0, root.handleCenterX - x)
+       height: root.muted ? 2 : Theme.glass ? 5 : 10
+       radius: height / 2
+-      color: root.muted ? Qt.rgba(1, 1, 1, 0.2) : PanelStyle.sliderFill
++      color: root.muted ? Look.high : PanelStyle.sliderFill
+     }
+   }
+ 
+@@ -86,7 +86,7 @@ T.Slider {
+     height: root.handleSize
+     radius: width / 2
+     color: root.pressed ? PanelStyle.accent
+-        : root.muted ? Qt.rgba(1, 1, 1, 0.1) : PanelStyle.sliderFill
++        : root.muted ? Look.middle : PanelStyle.sliderFill
+     border.width: Theme.glass && !root.muted ? 0 : 1
+     border.color: root.handleHovered && !root.pressed ? PanelStyle.accent
+         : root.muted ? Qt.rgba(1, 1, 1, 0.5) : PanelStyle.border
+@@ -95,13 +95,13 @@ T.Slider {
+     Behavior on width {
+       NumberAnimation {
+         duration: PanelStyle.controlDuration
+-        easing.type: Easing.OutCubic
++        easing.type: Look.ease
+       }
+     }
+     Behavior on height {
+       NumberAnimation {
+         duration: PanelStyle.controlDuration
+-        easing.type: Easing.OutCubic
++        easing.type: Look.ease
+       }
+     }
+ 
+@@ -112,8 +112,8 @@ T.Slider {
+       text: Math.round(root.visualValue * 100)
+       color: PanelStyle.surface
+       font.family: Theme.fontFamily
+-      font.weight: Font.Medium
+-      font.pixelSize: 13
++      font.weight: Look.textWeight
++      font.pixelSize: Look.secondSize
+     }
+ 
+     Image {
+@@ -139,7 +139,7 @@ T.Slider {
+     Behavior on opacity {
+       NumberAnimation {
+         duration: PanelStyle.controlDuration
+-        easing.type: Easing.OutCubic
++        easing.type: Look.ease
+       }
+     }
+ 
+@@ -159,8 +159,8 @@ T.Slider {
+         text: Math.round(root.visualValue * 100)
+         color: "black"
+         font.family: Theme.fontFamily
+-        font.weight: Font.Medium
+-        font.pixelSize: 13
++        font.weight: Look.textWeight
++        font.pixelSize: Look.secondSize
+         horizontalAlignment: Text.AlignHCenter
+         verticalAlignment: Text.AlignVCenter
+       }
+diff --git a/shell/Theme.qml b/shell/Theme.qml
+index 7e93bb1..fe59b58 100644
+--- a/shell/Theme.qml
++++ b/shell/Theme.qml
+@@ -18,11 +18,11 @@ Singleton {
+   readonly property int sidebarOuterMargin: glass ? 8 : 10
+   readonly property int sidebarCardExpandedWidth: glass ? 136 : 156
+   readonly property int sidebarCardCollapsedWidth: 48
+-  readonly property int sidebarCardRadius: glass ? 14 : 16
++  readonly property int sidebarCardRadius: Look.panelRadius
+   readonly property int sidebarCardGap: glass ? 5 : 6
+   readonly property int sidebarFadeWidth: 12
+   readonly property int sidebarRowHorizontalPadding: glass ? 13 : 16
+-  readonly property int sidebarSimpleRowHeight: glass ? 40 : 48
++  readonly property int sidebarSimpleRowHeight: Look.rowHeight
+   readonly property int sidebarTimeExpandedHeight: glass ? 46 : 58
+   readonly property color sidebarBackground: colors.sidebarBackground
+   readonly property color sidebarBorder: colors.sidebarBorder
+@@ -63,13 +63,13 @@ Singleton {
+       + (workspaceGridMinimumRows - 1) * workspaceRowGap
+   readonly property int workspacePlaceholderDotSize: 4
+   readonly property int workspaceCollapsedHeaderHeight: 37
+-  readonly property int sidebarHoverDuration: 120
+-  readonly property int sidebarWorkspaceSwitchDuration: 180
+-  readonly property int workspaceDragSnapDuration: 110
++  readonly property int sidebarHoverDuration: Look.pressTime
++  readonly property int sidebarWorkspaceSwitchDuration: Look.fadeTime
++  readonly property int workspaceDragSnapDuration: Look.pressTime
+   readonly property int mediaControlSize: 20
+-  readonly property int mediaRevealDuration: 180
++  readonly property int mediaRevealDuration: Look.fadeTime
+   readonly property int sidebarStrokeWidth: 1
+-  readonly property string fontFamily: glass ? "Inter" : "Onest"
++  readonly property string fontFamily: Look.font
+   readonly property string titleFontFamily: fontFamily
+   // Icons that Glass has its own drawings of, by their name in assets.
+   function icon(name) {
+diff --git a/shell/Toggle.qml b/shell/Toggle.qml
+index e49427f..bdeb0db 100644
+--- a/shell/Toggle.qml
++++ b/shell/Toggle.qml
+@@ -5,7 +5,7 @@ Rectangle {
+   property bool checked: false
+   property bool busy: false
+   readonly property bool hovered: toggleMouse.containsMouse && root.enabled
+-  property int animationDuration: 200
++  property int animationDuration: Look.fadeTime
+   signal toggled(bool checked)
+   property real position: checked ? 1 : 0
+ 
+@@ -13,13 +13,12 @@ Rectangle {
+   implicitHeight: Theme.glass ? 26 : 28
+   radius: height / 2
+   property real trackAlpha: Theme.glass ? Theme.colors.drawerToggleAlpha : 0.06
+-  color: Theme.glass && checked ? "white" : Qt.rgba(1, 1, 1, trackAlpha + (root.hovered ? 0.06 : 0))
++  color: Theme.glass && checked ? Look.main : Qt.rgba(1, 1, 1, trackAlpha + (root.hovered ? 0.06 : 0))
+ 
+   Behavior on position {
+     NumberAnimation {
+       duration: root.animationDuration
+-      easing.type: Easing.BezierSpline
+-      easing.bezierCurve: [0.77, 0, 0.175, 1, 1, 1]
++      easing.type: Look.ease
+     }
+   }
+ 
+@@ -66,8 +65,7 @@ Rectangle {
+     Behavior on color {
+       ColorAnimation {
+         duration: root.animationDuration
+-        easing.type: Easing.BezierSpline
+-        easing.bezierCurve: [0.77, 0, 0.175, 1, 1, 1]
++        easing.type: Look.ease
+       }
+     }
+ 
+@@ -82,8 +80,7 @@ Rectangle {
+       Behavior on color {
+         ColorAnimation {
+           duration: root.animationDuration
+-          easing.type: Easing.BezierSpline
+-          easing.bezierCurve: [0.77, 0, 0.175, 1, 1, 1]
++          easing.type: Look.ease
+         }
+       }
+     }
+diff --git a/shell/audio/DeviceRow.qml b/shell/audio/DeviceRow.qml
+index 1807527..5403e9d 100644
+--- a/shell/audio/DeviceRow.qml
++++ b/shell/audio/DeviceRow.qml
+@@ -22,7 +22,7 @@ Item {
+     Behavior on color {
+       ColorAnimation {
+         duration: PanelStyle.controlDuration
+-        easing.type: Easing.OutCubic
++        easing.type: Look.ease
+       }
+     }
+   }
+@@ -35,8 +35,8 @@ Item {
+     color: Theme.colors.text
+     elide: Text.ElideRight
+     font.family: Theme.fontFamily
+-    font.weight: Font.Medium
+-    font.pixelSize: 13
++    font.weight: Look.textWeight
++    font.pixelSize: Look.textSize
+   }
+ 
+   Rectangle {
+diff --git a/shell/audio/Devices.qml b/shell/audio/Devices.qml
+index 19a7d10..12670c6 100644
+--- a/shell/audio/Devices.qml
++++ b/shell/audio/Devices.qml
+@@ -22,16 +22,14 @@ Item {
+   readonly property bool selectedAudioAvailable: selectedTab === "output"
+       ? Audio.State.hasOutput : Audio.State.hasInput
+ 
+-  readonly property real headerDividerY: 97
+ 
+   implicitWidth: PanelStyle.width
+   implicitHeight: 114 + visibleDeviceRows * PanelStyle.audioRowHeight
+ 
+   Behavior on implicitHeight {
+     NumberAnimation {
+-      duration: 350
+-      easing.type: Easing.Bezier
+-      easing.bezierCurve: [0.19, 1, 0.22, 1, 1, 1]
++      duration: Look.moveTime
++      easing.type: Look.ease
+     }
+   }
+ 
+@@ -64,10 +62,10 @@ Item {
+           text: tabButton.modelData.label
+           color: Theme.colors.text
+           opacity: root.selectedTab === tabButton.modelData.tab ? 1
+-              : tabButton.containsMouse ? 0.6 : 0.3
++              : tabButton.containsMouse ? 0.8 : 0.5
+           font.family: Theme.titleFontFamily
+-          font.weight: Font.Normal
+-          font.pixelSize: 20
++          font.weight: Look.titleWeight
++          font.pixelSize: Look.titleSize
+           verticalAlignment: Text.AlignVCenter
+           Behavior on opacity { HoverAnimation {} }
+         }
+@@ -149,11 +147,10 @@ Item {
+       visible: root.deviceCount === 0
+       text: root.selectedTab === "output"
+           ? "No output devices" : "No input devices"
+-      color: Theme.colors.text
+-      opacity: 0.5
++      color: Theme.colors.secondText
+       font.family: Theme.fontFamily
+-      font.weight: Font.Medium
+-      font.pixelSize: 13
++      font.weight: Look.textWeight
++      font.pixelSize: Look.secondSize
+       verticalAlignment: Text.AlignVCenter
+     }
+ 
+diff --git a/shell/audio/Mixer.qml b/shell/audio/Mixer.qml
+index 002c979..b104502 100644
+--- a/shell/audio/Mixer.qml
++++ b/shell/audio/Mixer.qml
+@@ -11,7 +11,6 @@ Item {
+   property bool interactive: true
+   property int page: 0
+ 
+-  readonly property real headerDividerY: 91.5
+   readonly property var apps: Audio.State.apps
+   readonly property int pageCount: Math.max(1, Math.ceil(apps.length / 4))
+   onPageCountChanged: page = Math.min(page, pageCount - 1)
+@@ -33,8 +32,8 @@ Item {
+       text: "Master"
+       color: Theme.colors.text
+       font.family: Theme.titleFontFamily
+-      font.weight: Font.Normal
+-      font.pixelSize: 20
++      font.weight: Look.titleWeight
++      font.pixelSize: Look.titleSize
+     }
+ 
+     Slider {
+@@ -60,7 +59,7 @@ Item {
+         y: 226
+         width: (index === 4 ? x + 8 : root.columnX(index) - 20) - x
+         height: 1
+-        color: Qt.alpha(Theme.colors.text, 0.1)
++        color: Look.middle
+         antialiasing: false
+       }
+     }
+@@ -72,10 +71,9 @@ Item {
+         x: (index % 2 ? root.columnX(3) + 24 : root.columnX(0) - 24) - width / 2
+         y: (index < 2 ? 141.5 : 310.5) - height / 2
+         text: index < 2 ? "+" : "-"
+-        color: Theme.colors.text
+-        opacity: 0.4
++        color: Theme.colors.secondText
+         font.family: Theme.fontFamily
+-        font.pixelSize: 15
++        font.pixelSize: Look.textSize
+       }
+     }
+ 
+diff --git a/shell/audio/MixerChannel.qml b/shell/audio/MixerChannel.qml
+index 34c2662..92692f7 100644
+--- a/shell/audio/MixerChannel.qml
++++ b/shell/audio/MixerChannel.qml
+@@ -116,8 +116,8 @@ Item {
+       text: Math.abs(root.offset)
+       color: PanelStyle.surface
+       font.family: Theme.fontFamily
+-      font.weight: Font.Medium
+-      font.pixelSize: 13
++      font.weight: Look.textWeight
++      font.pixelSize: Look.secondSize
+     }
+   }
+ 
+@@ -129,8 +129,8 @@ Item {
+     text: root.offset > 0 ? "+" : "-"
+     color: Theme.colors.text
+     font.family: Theme.fontFamily
+-    font.weight: Font.Medium
+-    font.pixelSize: 15
++    font.weight: Look.textWeight
++    font.pixelSize: Look.textSize
+   }
+ 
+   Image {
+@@ -148,7 +148,7 @@ Item {
+     y: 216
+     width: 20
+     height: 20
+-    radius: 10
++    radius: Look.rowRadius
+     visible: !root.app
+     color: "transparent"
+     border.width: 1
+diff --git a/shell/battery/Card.qml b/shell/battery/Card.qml
+index 7ff5e1f..519f14c 100644
+--- a/shell/battery/Card.qml
++++ b/shell/battery/Card.qml
+@@ -28,7 +28,7 @@ Shell.PanelBackground {
+     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+   }
+ 
+-  Label { x: 20; capTop: 20; text: "Battery"; opacity: 0.7 }
++  Label { x: 20; capTop: 20; text: "Battery"; color: Shell.Theme.colors.secondText }
+ 
+   Image {
+     x: status.x - 13
+@@ -77,14 +77,13 @@ Shell.PanelBackground {
+       capTop: 53
+       visible: root.device.changeRate !== 0
+       text: Math.round(Math.abs(root.device.changeRate)) + "W"
+-      color: root.charging ? Shell.Theme.colors.good : Shell.Theme.sidebarForeground
+-      opacity: root.charging ? 1 : 0.4
++      color: root.charging ? Shell.Theme.colors.good : Shell.Theme.colors.secondText
+     }
+     Label {
+       id: remaining
+       x: parent.width - width
+       capTop: 71
+-      opacity: 0.7
++      color: Shell.Theme.colors.secondText
+       text: root.charging
+           ? (root.device.timeToFull > 0 ? root.duration(root.device.timeToFull) + " to full" : "")
+           : (root.device.timeToEmpty > 0 ? root.duration(root.device.timeToEmpty) + " left" : "")
+@@ -96,13 +95,13 @@ Shell.PanelBackground {
+     y: 96
+     width: 240
+     height: 20
+-    radius: 6
+-    color: Qt.rgba(1, 1, 1, 0.1)
++    radius: height / 2
++    color: Shell.Look.middle
+ 
+     Rectangle {
+       width: parent.width * Battery.State.percentage / 100
+       height: parent.height
+-      radius: 6
++      radius: height / 2
+       color: Shell.Theme.sidebarForeground
+       gradient: Battery.State.charging ? chargeGradient : null
+     }
+@@ -111,11 +110,11 @@ Shell.PanelBackground {
+   Gradient {
+     id: chargeGradient
+     orientation: Gradient.Horizontal
+-    GradientStop { position: 0; color: Qt.rgba(111 / 255, 124 / 255, 50 / 255, 0) }
++    GradientStop { position: 0; color: Shell.Look.high }
+     GradientStop { position: 0.48134; color: Shell.Theme.colors.good }
+   }
+ 
+-  Label { x: 20; capTop: 136; text: "Power profile"; opacity: 0.7 }
++  Label { x: 20; capTop: 136; text: "Power profile"; color: Shell.Theme.colors.secondText }
+   Label {
+     x: 260 - width
+     capTop: 136
+@@ -145,9 +144,8 @@ Shell.PanelBackground {
+       Rectangle {
+         anchors.fill: parent
+         z: -1
+-        radius: 8
+-        color: button.selected ? Qt.alpha(button.modelData.accent, 0.1)
+-            : button.highlighted ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.08)
++        radius: Shell.Look.rowRadius
++        color: button.selected || button.highlighted ? Shell.Look.high : Shell.Look.low
+       }
+     }
+   }
+@@ -158,8 +156,8 @@ Shell.PanelBackground {
+     y: capTop + labelMetrics.capitalHeight - baselineOffset
+     color: Shell.Theme.sidebarForeground
+     font.family: Shell.Theme.fontFamily
+-    font.weight: Font.Medium
+-    font.pixelSize: 13
++    font.weight: Shell.Look.textWeight
++    font.pixelSize: Shell.Look.secondSize
+     FontMetrics { id: labelMetrics; font: label.font }
+   }
+ }
+diff --git a/shell/battery/Notification.qml b/shell/battery/Notification.qml
+index 281e569..2c7f291 100644
+--- a/shell/battery/Notification.qml
++++ b/shell/battery/Notification.qml
+@@ -45,7 +45,7 @@ PanelWindow {
+     Rectangle {
+       id: surface
+       anchors.fill: parent
+-      radius: root.fullscreen ? 4 : 8
++      radius: height / 2
+       color: Battery.State.lowSurface
+     }
+ 
+@@ -58,13 +58,13 @@ PanelWindow {
+       text: "Battery at " + Battery.State.level + "%"
+       color: Battery.State.lowColor
+       font.family: Shell.Theme.fontFamily
+-      font.weight: Font.Medium
+-      font.pixelSize: 13
++      font.weight: Shell.Look.textWeight
++      font.pixelSize: Shell.Look.secondSize
+     }
+ 
+     Rectangle {
+       anchors.fill: dismiss
+-      radius: root.fullscreen ? 2 : 4
++      radius: height / 2
+       color: dismiss.hovered ? Qt.alpha(Battery.State.lowColor, 0.1) : "transparent"
+     }
+ 
+@@ -75,7 +75,7 @@ PanelWindow {
+       iconSource: Qt.resolvedUrl("../assets/battery/dismiss.svg")
+       iconWidth: 24
+       iconHeight: 24
+-      restingOpacity: root.fullscreen ? 1 : 0.3
++      restingOpacity: 1
+       animateGlyphOpacity: false
+       layer.enabled: true
+       layer.effect: MultiEffect { colorization: 1; colorizationColor: Battery.State.lowColor }
+diff --git a/shell/battery/State.qml b/shell/battery/State.qml
+index 5c9ff3d..1e5dd67 100644
+--- a/shell/battery/State.qml
++++ b/shell/battery/State.qml
+@@ -15,15 +15,15 @@ Singleton {
+       ? "Battery " + Math.round(percentage) + "%, " + UPowerDeviceState.toString(device.state) : ""
+   readonly property int level: Math.round(percentage)
+   readonly property bool low: present && !charging && level <= 10
+-  readonly property color lowColor: level <= 3 ? "#FD6164" : level <= 5 ? "#FF9F67" : "#FFDC67"
+-  readonly property color lowSurface: level <= 3 ? "#3E2222" : level <= 5 ? "#342A24" : "#343024"
++  readonly property color lowColor: Shell.Look.danger
++  readonly property color lowSurface: Shell.Look.menu
+   readonly property int alertLevel: !low ? 0 : level <= 3 ? 3 : level <= 5 ? 5 : 10
+   property int alert: 0
+   property int alerted: 0
+   readonly property var profiles: [
+-    { profile: PowerProfile.PowerSaver, name: "Eco", icon: "eco", accent: Shell.Theme.glass ? "white" : "#CBE25B" },
+-    { profile: PowerProfile.Balanced, name: "Balanced", icon: "balanced", accent: Shell.Theme.glass ? "white" : "#E99FFF" },
+-    { profile: PowerProfile.Performance, name: "Performance", icon: "performance", accent: Shell.Theme.glass ? "white" : "#FFE51D" }
++    { profile: PowerProfile.PowerSaver, name: "Eco", icon: "eco", accent: "white" },
++    { profile: PowerProfile.Balanced, name: "Balanced", icon: "balanced", accent: "white" },
++    { profile: PowerProfile.Performance, name: "Performance", icon: "performance", accent: "white" }
+   ]
+ 
+   onChargingChanged: if (charging) { alerted = 0; alert = 0; }
+diff --git a/shell/bluetooth/DeviceRow.qml b/shell/bluetooth/DeviceRow.qml
+index 14a6ec3..dcbfbf3 100644
+--- a/shell/bluetooth/DeviceRow.qml
++++ b/shell/bluetooth/DeviceRow.qml
+@@ -19,42 +19,41 @@ Bluetooth.Row {
+   } }
+   trailing: Component { Item {
+     Rectangle {
+-      x: 264; y: 14; width: 1; height: 16
++      x: 264; y: 12; width: 1; height: 16
+       visible: root.showBattery || root.hovered
+       color: Shell.PanelStyle.outline
+     }
+     Rectangle {
+-      x: 203; y: 14; width: 1; height: 16
++      x: 203; y: 12; width: 1; height: 16
+       visible: root.showBattery && root.hovered
+       color: Shell.PanelStyle.outline
+     }
+-    Battery.Indicator { x: 211; y: 14; visible: root.showBattery; percentage: root.device.battery || 0 }
++    Battery.Indicator { x: 211; y: 12; visible: root.showBattery; percentage: root.device.battery || 0 }
+     Text {
+       x: 229; anchors.verticalCenter: parent.verticalCenter; width: 35
+       visible: root.showBattery
+       text: Math.round(root.device.battery || 0) + "%"
+-      font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 13
++      font.family: Shell.Theme.fontFamily; font.weight: Shell.Look.textWeight; font.pixelSize: Shell.Look.secondSize
+       color: Shell.Theme.colors.text
+     }
+     MouseArea {
+       id: infoPointer
+-      x: root.showBattery ? 171 : 232; y: 6; width: 32; height: 32
++      x: root.showBattery ? 171 : 232; y: 0; width: 34; height: 40
+       visible: root.hovered; enabled: root.interactive
+       hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+       onClicked: root.infoClicked()
+       Image {
+         anchors.centerIn: parent; width: 16; height: 16
+-        opacity: infoPointer.containsMouse ? 1 : 0.6
+         source: Qt.resolvedUrl("../assets/bluetooth/info.svg")
+         sourceSize: Qt.size(32, 32)
+       }
+     }
+     Rectangle {
+-      x: 272; y: 14; width: 16; height: 16; radius: 8
++      x: 272; y: 12; width: 16; height: 16; radius: 8
+       visible: !root.busy && !root.failed
+       color: root.device.connected ? Shell.Theme.colors.text : "transparent"
+       border.width: root.device.connected ? 0 : 1
+-      border.color: Qt.rgba(1, 1, 1, 0.3)
++      border.color: Shell.Look.high
+       Image {
+         anchors.centerIn: parent; width: 12; height: 12
+         visible: !!root.device.connected
+@@ -62,13 +61,13 @@ Bluetooth.Row {
+       }
+     }
+     StatusAnimation {
+-      x: 272; y: 14; width: 16; height: 16
++      x: 272; y: 12; width: 16; height: 16
+       visible: root.busy; running: root.busy
+       firstFrame: Qt.resolvedUrl("../assets/bluetooth/connecting-1.svg")
+       secondFrame: Qt.resolvedUrl("../assets/bluetooth/connecting-2.svg")
+     }
+     Image {
+-      x: 272; y: 14; width: 16; height: 16
++      x: 272; y: 12; width: 16; height: 16
+       visible: root.failed && !root.busy
+       source: Qt.resolvedUrl("../assets/bluetooth/failed.svg")
+     }
+diff --git a/shell/bluetooth/Devices.qml b/shell/bluetooth/Devices.qml
+index 9462aee..0c8f525 100644
+--- a/shell/bluetooth/Devices.qml
++++ b/shell/bluetooth/Devices.qml
+@@ -13,7 +13,7 @@ Shell.DeviceList {
+   deviceKey: "path"
+   emptyText: !service.available ? "No Bluetooth adapter found."
+       : !service.enabled ? "Bluetooth is off."
+-      : "No paired devices. Search nearby to pair a device."
++      : "No paired devices."
+   message: service.errorText
+   headerControl: Component { Shell.Toggle {
+     trackAlpha: Shell.PanelStyle.drawerToggleAlpha
+@@ -30,8 +30,8 @@ Shell.DeviceList {
+     onInfoClicked: root.stackController.openDetails(modelData)
+   } }
+   footer: Component { Bluetooth.Row {
+-    label: "Search nearby devices"
+-    labelGap: 12; labelSize: 15; labelRight: 290; contentOpacity: 0.5
++    label: "Add a device"
++    labelRight: 290
+     interactive: root.interactive && root.service.enabled
+     leading: Component { Image { source: Qt.resolvedUrl("../assets/bluetooth/search.svg") } }
+     onClicked: root.stackController.openNearby()
+diff --git a/shell/bluetooth/Nearby.qml b/shell/bluetooth/Nearby.qml
+index 784a7db..de237bd 100644
+--- a/shell/bluetooth/Nearby.qml
++++ b/shell/bluetooth/Nearby.qml
+@@ -4,7 +4,6 @@ import "." as Bluetooth
+ import ".." as Shell
+ Shell.DeviceList {
+   id: root
+-  readonly property real headerDividerY: 63.5
+   property var service: stackController ? stackController.service : Bluetooth.State
+   title: "Nearby devices"
+   listBottomPadding: 8
+diff --git a/shell/bluetooth/Pairing.qml b/shell/bluetooth/Pairing.qml
+index 5f65a19..1866ec0 100644
+--- a/shell/bluetooth/Pairing.qml
++++ b/shell/bluetooth/Pairing.qml
+@@ -3,8 +3,6 @@ import "." as Bluetooth
+ import ".." as Shell
+ Item {
+   id: root
+-  readonly property real headerDividerY: 63.5
+-  readonly property bool headerDividerVisible: !needsInput
+   property var stackController
+   property bool interactive: true
+   property var service: stackController ? stackController.service : Bluetooth.State
+@@ -21,9 +19,8 @@ Item {
+       id: title
+       x: 20
+       y: root.needsInput ? 23 - baselineOffset + titleMetrics.capitalHeight : 20
+-      text: "Pair Device"; color: Shell.Theme.colors.text
+-      font.family: Shell.Theme.titleFontFamily; font.pixelSize: 20
+-      font.styleName: "Book"
++      text: "Pair device"; color: Shell.Theme.colors.text
++      font.family: Shell.Theme.titleFontFamily; font.weight: Shell.Look.titleWeight; font.pixelSize: Shell.Look.titleSize
+       FontMetrics { id: titleMetrics; font: title.font }
+     }
+     Text {
+@@ -35,8 +32,7 @@ Item {
+           : root.prompt.kind === "confirm" ? "Confirm that this code matches the one shown on your device."
+           : root.needsInput ? "Enter pairing code shown on your device"
+           : "Allow this device to pair?"
+-      color: Shell.Theme.colors.text; font.family: Shell.Theme.fontFamily; font.pixelSize: 13
+-      opacity: root.needsInput ? 0.7 : 1
++      color: Shell.Theme.colors.text; font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize
+       FontMetrics { id: promptMetrics; font: instructions.font }
+     }
+     Text {
+@@ -52,13 +48,12 @@ Item {
+       onAccepted: if (root.canSubmit) root.service.answer(true, text)
+     }
+     Shell.ActionButton {
+-      x: 8; y: root.height - 48; text: "Cancel"
++      x: 8; width: 146; y: root.height - 48; text: "Cancel"
+       interactive: root.interactive
+       onClicked: root.service.cancelPairing()
+     }
+     Shell.ActionButton {
+-      x: 162; y: root.height - 48; text: "Pair"
+-      textOpacity: root.canSubmit ? 0.8 : 0.5
++      x: 162; width: 146; y: root.height - 48; text: "Pair"; main: true
+       visible: root.prompt.kind !== "display"
+       interactive: root.interactive && root.canSubmit
+       onClicked: root.service.answer(true, code.text)
+diff --git a/shell/bluetooth/Row.qml b/shell/bluetooth/Row.qml
+index e7247b3..0eaa3d5 100644
+--- a/shell/bluetooth/Row.qml
++++ b/shell/bluetooth/Row.qml
+@@ -6,7 +6,7 @@ Item {
+   property bool interactive: true
+   property real labelRight: 260
+   property real labelGap: 8
+-  property int labelSize: 13
++  property int labelSize: Shell.Look.textSize
+   property real contentOpacity: 1
+   property Component leading
+   property Component trailing
+@@ -25,7 +25,7 @@ Item {
+     onClicked: root.clicked()
+   }
+   Loader {
+-    x: 12; y: 12; width: 20; height: 20
++    x: 12; y: 10; width: 20; height: 20
+     sourceComponent: root.leading; opacity: root.contentOpacity
+   }
+   Text {
+@@ -34,7 +34,7 @@ Item {
+     width: Math.max(0, root.labelRight - x)
+     elide: Text.ElideRight
+     text: root.label; color: Shell.Theme.colors.text; opacity: root.contentOpacity
+-    font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: root.labelSize
++    font.family: Shell.Theme.fontFamily; font.weight: Shell.Look.textWeight; font.pixelSize: root.labelSize
+   }
+   Loader { anchors.fill: parent; sourceComponent: root.trailing }
+   HoverHandler { id: hover; enabled: root.interactive; cursorShape: Qt.PointingHandCursor }
+diff --git a/shell/calendar/Card.qml b/shell/calendar/Card.qml
+index b559ff3..d6379c6 100644
+--- a/shell/calendar/Card.qml
++++ b/shell/calendar/Card.qml
+@@ -36,7 +36,7 @@ Shell.PanelBackground {
+   function goToday() { followToday = true; }
+ 
+   SystemClock { id: clock; precision: SystemClock.Minutes }
+-  FontMetrics { id: metrics; font.family: Shell.Theme.fontFamily; font.pixelSize: 13 }
++  FontMetrics { id: metrics; font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize }
+ 
+   // Consume panel clicks so only clicks outside its bounds dismiss it.
+   MouseArea {
+@@ -50,8 +50,8 @@ Shell.PanelBackground {
+     text: root.monthTitle
+     color: Shell.Theme.colors.text
+     font.family: Shell.Theme.fontFamily
+-    font.pixelSize: 13
+-    font.weight: Font.Medium
++    font.pixelSize: Shell.Look.secondSize
++    font.weight: Shell.Look.textWeight
+   }
+ 
+   NavigationButton {
+@@ -89,10 +89,9 @@ Shell.PanelBackground {
+       width: root.cellWidth
+       text: modelData
+       horizontalAlignment: Text.AlignHCenter
+-      color: Shell.Theme.colors.text
+-      opacity: 0.5
++      color: Shell.Theme.colors.secondText
+       font.family: Shell.Theme.fontFamily
+-      font.pixelSize: 13
++      font.pixelSize: Shell.Look.secondSize
+     }
+   }
+ 
+@@ -101,7 +100,7 @@ Shell.PanelBackground {
+     y: 76 + root.weekRow * root.rowPitch
+     width: root.width - 20
+     height: root.cellHeight
+-    radius: 8
++    radius: Shell.Look.rowRadius
+     color: Shell.Theme.colors.weekFill
+     visible: root.weekRow >= 0
+   }
+@@ -118,7 +117,7 @@ Shell.PanelBackground {
+       y: 76 + Math.floor(index / 7) * root.rowPitch
+       width: root.cellWidth
+       height: root.cellHeight
+-      radius: 8
++      radius: Shell.Look.rowRadius
+       color: isToday && root.isCurrentMonth ? root.todayFill : "transparent"
+       Accessible.role: Accessible.StaticText
+       Accessible.name: Qt.formatDate(modelData, "dddd, MMMM d, yyyy")
+@@ -142,7 +141,7 @@ Shell.PanelBackground {
+ 
+         anchors.fill: parent
+         radius: parent.radius
+-        color: Qt.rgba(1, 1, 1, 0.15)
++        color: Shell.Look.high
+         opacity: 0
+       }
+       // Animate only exits; pointer entry stops this and sets opacity directly.
+@@ -151,8 +150,8 @@ Shell.PanelBackground {
+         target: hoverFill
+         property: "opacity"
+         to: 0
+-        duration: 150
+-        easing.type: Easing.OutCubic
++        duration: Shell.Look.pressTime
++        easing.type: Shell.Look.ease
+       }
+ 
+       Text {
+@@ -163,7 +162,7 @@ Shell.PanelBackground {
+         color: cell.isToday && root.isCurrentMonth ? (Shell.Theme.glass ? Shell.Theme.colors.accentText : "#643957") : Shell.Theme.colors.text
+         opacity: cell.inMonth ? 1 : 0.3
+         font.family: Shell.Theme.fontFamily
+-        font.pixelSize: 13
++        font.pixelSize: Shell.Look.secondSize
+       }
+     }
+   }
+@@ -183,8 +182,8 @@ Shell.PanelBackground {
+     Rectangle {
+       anchors.fill: parent
+       z: -1
+-      radius: 4
+-      color: Qt.rgba(1, 1, 1, root.hovered || root.activeFocus ? 0.15 : 0)
++      radius: width / 2
++      color: root.hovered || root.activeFocus ? Shell.Look.high : "transparent"
+     }
+   }
+ }
+diff --git a/shell/calendar/Clock.qml b/shell/calendar/Clock.qml
+index 83fc13e..c88f718 100644
+--- a/shell/calendar/Clock.qml
++++ b/shell/calendar/Clock.qml
+@@ -55,7 +55,7 @@ Shell.Card {
+       text: System.DateTime.time(root.previewTime).split(" ")[0]
+       color: Shell.Theme.sidebarForeground
+       font.family: Shell.Theme.fontFamily
+-      font.weight: Font.DemiBold
++      font.weight: Shell.Look.chosenWeight
+       font.features: { "tnum": 1 }
+       font.pixelSize: 27
+       font.letterSpacing: -0.9
+@@ -73,7 +73,7 @@ Shell.Card {
+           text: modelData
+           color: index ? root.batteryColor : Shell.Theme.colors.secondText
+           font.family: Shell.Theme.fontFamily
+-          font.pixelSize: 12
++          font.pixelSize: Shell.Look.secondSize
+         }
+       }
+     }
+@@ -123,7 +123,7 @@ Shell.Card {
+       text: System.DateTime.time(root.previewTime).split(" ")[0]
+       color: Shell.Theme.sidebarForeground
+       font.family: Shell.Theme.glass ? Shell.Theme.fontFamily : "Advent Pro"
+-      font.weight: Shell.Theme.glass ? Font.DemiBold : Font.Normal
++      font.weight: Shell.Theme.glass ? Shell.Look.chosenWeight : Shell.Look.textWeight
+       font.variableAxes: Shell.Theme.glass ? {} : { "wdth": 100 }
+       font.features: Shell.Theme.glass ? { "tnum": 1 } : {}
+       font.pixelSize: Shell.Theme.glass ? 35 : 39
+@@ -143,8 +143,8 @@ Shell.Card {
+       color: Shell.Theme.sidebarForeground
+       opacity: 0.7
+       font.family: Shell.Theme.fontFamily
+-      font.weight: Font.Medium
+-      font.pixelSize: 11
++      font.weight: Shell.Look.textWeight
++      font.pixelSize: Shell.Look.captionSize
+       font.letterSpacing: 0.11
+     }
+ 
+@@ -172,8 +172,8 @@ Shell.Card {
+         text: Qt.formatDateTime(root.previewTime, "ddd")
+         color: Shell.Theme.glass ? Shell.Theme.colors.secondText : Shell.Theme.sidebarForeground
+         font.family: Shell.Theme.fontFamily
+-        font.weight: Font.Normal
+-        font.pixelSize: 13
++        font.weight: Shell.Look.textWeight
++        font.pixelSize: Shell.Look.secondSize
+         horizontalAlignment: Shell.Theme.glass ? Text.AlignRight : Text.AlignHCenter
+       }
+ 
+@@ -184,8 +184,8 @@ Shell.Card {
+         text: String(root.previewTime.getDate())
+         color: Shell.Theme.glass ? Shell.Theme.colors.secondText : Shell.Theme.sidebarForeground
+         font.family: Shell.Theme.fontFamily
+-        font.weight: Font.Normal
+-        font.pixelSize: 13
++        font.weight: Shell.Look.textWeight
++        font.pixelSize: Shell.Look.secondSize
+         horizontalAlignment: Shell.Theme.glass ? Text.AlignRight : Text.AlignHCenter
+       }
+     }
+@@ -245,7 +245,7 @@ Shell.Card {
+         color: "#1D1D1D"
+         font.family: Shell.Theme.fontFamily
+         font.styleName: "Bold"
+-        font.pixelSize: 11
++        font.pixelSize: Shell.Look.captionSize
+       }
+     }
+ 
+@@ -267,8 +267,8 @@ Shell.Card {
+         text: "Battery at " + Battery.State.level + "%"
+         color: Battery.State.lowColor
+         font.family: Shell.Theme.fontFamily
+-        font.weight: Font.Medium
+-        font.pixelSize: 13
++        font.weight: Shell.Look.textWeight
++        font.pixelSize: Shell.Look.secondSize
+       }
+     }
+ 
+@@ -302,7 +302,7 @@ Shell.Card {
+     FontMetrics {
+       id: compactMetrics
+       font.family: Shell.Theme.plexFontFamily
+-      font.pixelSize: 13
++      font.pixelSize: Shell.Look.secondSize
+     }
+ 
+     Text {
+@@ -313,8 +313,8 @@ Shell.Card {
+       color: Shell.Theme.sidebarForeground
+       opacity: Shell.Theme.ramp(root.collapsedProgress, 0.00, 0.32)
+       font.family: Shell.Theme.plexFontFamily
+-      font.weight: Font.Normal
+-      font.pixelSize: 13
++      font.weight: Shell.Look.textWeight
++      font.pixelSize: Shell.Look.secondSize
+       horizontalAlignment: Text.AlignHCenter
+     }
+ 
+@@ -326,8 +326,8 @@ Shell.Card {
+       color: Shell.Theme.sidebarForeground
+       opacity: Shell.Theme.ramp(root.collapsedProgress, 0.12, 0.44)
+       font.family: Shell.Theme.plexFontFamily
+-      font.weight: Font.Normal
+-      font.pixelSize: 13
++      font.weight: Shell.Look.textWeight
++      font.pixelSize: Shell.Look.secondSize
+       horizontalAlignment: Text.AlignHCenter
+     }
+ 
+@@ -340,8 +340,8 @@ Shell.Card {
+       color: Shell.Theme.sidebarForeground
+       opacity: 0.3 * Shell.Theme.ramp(root.collapsedProgress, 0.24, 0.56)
+       font.family: Shell.Theme.plexFontFamily
+-      font.weight: Font.Normal
+-      font.pixelSize: 13
++      font.weight: Shell.Look.textWeight
++      font.pixelSize: Shell.Look.secondSize
+       horizontalAlignment: Text.AlignHCenter
+     }
+ 
+@@ -363,8 +363,8 @@ Shell.Card {
+       color: Shell.Theme.sidebarForeground
+       opacity: 0.5 * Shell.Theme.ramp(root.collapsedProgress, 0.48, 0.80)
+       font.family: Shell.Theme.plexFontFamily
+-      font.weight: Font.Normal
+-      font.pixelSize: 13
++      font.weight: Shell.Look.textWeight
++      font.pixelSize: Shell.Look.secondSize
+       horizontalAlignment: Text.AlignHCenter
+     }
+ 
+@@ -376,8 +376,8 @@ Shell.Card {
+       color: Shell.Theme.sidebarForeground
+       opacity: Shell.Theme.ramp(root.collapsedProgress, 0.60, 0.92)
+       font.family: Shell.Theme.plexFontFamily
+-      font.weight: Font.Normal
+-      font.pixelSize: 13
++      font.weight: Shell.Look.textWeight
++      font.pixelSize: Shell.Look.secondSize
+       horizontalAlignment: Text.AlignHCenter
+     }
+ 
+diff --git a/shell/installs/Indicator.qml b/shell/installs/Indicator.qml
+index 74f1add..49be0e6 100644
+--- a/shell/installs/Indicator.qml
++++ b/shell/installs/Indicator.qml
+@@ -9,7 +9,7 @@ Item {
+   property real displayedProgress: Math.max(0, Math.min(1, progress))
+   implicitWidth: 16
+   implicitHeight: 16
+-  Behavior on displayedProgress { NumberAnimation { duration: 100 } }
++  Behavior on displayedProgress { NumberAnimation { duration: Look.pressTime } }
+ 
+   Rectangle {
+     anchors.fill: parent
+@@ -17,7 +17,7 @@ Item {
+     radius: width / 2
+     color: "transparent"
+     border.width: 2.5
+-    border.color: "#33d9d9d9"
++    border.color: Look.high
+     antialiasing: true
+   }
+   Shape {
+@@ -25,7 +25,7 @@ Item {
+     visible: root.status === "installing" && root.displayedProgress > 0
+     preferredRendererType: Shape.CurveRenderer
+     ShapePath {
+-      strokeColor: "#d9d9d9"
++      strokeColor: Look.main
+       strokeWidth: 2.5
+       fillColor: "transparent"
+       capStyle: ShapePath.FlatCap
+@@ -47,8 +47,8 @@ Item {
+     anchors.centerIn: parent
+     visible: root.status === "failed"
+     text: "!"
+-    color: "#fa6d80"
+-    font.pixelSize: 16
++    color: Theme.colors.errorText
++    font.pixelSize: Look.textSize
+     font.bold: true
+   }
+ }
+diff --git a/shell/installs/SidebarCard.qml b/shell/installs/SidebarCard.qml
+index b2dd99d..c857cd3 100644
+--- a/shell/installs/SidebarCard.qml
++++ b/shell/installs/SidebarCard.qml
+@@ -88,8 +88,8 @@ Shell.Card {
+             lineHeight: row.uninstall ? 19 : 1
+             color: Shell.Theme.colors.text
+             font.family: Shell.Theme.fontFamily
+-            font.pixelSize: 13
+-            font.weight: Font.Medium
++            font.pixelSize: Shell.Look.secondSize
++            font.weight: Shell.Look.textWeight
+           }
+           Text {
+             visible: row.installFailed
+@@ -97,8 +97,7 @@ Shell.Card {
+             anchors.baseline: parent.top
+             anchors.baselineOffset: 47
+             text: row.summary
+-            color: Shell.Theme.colors.text
+-            opacity: 0.7
++            color: Shell.Theme.colors.secondText
+             font: label.font
+           }
+           HoverHandler {
+diff --git a/shell/media/MarqueeText.qml b/shell/media/MarqueeText.qml
+index 52db5d0..77710b4 100644
+--- a/shell/media/MarqueeText.qml
++++ b/shell/media/MarqueeText.qml
+@@ -11,7 +11,7 @@ Item {
+   property string text: ""
+   property color textColor: Shell.Theme.sidebarForeground
+   property string fontFamily: Shell.Theme.fontFamily
+-  property int fontWeight: Font.Normal
++  property int fontWeight: Shell.Look.textWeight
+   property real fontPixelSize: 13
+   property bool playing: false
+   property int startDelay: 900
+diff --git a/shell/media/Player.qml b/shell/media/Player.qml
+index 32a3107..d082105 100644
+--- a/shell/media/Player.qml
++++ b/shell/media/Player.qml
+@@ -67,7 +67,7 @@ Shell.Card {
+       artSize: Shell.Theme.lerp(40, 32, root.layoutProgress)
+       Behavior on y {
+         enabled: root.collapseProgress === 1
+-        NumberAnimation { duration: Shell.Theme.mediaRevealDuration; easing.type: Easing.OutCubic }
++        NumberAnimation { duration: Shell.Theme.mediaRevealDuration; easing.type: Shell.Look.ease }
+       }
+     }
+ 
+@@ -85,7 +85,7 @@ Shell.Card {
+           height: 19
+           text: root.displayTitle
+           textColor: Shell.Theme.sidebarForeground
+-          fontWeight: Font.Medium
++          fontWeight: Shell.Look.textWeight
+           playing: Media.State.isPlaying
+         }
+         Media.MarqueeText {
+@@ -93,7 +93,7 @@ Shell.Card {
+           height: 19
+           text: Media.State.subtitle
+           textColor: Qt.rgba(0.973, 0.976, 0.976, 0.5)
+-          fontWeight: Font.Normal
++          fontWeight: Shell.Look.textWeight
+           playing: Media.State.isPlaying
+         }
+       }
+diff --git a/shell/minimap/Map.qml b/shell/minimap/Map.qml
+index 37d0aa3..41bdbcf 100644
+--- a/shell/minimap/Map.qml
++++ b/shell/minimap/Map.qml
+@@ -226,8 +226,8 @@ Shell.Card {
+           width: sections.width
+           height: shownProgress * (header
+               ? Shell.Theme.lerp(40, root.headerHeight + gridHeight, openProgress) : gridHeight)
+-          Behavior on shownProgress { Shell.Motion { duration: 220 } }
+-          Behavior on openProgress { Shell.Motion { duration: 220 } }
++          Behavior on shownProgress { Shell.Motion { duration: Shell.Look.fadeTime } }
++          Behavior on openProgress { Shell.Motion { duration: Shell.Look.fadeTime } }
+ 
+           Rectangle {
+             visible: !section.own && root.collapseProgress === 0
+@@ -259,8 +259,8 @@ Shell.Card {
+               color: Shell.Theme.sidebarForeground
+               opacity: displayHeader.highlighted ? 1 : 0.7
+               font.family: Shell.Theme.fontFamily
+-              font.weight: root.rows ? Font.Normal : Font.Medium
+-              font.pixelSize: 13
++              font.weight: root.rows ? Shell.Look.textWeight : Shell.Look.textWeight
++              font.pixelSize: Shell.Look.secondSize
+             }
+ 
+             Image {
+@@ -384,7 +384,7 @@ Shell.Card {
+                     y: -root.rowOverhang
+                     width: root.width - Shell.Theme.workspaceActiveIndicatorInset * 2
+                     height: expandedWorkspace.drawnHeight
+-                    radius: root.rows ? (expandedWorkspace.thin ? height / 2 : 11) : 10
++                    radius: root.rows ? (expandedWorkspace.thin ? height / 2 : Shell.Look.rowRadius) : Shell.Look.rowRadius
+                     color: expandedWorkspace.model.isActive || expandedWorkspace.dragTarget
+                         ? Shell.Theme.workspaceActiveIndicatorColor
+                         : root.rows ? Shell.Theme.workspacePlaceholderColor
+@@ -395,7 +395,7 @@ Shell.Card {
+                     Behavior on color {
+                       ColorAnimation {
+                         duration: Shell.Theme.sidebarWorkspaceSwitchDuration
+-                        easing.type: Easing.OutCubic
++                        easing.type: Shell.Look.ease
+                       }
+                     }
+                   }
+@@ -437,7 +437,7 @@ Shell.Card {
+                             * Shell.Theme.workspaceControlGap
+                       height: parent.height
+ 
+-                      Behavior on x { enabled: root.collapseProgress === 0; Shell.Motion { duration: 220 } }
++                      Behavior on x { enabled: root.collapseProgress === 0; Shell.Motion { duration: Shell.Look.fadeTime } }
+ 
+                       Repeater {
+                         // Keep every window instantiated as the displayed range slides.
+@@ -623,20 +623,20 @@ Shell.Card {
+                       anchors.verticalCenter: parent.verticalCenter
+                       width: 14
+                       height: 20
+-                      radius: 10
++                      radius: Shell.Look.rowRadius
+                       color: numberPointer.containsMouse || numberPointer.pressed
+                           || (Shell.Theme.translucent && dragSession.active && dragSession.windowDrag)
+                           ? Shell.Theme.workspaceNumberDragBackground : Shell.Theme.workspaceNumberBackground
+                       antialiasing: true
+-                      Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
++                      Behavior on color { ColorAnimation { duration: Shell.Look.pressTime; easing.type: Shell.Look.ease } }
+                       Text {
+                         anchors.fill: parent
+                         visible: !numberPointer.containsMouse && !workspaceDrag.active
+                         text: expandedWorkspace.workspaceNumber
+                         color: Shell.Theme.colors.workspaceNumberText
+                         font.family: Shell.Theme.plexFontFamily
+-                        font.weight: Font.Medium
+-                        font.pixelSize: 11
++                        font.weight: Shell.Look.textWeight
++                        font.pixelSize: Shell.Look.captionSize
+                         font.letterSpacing: 0.11
+                         horizontalAlignment: Text.AlignHCenter
+                         verticalAlignment: Text.AlignVCenter
+@@ -838,7 +838,7 @@ Shell.Card {
+             enabled: root.collapseProgress === 1
+             NumberAnimation {
+               duration: Shell.Theme.sidebarWorkspaceSwitchDuration
+-              easing.type: Easing.OutCubic
++              easing.type: Shell.Look.ease
+             }
+           }
+ 
+@@ -846,14 +846,14 @@ Shell.Card {
+             x: 4
+             width: parent.width - 8
+             height: Math.max(0, parent.height - Shell.Theme.workspaceCollapsedControlGap)
+-            radius: 12
++            radius: Shell.Look.rowRadius
+             color: Shell.Theme.colors.workspaceCollapsedActive
+             opacity: collapsedWorkspace.active || collapsedRowPointer.containsMouse ? 1 : 0
+ 
+             Behavior on opacity {
+               NumberAnimation {
+                 duration: Shell.Theme.sidebarWorkspaceSwitchDuration
+-                easing.type: Easing.OutCubic
++                easing.type: Shell.Look.ease
+               }
+             }
+           }
+@@ -889,14 +889,14 @@ Shell.Card {
+             opacity: collapsedWorkspace.active
+                 ? 1.0 : 0.5
+             font.family: Shell.Theme.plexFontFamily
+-            font.weight: Font.Normal
+-            font.pixelSize: 13
++            font.weight: Shell.Look.textWeight
++            font.pixelSize: Shell.Look.secondSize
+             horizontalAlignment: Text.AlignHCenter
+ 
+             Behavior on opacity {
+               NumberAnimation {
+                 duration: Shell.Theme.sidebarWorkspaceSwitchDuration
+-                easing.type: Easing.OutCubic
++                easing.type: Shell.Look.ease
+               }
+             }
+           }
+@@ -944,8 +944,8 @@ Shell.Card {
+                 radius: 2
+                 antialiasing: true
+                 readonly property string dotState: collapsedWorkspace.windowItems[index].dotState || ""
+-                color: dotState === "working" ? "#CBA6F7" : dotState === "unread" ? "#FF9F67"
+-                    : dotState === "read" ? "#CBE25B" : root.iconColors[iconUrl] ?? "white"
++                color: dotState === "working" ? Shell.Look.secondOnGrey : dotState === "unread" ? Shell.Look.main
++                    : dotState === "read" ? Shell.Look.selection : root.iconColors[iconUrl] ?? "white"
+                 onIconUrlChanged: root.requestIconColor(iconUrl)
+                 Component.onCompleted: root.requestIconColor(iconUrl)
+               }
+diff --git a/shell/minimap/PlusButton.qml b/shell/minimap/PlusButton.qml
+index c354c52..94064c2 100644
+--- a/shell/minimap/PlusButton.qml
++++ b/shell/minimap/PlusButton.qml
+@@ -20,7 +20,7 @@ Item {
+     border.width: pointer.containsMouse ? 0 : Shell.Theme.sidebarStrokeWidth
+     border.color: Shell.Theme.workspaceIconOutline
+     Behavior on color {
+-      ColorAnimation { duration: Shell.Theme.sidebarHoverDuration; easing.type: Easing.OutCubic }
++      ColorAnimation { duration: Shell.Theme.sidebarHoverDuration; easing.type: Shell.Look.ease }
+     }
+   }
+   Image {
+diff --git a/shell/minimap/TerminalIndicator.qml b/shell/minimap/TerminalIndicator.qml
+index 8533c00..e723ec9 100644
+--- a/shell/minimap/TerminalIndicator.qml
++++ b/shell/minimap/TerminalIndicator.qml
+@@ -41,8 +41,8 @@ Item {
+     rotation: root.orange || (root.dotState === "working" && root.animationFrame === 1) ? 45 : 0
+     ShapePath {
+       strokeWidth: -1
+-      fillColor: root.dotState === "working" ? "#CBA6F7"
+-          : root.orange ? "#FF9F67" : "#CBE25B"
++      fillColor: root.dotState === "working" ? Look.secondOnGrey
++          : root.orange ? Look.main : Look.selection
+       PathRectangle { width: square.width; height: square.height; radius: 1 }
+     }
+   }
+diff --git a/shell/minimap/WindowIcon.qml b/shell/minimap/WindowIcon.qml
+index 89d226a..9c6429f 100644
+--- a/shell/minimap/WindowIcon.qml
++++ b/shell/minimap/WindowIcon.qml
+@@ -52,7 +52,7 @@ Item {
+     Behavior on color {
+       ColorAnimation {
+         duration: Shell.Theme.sidebarHoverDuration
+-        easing.type: Easing.OutCubic
++        easing.type: Shell.Look.ease
+       }
+     }
+   }
+diff --git a/shell/notifications/Card.qml b/shell/notifications/Card.qml
+index a3d8539..cd9c518 100644
+--- a/shell/notifications/Card.qml
++++ b/shell/notifications/Card.qml
+@@ -7,7 +7,6 @@ Item {
+   id: root
+   property var notification: ({})
+   property bool inlinePreview: false
+-  property bool showDivider: false
+   property bool closeEnabled: true
+   property bool extraHovered: false
+   property bool panelRow: false
+@@ -18,10 +17,10 @@ Item {
+   readonly property alias surface: surface
+   readonly property int padding: inlinePreview ? 12 : 16
+   readonly property int iconSize: inlinePreview ? 14 : 16
+-  readonly property int lineHeight: inlinePreview ? 19 : 16
++  readonly property int lineHeight: 19
+   readonly property real targetHeight: inlinePreview
+       ? Math.min(103, 40 + bodyText.height + 12)
+-      : Math.max(76, Math.min(108, bodyText.y + bodyText.height + 16))
++      : Math.max(76, Math.min(117, bodyText.y + bodyText.height + 16))
+   property real animatedHeight: targetHeight
+   implicitWidth: 288
+   implicitHeight: animatedHeight
+@@ -31,7 +30,7 @@ Item {
+     id: surface
+     width: root.surfaceWidth
+     height: root.height
+-    radius: 16
++    radius: Shell.Look.panelRadius
+     color: root.inlinePreview
+         ? (root.hovered ? Shell.Theme.colors.inlineHoverFill : Shell.Theme.colors.inlineFill)
+         : root.panelRow && Shell.Theme.translucent ? "transparent" : Shell.PanelStyle.panelSurface
+@@ -42,7 +41,7 @@ Item {
+     }
+     Behavior on color {
+       enabled: !root.inlinePreview
+-      ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
++      ColorAnimation { duration: Shell.Look.pressTime; easing.type: Shell.Look.ease }
+     }
+   }
+ 
+@@ -51,7 +50,7 @@ Item {
+     y: 4
+     width: root.surfaceWidth - 8
+     height: Math.max(0, root.height - 8)
+-    radius: 10
++    radius: Shell.Look.rowRadius
+     color: Notifications.Style.hover
+     opacity: !root.inlinePreview && root.hovered ? 1 : 0
+     antialiasing: true
+@@ -76,10 +75,9 @@ Item {
+     text: !root.notification ? "" : root.inlinePreview
+         ? Notifications.State.relativeTimeLabel(root.notification.timestamp)
+         : Notifications.State.timeLabel(root.notification.timestamp || 0)
+-    color: Notifications.Style.foreground
+-    opacity: 0.5
++    color: Shell.Theme.colors.secondText
+     font.family: Shell.Theme.fontFamily
+-    font.pixelSize: 13
++    font.pixelSize: Shell.Look.secondSize
+     verticalAlignment: Text.AlignVCenter
+     FontMetrics { id: headerMetrics; font: timeText.font }
+   }
+@@ -91,11 +89,10 @@ Item {
+     height: timeText.height
+     text: Notifications.State.title(root.notification)
+     textFormat: Text.PlainText
+-    color: Notifications.Style.foreground
+-    opacity: 0.5
++    color: Shell.Theme.colors.secondText
+     elide: Text.ElideRight
+     font.family: Shell.Theme.fontFamily
+-    font.pixelSize: 13
++    font.pixelSize: Shell.Look.secondSize
+     verticalAlignment: Text.AlignVCenter
+   }
+ 
+@@ -113,22 +110,13 @@ Item {
+     maximumLineCount: 3
+     elide: Text.ElideRight
+     font.family: Shell.Theme.fontFamily
+-    font.weight: Font.Medium
+-    font.pixelSize: 13
++    font.weight: Shell.Look.textWeight
++    font.pixelSize: Shell.Look.textSize
+     lineHeightMode: Text.FixedHeight
+     lineHeight: root.lineHeight
+     FontMetrics { id: bodyMetrics; font: bodyText.font }
+   }
+ 
+-  Rectangle {
+-    x: 16
+-    y: root.height - 1
+-    width: root.surfaceWidth - 32
+-    height: 1
+-    color: Notifications.Style.divider
+-    visible: root.showDivider
+-  }
+-
+   MouseArea {
+     id: pointer
+     width: root.width
+diff --git a/shell/notifications/CenterWindow.qml b/shell/notifications/CenterWindow.qml
+index 554e345..c5b8b3b 100644
+--- a/shell/notifications/CenterWindow.qml
++++ b/shell/notifications/CenterWindow.qml
+@@ -116,11 +116,11 @@ PanelWindow {
+     x: panelBackground.x + Notifications.Style.contentPadding
+     y: panelBackground.y + Notifications.Style.contentPadding
+     height: 28
+-    text: root.itemCount + " Notifications"
++    text: "Notifications"
+     color: Shell.Theme.colors.notificationTitle
+     font.family: Shell.Theme.titleFontFamily
+-    font.weight: Font.Normal
+-    font.pixelSize: 20
++    font.weight: Shell.Look.titleWeight
++    font.pixelSize: Shell.Look.titleSize
+     visible: root.listMode
+     opacity: root.reveal
+     z: 3
+@@ -128,26 +128,23 @@ PanelWindow {
+ 
+   Text {
+     id: clearAll
+-    property real hoverOpacity: clearPointer.containsMouse ? 1 : 0.5
+     x: panelBackground.x + Notifications.Style.panelWidth
+        - Notifications.Style.contentPadding - width
+     y: panelBackground.y + 21
+     height: 19
+     text: "Clear all"
+-    color: Notifications.Style.foreground
+-    opacity: root.reveal * hoverOpacity
++    color: clearPointer.containsMouse ? Shell.Look.text : Shell.Theme.colors.secondText
++    opacity: root.reveal
+     font.family: Shell.Theme.fontFamily
+-    font.weight: Font.Medium
+-    font.pixelSize: 13
++    font.weight: Shell.Look.textWeight
++    font.pixelSize: Shell.Look.secondSize
+     visible: root.listMode && opacity > 0.001
+     z: 4
+ 
+-    Behavior on hoverOpacity { Shell.HoverAnimation {} }
+-
+     MouseArea {
+       id: clearPointer
+       anchors.fill: parent
+-      anchors.margins: -8
++      anchors.margins: -11
+       hoverEnabled: true
+       acceptedButtons: Qt.LeftButton
+       cursorShape: Qt.PointingHandCursor
+@@ -155,17 +152,6 @@ PanelWindow {
+     }
+   }
+ 
+-  Rectangle {
+-    x: panelBackground.x + Notifications.Style.contentPadding
+-    y: panelBackground.y + Notifications.Style.panelHeaderHeight
+-    width: Notifications.Style.panelWidth - Notifications.Style.contentPadding * 2
+-    height: 1
+-    color: Notifications.Style.divider
+-    opacity: root.reveal
+-    visible: root.listMode
+-    z: 3
+-  }
+-
+   ClippingRectangle {
+     id: listClip
+     x: root.panelLeft - (1 - root.reveal) * 4
+@@ -202,7 +188,6 @@ PanelWindow {
+         width: Notifications.Style.interactiveWidth
+         height: implicitHeight
+         notification: modelData
+-        showDivider: root.listMode && index < root.itemCount - 1
+         panelRow: root.listMode
+         closeEnabled: false
+         extraHovered: closeOverlay.hoveredCard === row && floatingClose.hovered
+diff --git a/shell/notifications/CloseButton.qml b/shell/notifications/CloseButton.qml
+index 5bf5b24..a726414 100644
+--- a/shell/notifications/CloseButton.qml
++++ b/shell/notifications/CloseButton.qml
+@@ -12,7 +12,7 @@ Rectangle {
+ 
+   implicitWidth: compact ? 16 : Notifications.Style.closeSize
+   implicitHeight: implicitWidth
+-  radius: 4
++  radius: height / 2
+   color: compact ? (Shell.Theme.glass ? Notifications.Style.closeFill : "#555555") : pointer.containsMouse
+       ? Notifications.Style.closeHover : Notifications.Style.closeFill
+   antialiasing: true
+@@ -21,7 +21,7 @@ Rectangle {
+     enabled: !root.compact
+     ColorAnimation {
+       duration: Shell.Theme.sidebarHoverDuration
+-      easing.type: Easing.OutCubic
++      easing.type: Shell.Look.ease
+     }
+   }
+ 
+diff --git a/shell/notifications/SidebarCard.qml b/shell/notifications/SidebarCard.qml
+index 5655c68..751be85 100644
+--- a/shell/notifications/SidebarCard.qml
++++ b/shell/notifications/SidebarCard.qml
+@@ -62,8 +62,8 @@ Item {
+           opacity: root.empty && !Shell.Theme.translucent ? 0.6 : 1
+           color: root.empty ? Notifications.Style.foreground : Shell.Theme.glass ? Shell.Theme.colors.secondText : "#B7B7B7"
+           font.family: Shell.Theme.fontFamily
+-          font.weight: Shell.Theme.glass ? Font.DemiBold : Font.Medium
+-          font.pixelSize: 13
++          font.weight: Shell.Theme.glass ? Shell.Look.chosenWeight : Shell.Look.textWeight
++          font.pixelSize: Shell.Look.secondSize
+           verticalAlignment: Text.AlignVCenter
+           horizontalAlignment: root.empty ? Text.AlignLeft : Text.AlignHCenter
+           FontMetrics { id: metrics; font: caption.font }
+diff --git a/shell/notifications/Style.qml b/shell/notifications/Style.qml
+index 6daabcf..6c80c98 100644
+--- a/shell/notifications/Style.qml
++++ b/shell/notifications/Style.qml
+@@ -9,7 +9,7 @@ QtObject {
+   readonly property int panelHeaderHeight: 60
+   readonly property int panelMaxHeight: 647
+   readonly property int desktopMargin: 10
+-  readonly property int radius: 16
++  readonly property int radius: Shell.Look.panelRadius
+   readonly property int contentPadding: 16
+   readonly property int summaryIconSize: Shell.Theme.glass ? 16 : 14
+   readonly property int closeSize: 24
+@@ -18,7 +18,7 @@ QtObject {
+   readonly property color closeFill: Shell.Theme.colors.notificationCloseFill
+   readonly property color closeHover: Shell.Theme.colors.notificationCloseHover
+   readonly property color foreground: Shell.Theme.colors.notificationText
+-  readonly property color divider: Qt.rgba(1, 1, 1, 0.1)
++  readonly property color divider: Shell.Look.middle
+   readonly property real secondaryIconOpacity: 0.4
+-  readonly property int panelDuration: 180
++  readonly property int panelDuration: Shell.Look.fadeTime
+ }
+diff --git a/shell/settings/Bluetooth.qml b/shell/settings/Bluetooth.qml
+index eded92b..d906f48 100644
+--- a/shell/settings/Bluetooth.qml
++++ b/shell/settings/Bluetooth.qml
+@@ -48,8 +48,8 @@ Settings.Modal {
+     }
+     Text {
+       width: parent.width; visible: !!Bluetooth.State.errorText
+-      text: Bluetooth.State.errorText; color: "#ffb4ab"; wrapMode: Text.Wrap
+-      font.family: Shell.Theme.fontFamily; font.pixelSize: 13
++      text: Bluetooth.State.errorText; color: Shell.Theme.colors.errorText; wrapMode: Text.Wrap
++      font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize
+     }
+   }
+ }
+diff --git a/shell/settings/Dropdown.qml b/shell/settings/Dropdown.qml
+index cb3cf5d..4fcc232 100644
+--- a/shell/settings/Dropdown.qml
++++ b/shell/settings/Dropdown.qml
+@@ -11,11 +11,10 @@ FocusScope {
+   signal dismissed
+   function pick(option) { if (!option.disabled) selected(String(option.value)); }
+   width: 276
+-  height: Math.min(maximumHeight, options.reduce((total, option) => total + (option.separator ? 9 : 40), 16))
+-  Shell.Shadow { anchors.fill: parent; cornerRadius: 16; shadows: Shell.PanelStyle.controlShadows }
++  height: Math.min(maximumHeight, options.reduce((total, option) => total + (option.separator ? 9 : Shell.Look.rowHeight), 8))
++  Shell.Shadow { anchors.fill: parent; cornerRadius: Shell.Look.menuRadius; shadows: Shell.PanelStyle.controlShadows }
+   Rectangle {
+-    anchors.fill: parent; color: Shell.Theme.glass ? Shell.PanelStyle.menuSurface : "#1d1d1d"; radius: 16
+-    border.width: 0.5; border.color: Shell.Theme.glass ? "transparent" : "#3d3d3d"
++    anchors.fill: parent; color: Shell.Look.menu; radius: Shell.Look.menuRadius
+     MouseArea { anchors.fill: parent }
+     ListView {
+       id: list
+@@ -23,7 +22,7 @@ FocusScope {
+       boundsBehavior: Flickable.StopAtBounds
+       Shell.ScrollWheel { view: list }
+       objectName: "displayOptions"
+-      x: 8; y: 8; width: parent.width - 16; height: parent.height - 16
++      x: 4; y: 4; width: parent.width - 8; height: parent.height - 8
+       model: root.options
+       focus: true; keyNavigationEnabled: true
+       currentIndex: Math.max(0, root.options.findIndex(o => String(o.value) === root.currentValue))
+@@ -47,7 +46,7 @@ FocusScope {
+         required property var modelData
+         required property int index
+         objectName: "displayOption" + modelData.value
+-        width: list.width; height: modelData.separator ? 9 : 40; radius: 12
++        width: list.width; height: modelData.separator ? 9 : Shell.Look.rowHeight; radius: Shell.Look.rowRadius
+         color: !modelData.disabled && (hover.hovered || (list.activeFocus && list.currentIndex === index) || String(modelData.value) === root.currentValue) ? Shell.PanelStyle.rowHover : "transparent"
+         Accessible.role: modelData.separator ? Accessible.Separator : Accessible.MenuItem; Accessible.name: modelData.label
+         Accessible.checked: !!modelData.checked
+@@ -56,7 +55,7 @@ FocusScope {
+           x: 12; width: parent.width - (trailing.visible ? 52 : 24); anchors.verticalCenter: parent.verticalCenter
+           text: option.modelData.label; elide: Text.ElideRight
+           color: Shell.Theme.colors.text; opacity: option.modelData.disabled ? 0.3 : 1
+-          font.family: Shell.Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium
++          font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize; font.weight: String(option.modelData.value) === root.currentValue ? Shell.Look.chosenWeight : Shell.Look.textWeight
+         }
+         Image {
+           id: trailing
+diff --git a/shell/settings/Field.qml b/shell/settings/Field.qml
+index b41786c..5d36ca9 100644
+--- a/shell/settings/Field.qml
++++ b/shell/settings/Field.qml
+@@ -12,8 +12,8 @@ Rectangle {
+   property bool badge: false
+   signal clicked
+   signal toggled(bool checked)
+-  width: 520; height: Settings.Style.rowHeight; radius: Settings.Style.rowRadius
+-  color: highlighted || hover.hovered || activeFocus ? Shell.PanelStyle.controlHover : Shell.Theme.colors.settingsRow
++  width: 400; height: Settings.Style.rowHeight; radius: Settings.Style.rowRadius
++  color: tap.pressed ? Shell.Look.high : highlighted || hover.hovered || activeFocus ? Shell.PanelStyle.controlHover : Shell.Theme.colors.settingsRow
+   activeFocusOnTab: enabled
+   Accessible.role: toggle ? Accessible.CheckBox : navigation ? Accessible.Button : Accessible.ComboBox
+   Accessible.name: title + ", " + value
+@@ -24,36 +24,34 @@ Rectangle {
+   Keys.onSpacePressed: activate()
+   Text {
+     id: label
+-    x: 20; anchors.verticalCenter: parent.verticalCenter
+-    text: root.title; color: Shell.Theme.colors.text; opacity: 0.7
+-    font.family: Shell.Theme.fontFamily; font.pixelSize: 15
++    x: Settings.Style.rowInset; anchors.verticalCenter: parent.verticalCenter
++    text: root.title; color: Shell.Theme.colors.text; font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
+   }
+   Rectangle {
+     visible: root.badge
+     anchors.left: label.right; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter
+-    width: 8; height: 8; radius: 4
++    width: 7; height: 7; radius: width / 2
+     color: Settings.Style.badge
+   }
+   Text {
+-    anchors.right: parent.right; anchors.rightMargin: root.navigation ? 40 : 20; anchors.verticalCenter: parent.verticalCenter
++    anchors.right: parent.right; anchors.rightMargin: root.navigation ? 36 : 14; anchors.verticalCenter: parent.verticalCenter
+     width: Math.max(0, parent.width - label.x - label.width - 20 - anchors.rightMargin)
+     horizontalAlignment: Text.AlignRight
+     elide: Text.ElideRight
+     visible: !root.toggle
+-    text: root.value; color: Shell.Theme.colors.text; opacity: 0.7
+-    font.family: Shell.Theme.fontFamily; font.pixelSize: 15
++    text: root.value; color: Shell.Theme.colors.secondText; font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
+   }
+   Image {
+-    anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter
++    anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
+     width: 16; height: 16; visible: root.navigation
+     source: Qt.resolvedUrl("../assets/appearance/chevron.svg")
+     rotation: -90
+   }
+   HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+-  TapHandler { enabled: !root.toggle; onTapped: root.clicked() }
++  TapHandler { id: tap; enabled: !root.toggle; onTapped: root.clicked() }
+   Shell.Toggle {
+     objectName: "fieldToggle"
+-    anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter
++    anchors.right: parent.right; anchors.rightMargin: Settings.Style.rowInset; anchors.verticalCenter: parent.verticalCenter
+     visible: root.toggle; checked: root.checked
+     onToggled: checked => root.toggled(checked)
+   }
+diff --git a/shell/settings/Modal.qml b/shell/settings/Modal.qml
+index 3e5a47a..da8c918 100644
+--- a/shell/settings/Modal.qml
++++ b/shell/settings/Modal.qml
+@@ -16,13 +16,13 @@ Rectangle {
+   property real contentHeight: 0
+   property bool roundedContent: false
+   signal backRequested
+-  radius: Shell.Theme.glass ? 20 : 32
++  radius: Shell.Look.panelRadius
+   color: "transparent"
+   // Stop dialog clicks from reaching the outside-dismiss area.
+   MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+   Shell.IconButton {
+     objectName: "settingsBack"
+-    x: 12; y: 12; width: 40; height: 36
++    x: 6; y: 10; width: 40; height: 40
+     visible: Settings.State.pageHistory.length > 0
+     iconSource: Qt.resolvedUrl("../assets/appearance/chevron.svg")
+     iconWidth: 18; iconHeight: 18; rotation: 90
+@@ -30,7 +30,7 @@ Rectangle {
+     onClicked: root.backRequested()
+   }
+   Text {
+-    x: Settings.State.pageHistory.length > 0 ? 50 : 24; y: 30 - height / 2
++    x: Settings.State.pageHistory.length > 0 ? 46 : 16; y: 30 - height / 2
+     text: root.title
+     opacity: root.titleOpacity
+     color: Shell.Theme.colors.text
+diff --git a/shell/settings/ModalScrollBar.qml b/shell/settings/ModalScrollBar.qml
+index 7e65d3f..1ffec2a 100644
+--- a/shell/settings/ModalScrollBar.qml
++++ b/shell/settings/ModalScrollBar.qml
+@@ -1,5 +1,6 @@
+ import QtQuick
+ import QtQuick.Templates as T
++import ".." as Shell
+ 
+ T.ScrollBar {
+   id: root
+@@ -8,7 +9,7 @@ T.ScrollBar {
+   width: 4; height: parent.height - 60
+   size: view.visibleArea.heightRatio
+   visible: size < 1
+-  contentItem: Rectangle { radius: 2; color: Qt.rgba(1, 1, 1, 0.1) }
++  contentItem: Rectangle { radius: 2; color: Shell.Look.high }
+   Binding on position { value: root.view.visibleArea.yPosition; when: !root.pressed; restoreMode: Binding.RestoreNone }
+   onPositionChanged: if (pressed) view.contentY = view.originY - view.topMargin + position * view.height / size
+ }
+diff --git a/shell/settings/Style.qml b/shell/settings/Style.qml
+index 0e388ce..1267e02 100644
+--- a/shell/settings/Style.qml
++++ b/shell/settings/Style.qml
+@@ -14,26 +14,26 @@ QtObject {
+   readonly property color menuCardHoverBorder: Shell.Theme.colors.menuCardHoverBorder
+   readonly property color trayHover: Shell.Theme.colors.trayHover
+   readonly property color sessionControl: Shell.Theme.colors.sessionControl
+-  readonly property int radius: Shell.Theme.glass ? 16 : 12
+-  readonly property int titleSize: Shell.Theme.glass ? 19 : 32
+-  readonly property int titleWeight: Shell.Theme.glass ? Font.DemiBold : Font.Normal
+-  readonly property real titleSpacing: Shell.Theme.glass ? -0.2 : -0.64
++  readonly property int titleSize: Shell.Look.titleSize
++  readonly property int titleWeight: Shell.Look.titleWeight
++  readonly property real titleSpacing: -0.2
+   // The one window: tabs on the left, a page on the right.
+   readonly property int windowWidth: tabsWidth + pageWidth
+   readonly property int windowHeight: 396
+   readonly property int tabsWidth: 156
+-  readonly property int pageWidth: Shell.Theme.glass ? 424 : 580
+-  readonly property int pageTop: Shell.Theme.glass ? 62 : 92
+-  readonly property int pageInset: Shell.Theme.glass ? 20 : 30
+-  readonly property int searchTop: Shell.Theme.glass ? 60 : 82
+-  readonly property int listTop: Shell.Theme.glass ? 108 : 143
+-  readonly property int rowHeight: Shell.Theme.glass ? 40 : 51
+-  readonly property int rowRadius: Shell.Theme.glass ? 10 : 12
+-  readonly property int rowGap: Shell.Theme.glass ? 4 : 8
+-  // Room for the window's close button.
+-  readonly property int headerEnd: Shell.Theme.glass ? 64 : 30
+-  readonly property int headerY: Shell.Theme.glass ? 10 : 21
+-  readonly property color badge: "#ff9f67"
+-  readonly property int closeDuration: 180
+-  readonly property int hoverDuration: 100
++  readonly property int pageWidth: 424
++  readonly property int pageTop: 60
++  readonly property int pageInset: 12
++  // From the edge of a row to what is in it.
++  readonly property int rowInset: 12
++  readonly property int listTop: pageTop + rowHeight + 2 * rowGap
++  readonly property int rowHeight: Shell.Look.rowHeight
++  readonly property int rowRadius: Shell.Look.rowRadius
++  readonly property int rowGap: 4
++  // Room for the window's close button, and where buttons beside it go.
++  readonly property int headerEnd: 60
++  readonly property int headerY: 10
++  readonly property color badge: Shell.Look.main
++  readonly property int closeDuration: Shell.Look.fadeTime
++  readonly property int hoverDuration: Shell.Look.pressTime
+ }
+diff --git a/shell/settings/Switcher.qml b/shell/settings/Switcher.qml
+index 79bd672..fadc729 100644
+--- a/shell/settings/Switcher.qml
++++ b/shell/settings/Switcher.qml
+@@ -8,11 +8,11 @@ Rectangle {
+   property var model: []
+   property string current
+   property bool framed: true
++  readonly property int part: Shell.Look.buttonHeight - 2 * inset
+   readonly property int inset: framed ? 2 : 0
+   signal selected(string key)
+-  width: options.width + 2 * inset; height: 37 + 2 * inset; radius: 12
+-  color: framed ? "transparent" : Shell.PanelStyle.controlFill
+-  border.width: framed ? 1 : 0; border.color: Shell.PanelStyle.outline
++  width: options.width + 2 * inset; height: Shell.Look.buttonHeight; radius: height / 2
++  color: Shell.Look.low
+   Row {
+     id: options
+     x: root.inset; y: root.inset
+@@ -24,11 +24,9 @@ Rectangle {
+         required property int index
+         readonly property bool chosen: root.current === modelData.key
+         objectName: root.objectName + modelData.key
+-        width: modelData.width; height: 37
+-        radius: 2
+-        topLeftRadius: index === 0 ? root.radius - root.inset : 2; bottomLeftRadius: topLeftRadius
+-        topRightRadius: index === root.model.length - 1 ? root.radius - root.inset : 2; bottomRightRadius: topRightRadius
+-        color: chosen ? Shell.PanelStyle.controlHover : hover.hovered || activeFocus ? Shell.PanelStyle.rowHover : "transparent"
++        width: modelData.width; height: root.part
++        radius: height / 2
++        color: chosen ? Shell.Look.high : hover.hovered || activeFocus ? Shell.PanelStyle.rowHover : "transparent"
+         activeFocusOnTab: true
+         Accessible.role: Accessible.RadioButton
+         Accessible.name: modelData.label
+@@ -39,11 +37,10 @@ Rectangle {
+         Text {
+           anchors.centerIn: parent
+           text: option.modelData.label; color: Shell.Theme.colors.text
+-          opacity: hover.hovered ? 1 : 0.7
+-          font.family: Shell.Theme.fontFamily; font.pixelSize: 13
++          font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize; font.weight: option.chosen ? Shell.Look.chosenWeight : Shell.Look.textWeight
+         }
+         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+-        TapHandler { onTapped: root.selected(option.modelData.key) }
++        TapHandler { margin: 4; onTapped: root.selected(option.modelData.key) }
+       }
+     }
+   }
+diff --git a/shell/settings/Tray.qml b/shell/settings/Tray.qml
+index 2005dea..e6ec994 100644
+--- a/shell/settings/Tray.qml
++++ b/shell/settings/Tray.qml
+@@ -87,9 +87,8 @@ Item {
+     y: 15
+     width: buttons.width + 6
+     height: buttons.height + 6
+-    radius: 8
+-    color: "transparent"
+-    border.color: Settings.Style.menuControl
++    radius: Shell.Look.rowRadius
++    color: Settings.Style.menuControl
+     visible: items.count > 0
+ 
+     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+@@ -119,7 +118,7 @@ Item {
+ 
+           width: 36
+           height: 36
+-          radius: 6
++          radius: 7
+           color: highlighted ? Settings.Style.trayHover : Qt.alpha(Settings.Style.trayHover, 0)
+           activeFocusOnTab: true
+           Accessible.role: Accessible.Button
+@@ -133,7 +132,7 @@ Item {
+           Behavior on color {
+             ColorAnimation {
+               duration: Settings.Style.hoverDuration
+-              easing.type: Easing.InOutCubic
++              easing.type: Shell.Look.ease
+             }
+           }
+ 
+@@ -142,7 +141,6 @@ Item {
+             width: 16
+             height: 16
+             source: button.modelData.icon
+-            opacity: 0.7
+           }
+ 
+           MouseArea {
+diff --git a/shell/settings/Window.qml b/shell/settings/Window.qml
+index 9c9b8a8..1a6a7a5 100644
+--- a/shell/settings/Window.qml
++++ b/shell/settings/Window.qml
+@@ -27,9 +27,9 @@ PanelWindow {
+       ? Shell.Theme.sidebarOuterMargin + Shell.Theme.sidebarCardExpandedWidth : 0
+ 
+   readonly property var sessionButtons: [
+-    {action: "suspend", name: "Sleep", source: Qt.resolvedUrl("../assets/settings/sleep.svg")},
+-    {action: "reboot", name: "Restart", source: Qt.resolvedUrl("../assets/settings/restart.svg")},
+-    {action: "shutdown", name: "Shut down", source: Qt.resolvedUrl("../assets/settings/power.svg")}
++    {action: "suspend", name: "Sleep", source: Shell.Theme.icon("sleep.svg")},
++    {action: "reboot", name: "Restart", source: Shell.Theme.icon("restart.svg")},
++    {action: "shutdown", name: "Shut down", source: Shell.Theme.icon("power.svg")}
+   ]
+ 
+   screen: menuScreen
+@@ -81,7 +81,7 @@ PanelWindow {
+     Behavior on opacity {
+       NumberAnimation {
+         duration: Settings.Style.closeDuration
+-        easing.type: Easing.OutCubic
++        easing.type: Shell.Look.ease
+       }
+     }
+   }
+@@ -101,7 +101,7 @@ PanelWindow {
+     visible: opacity > 0
+     opacity: enabled ? 1 : 0
+     Behavior on opacity {
+-      NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Easing.OutCubic }
++      NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Shell.Look.ease }
+     }
+   }
+ 
+@@ -120,14 +120,14 @@ PanelWindow {
+     y: Math.round(Math.max((root.height - height) / 2, tray.shown ? 66 : 0))
+     width: Settings.Style.windowWidth
+     height: Math.min(Settings.Style.windowHeight, root.height - 24)
+-    radius: 20
++    radius: Shell.Look.panelRadius
+     color: Shell.PanelStyle.modalGradient ? "transparent" : Shell.Theme.colors.modalSurface
+     enabled: root.targetOpen
+     visible: opacity > 0
+     opacity: enabled ? 1 : 0
+     scale: (enabled ? 1 : 0.96) * Math.min(1, (root.width - root.freeLeft - 24) / width)
+-    Behavior on opacity { NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Easing.OutCubic } }
+-    Behavior on scale { NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Easing.OutCubic } }
++    Behavior on opacity { NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Shell.Look.ease } }
++    Behavior on scale { NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Shell.Look.ease } }
+     onXChanged: cardBlur.changed()
+     onYChanged: cardBlur.changed()
+     onScaleChanged: cardBlur.changed()
+@@ -144,14 +144,14 @@ PanelWindow {
+     }
+ 
+     Text {
+-      x: 26; y: 30 - height / 2
++      x: 24; y: 30 - height / 2
+       text: "Settings"; color: Shell.Theme.colors.text
+       font.family: Shell.Theme.titleFontFamily; font.weight: Settings.Style.titleWeight
+       font.pixelSize: Settings.Style.titleSize; font.letterSpacing: Settings.Style.titleSpacing
+     }
+     Column {
+       x: 12; y: Settings.Style.pageTop
+-      width: Settings.Style.tabsWidth - 12
++      width: Settings.Style.tabsWidth - 24
+       spacing: 2
+       Repeater {
+         model: Settings.State.tabs
+@@ -173,17 +173,17 @@ PanelWindow {
+           Keys.onSpacePressed: choose()
+           Keys.onEscapePressed: Settings.State.close()
+           Text {
+-            x: 14; anchors.verticalCenter: parent.verticalCenter
+-            text: tab.modelData.label; color: Shell.Theme.colors.text; opacity: tab.chosen ? 1 : 0.7
+-            font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+-            font.weight: tab.chosen ? Font.DemiBold : Font.Normal
++            x: 12; anchors.verticalCenter: parent.verticalCenter
++            text: tab.modelData.label; color: tab.chosen ? Shell.Theme.colors.text : Shell.Theme.colors.secondText
++            font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
++            font.weight: tab.chosen ? Shell.Look.chosenWeight : Shell.Look.textWeight
+           }
+           // The way to an update that waits.
+           Rectangle {
+             objectName: "settingsBadge"
+             visible: tab.modelData.page === "system" && Updates.State.pending
+             anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
+-            width: 8; height: 8; radius: 4
++            width: 7; height: 7; radius: width / 2
+             color: Settings.Style.badge
+           }
+           HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
+@@ -200,7 +200,8 @@ PanelWindow {
+           required property var modelData
+           readonly property bool highlighted: sessionHover.hovered || activeFocus
+           objectName: "settingsSession" + modelData.action
+-          width: (Settings.Style.tabsWidth - 12) / root.sessionButtons.length; height: 56
++          width: (Settings.Style.tabsWidth - 12) / root.sessionButtons.length; height: 55
++          readonly property Item ringed: circle
+           activeFocusOnTab: true
+           function run() { Settings.State.requestSessionAction(modelData.action); }
+           Accessible.role: Accessible.Button
+@@ -211,11 +212,12 @@ PanelWindow {
+           Keys.onEscapePressed: Settings.State.close()
+           Rectangle {
+             anchors.horizontalCenter: parent.horizontalCenter
+-            width: 38; height: 38; radius: 19
++            id: circle
++            width: Shell.Look.buttonHeight; height: width; radius: width / 2
+             color: session.highlighted ? Shell.Theme.colors.accent : Settings.Style.sessionControl
+             Image {
+               anchors.centerIn: parent
+-              width: 18; height: 18; sourceSize: Qt.size(54, 54)
++              width: 20; height: 20; sourceSize: Qt.size(60, 60)
+               fillMode: Image.PreserveAspectFit
+               source: session.modelData.source
+               layer.enabled: session.highlighted
+@@ -223,9 +225,10 @@ PanelWindow {
+             }
+           }
+           Text {
+-            anchors.horizontalCenter: parent.horizontalCenter; y: 42
+-            text: session.modelData.name; color: Shell.Theme.colors.text; opacity: 0.7
+-            font.family: Shell.Theme.fontFamily; font.pixelSize: 10
++            anchors.horizontalCenter: parent.horizontalCenter; y: 41
++            // The last one is the widest.
++            anchors.horizontalCenterOffset: session.modelData.action === "shutdown" ? 3 : 0
++            text: session.modelData.name; color: Shell.Theme.colors.secondText; font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.captionSize
+           }
+           HoverHandler { id: sessionHover; cursorShape: Qt.PointingHandCursor }
+           TapHandler { onTapped: session.run() }
+@@ -249,7 +252,7 @@ PanelWindow {
+     Shell.PanelCloseButton {
+       objectName: "settingsClose"
+       readonly property real radius: width / 2
+-      x: parent.width - width - 14; y: 12; width: 36; height: 36
++      x: parent.width - width - 14; y: 12; width: Shell.Look.buttonHeight; height: width
+       Accessible.role: Accessible.Button
+       Accessible.name: "Close settings"
+       activeFocusOnTab: true
+@@ -264,12 +267,12 @@ PanelWindow {
+     z: 3
+     anchors.horizontalCenter: sheet.horizontalCenter
+     anchors.bottom: sheet.bottom; anchors.bottomMargin: 16
+-    width: toastLabel.x + toastLabel.width + 12; height: 32; radius: 16
+-    color: Shell.Theme.colors.accent
++    width: toastLabel.x + toastLabel.width + 12; height: 32; radius: height / 2
++    color: Shell.Look.main
+     visible: opacity > 0
+     opacity: toastTimer.running && root.targetOpen ? 1 : 0
+-    Behavior on opacity { NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Easing.OutCubic } }
+-    Shell.Shadow { anchors.fill: parent; z: -1; cornerRadius: 16; shadows: Shell.PanelStyle.controlShadows }
++    Behavior on opacity { NumberAnimation { duration: Settings.Style.closeDuration; easing.type: Shell.Look.ease } }
++    Shell.Shadow { anchors.fill: parent; z: -1; cornerRadius: Shell.Look.panelRadius; shadows: Shell.PanelStyle.controlShadows }
+     Image {
+       x: 8; y: 6; width: 20; height: 20; sourceSize: Qt.size(40, 40)
+       source: Qt.resolvedUrl("../assets/check.svg")
+@@ -277,8 +280,8 @@ PanelWindow {
+     Text {
+       id: toastLabel
+       x: 34; anchors.baseline: parent.top; anchors.baselineOffset: 21
+-      color: "black"
+-      font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 13
++      color: Shell.Look.mainText
++      font.family: Shell.Theme.fontFamily; font.weight: Shell.Look.textWeight; font.pixelSize: Shell.Look.secondSize
+     }
+     Timer { id: toastTimer; interval: 3000 }
+     Connections {
+@@ -304,7 +307,7 @@ PanelWindow {
+   Component {
+     id: keyboardPage
+     System.Picker {
+-      title: "Keyboard language"; placeholder: "Search languages"; multiple: true
++      title: "Keyboard language"; multiple: true
+       options: System.State.languages; selected: System.State.selectedLanguages
+       onPicked: id => System.State.toggleLanguage(id)
+     }
+@@ -312,7 +315,7 @@ PanelWindow {
+   Component {
+     id: timezonePage
+     System.Picker {
+-      title: "Timezone"; placeholder: "Search timezone"
++      title: "Timezone"
+       options: System.State.timezones; selected: [System.State.timezone]
+       onPicked: id => System.State.setTimezone(id)
+     }
+diff --git a/shell/settings/appearance/Panel.qml b/shell/settings/appearance/Panel.qml
+index d60db4b..b3d69f9 100644
+--- a/shell/settings/appearance/Panel.qml
++++ b/shell/settings/appearance/Panel.qml
+@@ -21,7 +21,7 @@ Settings.Modal {
+ 
+   Column {
+     id: fields
+-    x: Settings.Style.pageInset; width: root.width - 2 * x; spacing: 12
++    x: Settings.Style.pageInset; width: root.width - 2 * x; spacing: Shell.Look.gap
+     Settings.Field {
+       objectName: "timeFormat"
+       width: parent.width; toggle: true
+@@ -29,20 +29,19 @@ Settings.Modal {
+       onToggled: checked => System.DateTime.setTimeFormat(checked ? "24" : "12")
+     }
+     Text {
++      x: Settings.Style.rowInset; topPadding: 4
+       text: "Background"
+-      color: Shell.Theme.colors.text; opacity: 0.7
+-      font.family: Shell.Theme.fontFamily; font.pixelSize: 15
++      color: Shell.Theme.colors.secondText; font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize
+     }
+     Text {
+       width: parent.width; visible: !!Appearance.State.error
+-      text: Appearance.State.error; color: "#ffb4ab"; wrapMode: Text.Wrap
+-      font.family: Shell.Theme.fontFamily; font.pixelSize: 13
++      text: Appearance.State.error; color: Shell.Theme.colors.errorText; wrapMode: Text.Wrap
++      font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize
+     }
+     Grid {
+       id: grid
+-      readonly property real tileWidth: Math.floor((fields.width - 2 * spacing - 8) / columns)
+-      x: 4
+-      columns: 3; spacing: 10
++      readonly property real tileWidth: Math.floor((fields.width - 2 * spacing) / columns)
++      columns: 3; spacing: Shell.Look.gap
+       enabled: !Appearance.State.busy
+       Repeater {
+         id: tiles
+diff --git a/shell/settings/appearance/WallpaperTile.qml b/shell/settings/appearance/WallpaperTile.qml
+index 924f622..56db00c 100644
+--- a/shell/settings/appearance/WallpaperTile.qml
++++ b/shell/settings/appearance/WallpaperTile.qml
+@@ -11,6 +11,7 @@ Item {
+   property url source
+   readonly property bool highlighted: hover.hovered || activeFocus
+   signal clicked
++  readonly property real radius: Shell.Look.rowRadius
+   implicitWidth: 276
+   implicitHeight: Math.round(width * 9 / 16)
+   activeFocusOnTab: true
+@@ -23,7 +24,7 @@ Item {
+ 
+   ClippingRectangle {
+     anchors.fill: parent
+-    radius: 12
++    radius: Shell.Look.rowRadius
+     color: root.adding && root.highlighted ? Shell.PanelStyle.controlHover : Shell.PanelStyle.controlFill
+     Image {
+       anchors.fill: parent
+@@ -42,7 +43,7 @@ Item {
+       visible: root.adding
+       anchors.horizontalCenter: parent.horizontalCenter; y: parent.height / 2 + 6
+       text: root.title
+-      font.family: Shell.Theme.fontFamily; font.pixelSize: 13
++      font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize
+       color: Shell.Theme.colors.text
+     }
+     Item {
+@@ -60,21 +61,21 @@ Item {
+         x: 12; y: parent.height - 43; width: parent.width - 58
+         visible: !!text; text: root.title
+         elide: Text.ElideRight
+-        font.family: Shell.Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium
++        font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize; font.weight: Shell.Look.textWeight
+         color: "white"
+       }
+       Text {
+         x: 12; y: parent.height - 26; width: parent.width - 58
+         text: root.subtitle; elide: Text.ElideRight
+-        font.family: Shell.Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium
+-        color: Qt.rgba(1, 1, 1, 0.49)
++        font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize; font.weight: Shell.Look.textWeight
++        color: Shell.Theme.colors.secondText
+       }
+     }
+     Rectangle {
+       visible: root.selected
+       x: parent.width - 30; y: parent.height - 30
+-      width: 22; height: 22; radius: 11
+-      color: "white"
++      width: 22; height: 22; radius: width / 2
++      color: Shell.Look.main
+       Image {
+         anchors.centerIn: parent
+         width: 16; height: 16; sourceSize: Qt.size(32, 32)
+@@ -85,9 +86,9 @@ Item {
+   Rectangle {
+     anchors { fill: parent; margins: -4 }
+     visible: root.selected || root.activeFocus
+-    radius: 16
++    radius: Shell.Look.rowRadius + 4
+     color: "transparent"
+-    border.width: 1; border.color: Shell.Theme.colors.selection
++    border.width: Shell.Look.focusWidth; border.color: Shell.Theme.colors.selection
+   }
+   HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+   TapHandler { onTapped: root.clicked() }
+diff --git a/shell/settings/display/Arrange.qml b/shell/settings/display/Arrange.qml
+index 190317d..363d0d5 100644
+--- a/shell/settings/display/Arrange.qml
++++ b/shell/settings/display/Arrange.qml
+@@ -8,7 +8,7 @@ import "Geometry.js" as Geometry
+ Settings.Modal {
+   id: root
+   objectName: "displayArrangePanel"
+-  title: "Arrange"; closeLabel: "Cancel arrangement and return to Display"; bodyTop: Shell.Theme.glass ? Settings.Style.pageTop : 77
++  title: "Arrange"; closeLabel: "Cancel arrangement and return to Display"; bodyTop: Settings.Style.pageTop
+   contentHeight: done.y + done.height + (Shell.Theme.glass ? 20 : 30) + (errorText.visible ? errorText.height + 12 : 0)
+   property var baselineSnapshot: []
+   property var draft: []
+@@ -34,19 +34,9 @@ Settings.Modal {
+   Rectangle {
+     id: canvas
+     objectName: "arrangeCanvas"
+-    x: Settings.Style.pageInset; width: root.width-2*x; height: Shell.Theme.glass ? 262 : 470; radius: Shell.Theme.glass ? 12 : 16
+-    color: "transparent"; border.width: 1; border.color: Shell.PanelStyle.outline
++    x: Settings.Style.pageInset; width: root.width-2*x; height: Shell.Theme.glass ? 262 : 470; radius: Settings.Style.rowRadius
++    color: Shell.Theme.colors.settingsRow
+     clip: true
+-    Canvas {
+-      anchors.fill: parent
+-      onPaint: {
+-        const c=getContext("2d"); c.clearRect(0,0,width,height); c.strokeStyle="rgba(255,255,255,0.1)"; c.lineWidth=1;
+-        c.beginPath();
+-        for(let x=width/10;x<width;x+=width/10) {c.moveTo(x,0);c.lineTo(x,height);}
+-        for(let y=height/10;y<height;y+=height/10) {c.moveTo(0,y);c.lineTo(width,y);}
+-        c.stroke();
+-      }
+-    }
+     Repeater {
+       model: root.draft.length
+       delegate: Display.Monitor {
+@@ -102,28 +92,21 @@ Settings.Modal {
+       }
+     }
+   }
+-  Rectangle {
++  Shell.ActionButton {
+     id: done
+     objectName: "arrangeDone"
+-    x: Settings.Style.pageInset; y: canvas.height + (Shell.Theme.glass ? 8 : 20); width: root.width-2*x; height: Shell.Theme.glass ? 40 : 50; radius: Settings.Style.rowRadius
+-    color: doneHover.hovered || activeFocus ? Qt.lighter(Shell.PanelStyle.accent, 1.08) : Shell.PanelStyle.accent
+-    opacity: enabled ? 1 : 0.4
+-    enabled: !root.stale && !Display.State.busy && Geometry.valid(root.draft)
+-    activeFocusOnTab: enabled
+-    function save() { Display.State.arrange(root.baselineSnapshot,root.draft); }
+-    Accessible.role: Accessible.Button; Accessible.name: "Apply display arrangement"
+-    Accessible.onPressAction: save()
+-    Keys.onReturnPressed: save()
+-    Keys.onSpacePressed: save()
+-    Text { anchors.centerIn: parent; text: Display.State.busy ? "Applying…" : "Done"; color: "#101010"; font.family: Shell.Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium }
+-    HoverHandler { id: doneHover; cursorShape: Qt.PointingHandCursor }
+-    TapHandler { onTapped: done.save() }
++    x: Settings.Style.pageInset; y: canvas.height + Shell.Look.gap; width: root.width - 2 * x
++    main: true
++    text: Display.State.busy ? "Applying…" : "Apply"
++    interactive: !root.stale && !Display.State.busy && Geometry.valid(root.draft)
++    Accessible.name: "Apply display arrangement"
++    onClicked: Display.State.arrange(root.baselineSnapshot, root.draft)
+   }
+   Text {
+     id: errorText
+     x: Settings.Style.pageInset; y: done.y + done.height + 12; width: root.width - 2 * x
+     visible: root.stale || !!Display.State.error
+     text: root.stale ? "Displays changed. Close and reopen Arrange to use the current layout." : Display.State.error
+-    font.family: Shell.Theme.fontFamily; font.pixelSize: 13; color: "#ffb4ab"; wrapMode: Text.Wrap
++    font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize; color: Shell.Theme.colors.errorText; wrapMode: Text.Wrap
+   }
+ }
+diff --git a/shell/settings/display/Monitor.qml b/shell/settings/display/Monitor.qml
+index 0b3d561..08a7a6a 100644
+--- a/shell/settings/display/Monitor.qml
++++ b/shell/settings/display/Monitor.qml
+@@ -8,29 +8,30 @@ Rectangle {
+   property bool arranging: false
+   property bool dragging: false
+   property bool hovered: false
+-  radius: 12
+-  color: selected ? Qt.alpha(Shell.PanelStyle.accent, 0.07) : dragging ? (Shell.Theme.glass ? "#5B5B5D" : "#3f3847") : hovered || activeFocus ? (arranging ? "#525252" : Shell.PanelStyle.controlHover) : arranging ? "#303030" : Shell.Theme.colors.monitorFill
+-  border.width: selected || dragging ? 1 : 0
++  radius: Shell.Look.rowRadius
++  color: dragging ? Shell.Look.high : arranging ? Shell.Look.menu : hovered || activeFocus ? Shell.Look.high : Shell.Look.middle
++  border.width: selected || dragging ? Shell.Look.focusWidth : 0
+   border.color: Shell.PanelStyle.accent
+   Column {
+     anchors.centerIn: parent
+-    width: parent.width - 16
++    width: parent.width - (root.arranging ? 16 : 4)
+     Text {
+       width: parent.width; height: 19
+       visible: !!root.title
+       text: root.title
+-      color: root.selected || root.dragging ? Shell.PanelStyle.accent : "white"
++      color: Shell.Theme.colors.text
+       font.family: Shell.Theme.fontFamily
+-      font.pixelSize: 13; font.weight: Font.Medium
++      font.pixelSize: Shell.Look.secondSize; font.weight: Shell.Look.textWeight
+       horizontalAlignment: Text.AlignHCenter
+       elide: Text.ElideRight
+     }
+     Text {
+       width: parent.width
++      visible: !!root.label
+       text: root.label
+-      color: root.selected || root.dragging ? Shell.PanelStyle.accent : Qt.rgba(1, 1, 1, 0.7)
++      color: root.title ? Shell.Theme.colors.secondText : Shell.Theme.colors.text
+       font.family: Shell.Theme.fontFamily
+-      font.pixelSize: 13; font.weight: Font.Medium
++      font.pixelSize: Shell.Look.secondSize; font.weight: Shell.Look.textWeight
+       horizontalAlignment: Text.AlignHCenter
+       wrapMode: Text.Wrap; maximumLineCount: root.title ? 1 : 2; elide: Text.ElideRight
+     }
+diff --git a/shell/settings/display/Panel.qml b/shell/settings/display/Panel.qml
+index 9f55bc4..212cbeb 100644
+--- a/shell/settings/display/Panel.qml
++++ b/shell/settings/display/Panel.qml
+@@ -9,7 +9,7 @@ import "Geometry.js" as Geometry
+ Settings.Modal {
+   id: root
+   objectName: "displayPanel"
+-  title: "Display"; closeLabel: "Back to Appearance"; bodyTop: Shell.Theme.glass ? Settings.Style.pageTop : 77
++  title: "Display"; closeLabel: "Back to Appearance"; bodyTop: Settings.Style.pageTop
+   contentHeight: fields.y + fields.height + Settings.Style.pageInset
+   titleOpacity: dropdownField ? 0.3 : 1
+   property string dropdownField: ""
+@@ -45,8 +45,8 @@ Settings.Modal {
+   Rectangle {
+     id: preview
+     objectName: "displayPreview"
+-    x: Settings.Style.pageInset; width: root.width - 2 * x; height: Shell.Theme.glass ? 190 : 281; radius: Shell.Theme.glass ? 12 : 16
+-    color: "transparent"; border.width: 1; border.color: Shell.PanelStyle.outline
++    x: Settings.Style.pageInset; width: root.width - 2 * x; height: 190; radius: Settings.Style.rowRadius
++    color: Shell.Theme.colors.settingsRow
+     opacity: root.dropdownField ? 0.3 : 1
+     enabled: !root.dropdownField && !Display.State.busy
+     Item {
+@@ -84,39 +84,24 @@ Settings.Modal {
+       Text {
+         anchors.centerIn: parent; visible: !Display.State.monitors.length
+         text: Display.State.loaded ? "No connected displays" : "Loading displays…"
+-        font.family: Shell.Theme.fontFamily; font.pixelSize: 15; color: Qt.alpha(Shell.Theme.colors.text, 0.7)
++        font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize; color: Shell.Theme.colors.secondText
+       }
+     }
+-    Rectangle {
++    Shell.ActionButton {
+       objectName: "arrangeDisplays"
+-      x: 8; y: parent.height - 48; width: 97; height: 40; radius: 12
++      x: 8; y: parent.height - 48
+       visible: root.multiple
+-      color: arrangeHover.hovered || activeFocus ? Shell.PanelStyle.rowHover : "transparent"
+-      activeFocusOnTab: visible && enabled
+-      Accessible.role: Accessible.Button; Accessible.name: "Arrange displays"
+-      Accessible.onPressAction: Settings.State.openPage("arrange")
+-      Keys.onReturnPressed: Settings.State.openPage("arrange")
+-      Keys.onSpacePressed: Settings.State.openPage("arrange")
+-      Text { anchors.centerIn: parent; text: "Arrange"; color: Shell.Theme.colors.text; opacity: 0.7; font.family: Shell.Theme.fontFamily; font.pixelSize: 15 }
+-      HoverHandler { id: arrangeHover; cursorShape: Qt.PointingHandCursor }
+-      TapHandler { onTapped: Settings.State.openPage("arrange") }
++      text: "Arrange"
++      Accessible.name: "Arrange displays"
++      onClicked: Settings.State.openPage("arrange")
+     }
+-    Rectangle {
+-      id: makePrimary
++    Shell.ActionButton {
+       objectName: "makePrimaryDisplay"
+-      anchors.horizontalCenter: parent.horizontalCenter
+-      y: parent.height - 48; width: makePrimaryText.implicitWidth + 40; height: 40; radius: 12
++      anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 48
+       visible: root.multiple && !!root.monitor && root.monitor.name !== Shell.Displays.primary
+-      color: makePrimaryHover.hovered || activeFocus ? Shell.PanelStyle.rowHover : "transparent"
+-      activeFocusOnTab: visible && enabled
+-      function apply() { Display.State.change("primary", ""); }
+-      Accessible.role: Accessible.Button; Accessible.name: "Make primary display"
+-      Accessible.onPressAction: apply()
+-      Keys.onReturnPressed: apply()
+-      Keys.onSpacePressed: apply()
+-      Text { id: makePrimaryText; anchors.centerIn: parent; text: "Make primary"; color: Shell.Theme.colors.text; opacity: 0.7; font.family: Shell.Theme.fontFamily; font.pixelSize: 15 }
+-      HoverHandler { id: makePrimaryHover; cursorShape: Qt.PointingHandCursor }
+-      TapHandler { onTapped: makePrimary.apply() }
++      text: "Make primary"
++      Accessible.name: "Make primary display"
++      onClicked: Display.State.change("primary", "")
+     }
+     Row {
+       anchors.right: parent.right; anchors.rightMargin: 8
+@@ -127,14 +112,15 @@ Settings.Modal {
+         delegate: Shell.IconButton {
+           id: rotationButton
+           required property string modelData
+-          readonly property bool highlighted: enabled && (hovered || activeFocus)
++          readonly property bool lit: enabled && (hovered || activeFocus)
+           objectName: "rotateDisplay" + modelData
+           width: 40; height: 40
+           iconWidth: 16; iconHeight: 16
+           iconSource: Qt.resolvedUrl("../../assets/rotate.svg")
+           mirrorIcon: modelData === "counterclockwise"
+           animateGlyphOpacity: false
+-          glyphOpacity: highlighted ? 1 : 0.7
++          glyphOpacity: 1
++          readonly property Item ringed: disc
+           activeFocusOnTab: enabled
+           accessibleName: "Rotate display 90° " + modelData
+           Accessible.role: Accessible.Button
+@@ -147,8 +133,10 @@ Settings.Modal {
+             if (enabled) Display.State.change("rotate", modelData);
+           }
+           Rectangle {
+-            anchors.fill: parent; z: -1; radius: 12
+-            color: rotationButton.highlighted ? Shell.PanelStyle.rowHover : "transparent"
++            id: disc
++            anchors { fill: parent; margins: 2 }
++            z: -1; radius: width / 2
++            color: rotationButton.lit ? Shell.Look.high : Shell.Look.middle
+           }
+         }
+       }
+@@ -156,7 +144,7 @@ Settings.Modal {
+   }
+   Column {
+     id: fields
+-    x: Settings.Style.pageInset; y: preview.height + (Shell.Theme.glass ? 8 : 11); width: root.width - 2 * x; spacing: Settings.Style.rowGap
++    x: Settings.Style.pageInset; y: preview.height + (Settings.Style.rowGap); width: root.width - 2 * x; spacing: Settings.Style.rowGap
+     Repeater {
+       model: root.rows.length
+       delegate: Settings.Field {
+@@ -183,15 +171,14 @@ Settings.Modal {
+       visible: Appearance.State.brightnessAvailable
+       color: Shell.Theme.colors.settingsRow
+       Text {
+-        x: 20; anchors.verticalCenter: parent.verticalCenter
++        x: Settings.Style.rowInset; anchors.verticalCenter: parent.verticalCenter
+         text: root.multiple ? Shell.Displays.label(Settings.State.outputName) + " brightness" : "Brightness"
+-        color: Shell.Theme.colors.text; opacity: 0.7
+-        font.family: Shell.Theme.fontFamily; font.pixelSize: 15
++        color: Shell.Theme.colors.text; font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
+       }
+       Shell.Slider {
+         id: brightnessSlider
+         objectName: "brightnessSlider"
+-        anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter
++        anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
+         width: 170
+         externalValue: Appearance.State.brightness
+         showInlineValue: false
+@@ -207,8 +194,8 @@ Settings.Modal {
+     }
+     Text {
+       width: parent.width; visible: !!Display.State.error
+-      text: Display.State.error; color: "#ffb4ab"; wrapMode: Text.Wrap
+-      font.family: Shell.Theme.fontFamily; font.pixelSize: 13
++      text: Display.State.error; color: Shell.Theme.colors.errorText; wrapMode: Text.Wrap
++      font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize
+     }
+   }
+   overlay: [
+@@ -221,7 +208,7 @@ Settings.Modal {
+       id: dropdownLoader
+       objectName: "displayDropdownLoader"
+       active: !!root.dropdownRow
+-      x: root.width - width - 38
++      x: root.width - width - Settings.Style.pageInset
+       y: Math.max(60,Math.min(root.dropdownCenter - height/2,root.height-height-24))
+       sourceComponent: Component {
+         Settings.Dropdown {
+diff --git a/shell/settings/information/Label.qml b/shell/settings/information/Label.qml
+deleted file mode 100644
+index 9592784..0000000
+--- a/shell/settings/information/Label.qml
++++ /dev/null
+@@ -1,14 +0,0 @@
+-import QtQuick
+-import "../.." as Shell
+-
+-Text {
+-  id: root
+-  property real capY: 0
+-  y: capY - baselineOffset + metrics.capitalHeight
+-  textFormat: Text.PlainText
+-  font.family: Shell.Theme.fontFamily
+-  font.pixelSize: 11
+-  font.letterSpacing: 0.11
+-  color: Qt.alpha(Shell.Theme.colors.text, 0.5)
+-  FontMetrics { id: metrics; font: root.font }
+-}
+diff --git a/shell/settings/information/Panel.qml b/shell/settings/information/Panel.qml
+index 2a03544..a2784a6 100644
+--- a/shell/settings/information/Panel.qml
++++ b/shell/settings/information/Panel.qml
+@@ -2,17 +2,13 @@ pragma ComponentBehavior: Bound
+ import QtQuick
+ import "." as Information
+ import ".." as Settings
+-import "../.." as Shell
+ import "../../deck" as Deck
+-import QtQuick.Controls
+ 
+ Settings.Modal {
+   id:root
+   objectName:"informationPanel"
+   title:"About"
+-  bodyTop:Shell.Theme.glass ? Settings.Style.pageTop : 82
+-  contentHeight:reset.y + reset.height + Settings.Style.pageInset
+-  readonly property int pitch:Shell.Theme.glass ? 36 : 52
++  contentHeight:fields.y + fields.height + Settings.Style.pageInset
+   onBackRequested:Settings.State.back()
+   Keys.onEscapePressed:Settings.State.back()
+   // The controller goes from the map to what is below it, and back.
+@@ -26,51 +22,27 @@ Settings.Modal {
+     // It needs no ring.
+     readonly property bool highlighted:true
+   }
+-  readonly property var rows: [
+-    {key:"os", label:"OS", y:92, line:130},
+-    {key:"host", label:"Host", y:144, line:184},
+-    {key:"board", label:"Board", y:198, line:236},
+-    {key:"cpu", label:"CPU", y:250, line:288},
+-    {key:"gpu", label:"GPU", y:302, line:340},
+-    {key:"memory", label:"Memory", y:354, line:392},
+-    {key:"disk", label:"Disk", y:406, line:0}
+-  ]
+-  Repeater {
+-    model:root.rows
+-    delegate: Item {
+-      id:row
+-      required property var modelData
+-      required property int index
+-      x:Settings.Style.pageInset; y:map.height+(Shell.Theme.glass ? index*root.pitch+6 : modelData.y-82); width:root.width-2*x; height:24
+-      Information.Label {
+-        x:4; capY:7; text:row.modelData.label
+-        font.pixelSize:15; font.weight:Font.Medium; font.letterSpacing:0
+-        color:Qt.alpha(Shell.Theme.colors.text, 0.6)
+-      }
+-      Information.Label {
+-        id:valueText
+-        objectName:"informationValue-" + row.modelData.key
+-        x:84; capY:6; width:row.width-x
+-        text:Information.State.value(row.modelData.key)
+-        font.family:Shell.Theme.titleFontFamily; font.styleName:"Book"; font.pixelSize:17
+-        font.letterSpacing:0; color:Shell.Theme.colors.text; elide:Text.ElideRight
+-        ToolTip.visible:valueHover.hovered && truncated
+-        ToolTip.text:text
+-        HoverHandler { id:valueHover }
+-      }
+-      Rectangle {
+-        visible:row.modelData.line>0
+-        y:Shell.Theme.glass ? 30 : row.modelData.line-row.modelData.y-1; width:row.width; height:1
+-        color:Shell.PanelStyle.outline
++  Column {
++    id:fields
++    x:Settings.Style.pageInset; y:map.height + Settings.Style.rowGap; width:root.width - 2 * x; spacing:Settings.Style.rowGap
++    Repeater {
++      model: [
++        {key:"os", label:"OS"}, {key:"host", label:"Host"}, {key:"board", label:"Board"}, {key:"cpu", label:"CPU"},
++        {key:"gpu", label:"GPU"}, {key:"memory", label:"Memory"}, {key:"disk", label:"Disk"}
++      ]
++      delegate: Settings.Field {
++        required property var modelData
++        objectName:"informationValue-" + modelData.key
++        width:fields.width; enabled:false
++        title:modelData.label; value:Information.State.value(modelData.key)
+       }
+     }
+-  }
+-  Settings.Field {
+-    id:reset
+-    objectName:"informationReset"
+-    x:Settings.Style.pageInset; y:map.height+(Shell.Theme.glass ? 268 : 372); width:root.width-2*x
+-    navigation:true; title:"Factory reset"
+-    onClicked:question.active=true
++    Settings.Field {
++      id:reset
++      objectName:"informationReset"
++      width:fields.width; navigation:true; title:"Factory reset"
++      onClicked:question.active=true
++    }
+   }
+   overlay:[Settings.ModalScrollBar { view:root.scrollItem; y:root.bodyTop; height:parent.height-y-20 }, Loader {
+     id:question
+diff --git a/shell/settings/system/Enroll.qml b/shell/settings/system/Enroll.qml
+index 93c8615..3ba0528 100644
+--- a/shell/settings/system/Enroll.qml
++++ b/shell/settings/system/Enroll.qml
+@@ -27,7 +27,7 @@ Settings.Modal {
+   })
+   property real filled: completed ? strands.length : System.Reader.done ? 0
+       : strands.length * (System.Reader.passed + (System.Reader.scanning ? 1 : 0)) / System.Reader.stages
+-  Behavior on filled { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
++  Behavior on filled { NumberAnimation { duration: Shell.Look.moveTime; easing.type: Shell.Look.ease } }
+   onBackRequested: Settings.State.back()
+   Keys.onEscapePressed: Settings.State.back()
+ 
+@@ -59,9 +59,9 @@ Settings.Modal {
+       id: strand
+       required property string modelData
+       required property int index
+-      property color ink: index < Math.round(root.filled) ? "#CBE25B" : root.failing ? "#FA6D80"
++      property color ink: index < Math.round(root.filled) ? "#CBE25B" : root.failing ? Shell.Theme.colors.errorText
+           : Qt.alpha(Shell.Theme.colors.text, root.started ? 0.8 : 0.6)
+-      Behavior on ink { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
++      Behavior on ink { ColorAnimation { duration: Shell.Look.pressTime; easing.type: Shell.Look.ease } }
+       x: 124; y: 40; width: 140; height: 140
+       preferredRendererType: Shape.CurveRenderer
+       ShapePath {
+@@ -74,8 +74,7 @@ Settings.Modal {
+   Text {
+     anchors.horizontalCenter: parent.horizontalCenter
+     anchors.baseline: parent.top; anchors.baselineOffset: 231
+-    text: "Fingerprint enrollment"; color: Shell.Theme.colors.text; opacity: 0.7
+-    font.family: Shell.Theme.fontFamily; font.pixelSize: 15
++    text: "Fingerprint enrollment"; color: Shell.Theme.colors.secondText; font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
+   }
+   Text {
+     objectName: "enrollTitle"
+diff --git a/shell/settings/system/Fingerprints.qml b/shell/settings/system/Fingerprints.qml
+index f8dacd9..182d479 100644
+--- a/shell/settings/system/Fingerprints.qml
++++ b/shell/settings/system/Fingerprints.qml
+@@ -28,8 +28,7 @@ Settings.Modal {
+     Keys.onSpacePressed: clicked()
+     Text {
+       x: entry.textX; anchors.verticalCenter: parent.verticalCenter
+-      text: entry.text; color: Shell.Theme.colors.text; opacity: 0.7
+-      font.family: Shell.Theme.fontFamily; font.pixelSize: 15
++      text: entry.text; color: Shell.Theme.colors.secondText; font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
+     }
+     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+     TapHandler { onTapped: entry.clicked() }
+@@ -45,7 +44,7 @@ Settings.Modal {
+         required property var modelData
+         objectName: "fingerprint-" + modelData.id
+         text: modelData.name
+-        color: highlighted ? Qt.alpha("#FA6D80", 0.12) : Shell.Theme.colors.settingsRow
++        color: highlighted ? Qt.alpha(Shell.Theme.colors.errorText, 0.12) : Shell.Theme.colors.settingsRow
+         Accessible.name: "Remove " + text
+         onClicked: System.Reader.remove(modelData.id)
+         Image {
+@@ -57,7 +56,7 @@ Settings.Modal {
+           source: Qt.resolvedUrl("../../assets/settings/trash.svg")
+           opacity: finger.highlighted ? 1 : 0.7
+           layer.enabled: finger.highlighted
+-          layer.effect: MultiEffect { colorization: 1; colorizationColor: "#FA6D80" }
++          layer.effect: MultiEffect { colorization: 1; colorizationColor: Shell.Theme.colors.errorText }
+         }
+       }
+     }
+diff --git a/shell/settings/system/Key.qml b/shell/settings/system/Key.qml
+index c109dd5..35ce543 100644
+--- a/shell/settings/system/Key.qml
++++ b/shell/settings/system/Key.qml
+@@ -1,6 +1,7 @@
+ import QtQuick
+ import "../.." as Shell
+ 
++// One key of a shortcut.
+ Rectangle {
+   id: root
+   property string name
+@@ -8,37 +9,24 @@ Rectangle {
+   property bool active: false
+   property bool empty: false
+   readonly property string key: name.toLowerCase().replace(/^xf86(audio)?/, "")
+-  readonly property var displayedBindings: ({
+-    mod: "spr", escape: "esc", delete: "del", backspace: "bksp", caps_lock: "caps",
++  readonly property var names: ({
++    mod: "Super", return: "Enter", escape: "Esc", backspace: "Backspace", caps_lock: "Caps", space: "Space",
++    left: "←", right: "→", up: "↑", down: "↓", equal: "+", plus: "+", minus: "−", page_up: "Page up", page_down: "Page down",
+     bracketleft: "[", bracketright: "]", semicolon: ";", apostrophe: "'", comma: ",", period: ".", slash: "/", backslash: "\\", grave: "`",
+-    raisevolume: "vol+", lowervolume: "vol-", micmute: "mic", monbrightnessup: "bri+", monbrightnessdown: "bri-", launch5: "AYN"
++    raisevolume: "Volume +", lowervolume: "Volume −", mute: "Mute", micmute: "Mute mic",
++    monbrightnessup: "Brightness +", monbrightnessdown: "Brightness −", launch5: "AYN"
+   })
+-  readonly property string icon: ({equal: "plus", plus: "plus", minus: "minus", return: "enter", space: "space"})[key] ?? ""
+-  readonly property color line: active ? Shell.PanelStyle.accent : Qt.rgba(1, 1, 1, 0.2)
+-  width: large ? 80 : 40; height: width; radius: large ? 8 : 4
+-  color: "transparent"; border.color: line; opacity: empty ? 0.3 : 1
+-  Rectangle {
+-    anchors.centerIn: parent
+-    width: parent.width * 0.8; height: width; radius: width / 2
+-    visible: !root.empty
+-    color: "transparent"; border.color: root.active ? Qt.alpha(root.line, 0.2) : root.line
+-  }
+-  Image {
+-    anchors.centerIn: parent
+-    visible: !!root.icon
+-    width: root.large ? 24 : 16; height: width; sourceSize: Qt.size(width * 2, height * 2)
+-    source: root.icon ? Qt.resolvedUrl("../../assets/keys/" + root.icon + ".svg") : ""
+-  }
++  height: large ? Shell.Look.rowHeight : 26
++  width: Math.max(height, label.implicitWidth + 18)
++  radius: large ? Shell.Look.rowRadius : 7
++  color: empty ? Shell.Look.low : Shell.Look.middle
++  border.width: active ? Shell.Look.focusWidth : 0; border.color: Shell.Look.main
+   Text {
+-    readonly property real capHeight: font.pixelSize * 0.707
+-    visible: !root.icon
+-    x: (root.width - width) / 2
+-    y: root.height / 2 - Math.ceil(capHeight / 2) + capHeight - baselineOffset
+-    text: root.displayedBindings[root.key] ?? root.key
+-    color: Shell.Theme.colors.text
+-    font.family: Shell.Theme.fontFamily
+-    font.weight: root.large ? Font.Medium : Font.DemiBold
+-    font.pixelSize: root.large ? 15 : 10
+-    font.letterSpacing: root.large ? 0 : 0.1
++    id: label
++    anchors.centerIn: parent
++    text: root.names[root.key] ?? root.key.charAt(0).toUpperCase() + root.key.slice(1)
++    color: Shell.Look.text
++    font.family: Shell.Theme.fontFamily; font.weight: Shell.Look.textWeight
++    font.pixelSize: root.large ? Shell.Look.textSize : Shell.Look.secondSize
+   }
+ }
+diff --git a/shell/settings/system/Keybinds.qml b/shell/settings/system/Keybinds.qml
+index 670a3af..8c79c74 100644
+--- a/shell/settings/system/Keybinds.qml
++++ b/shell/settings/system/Keybinds.qml
+@@ -34,9 +34,6 @@ Settings.Modal {
+   Component.onCompleted: run(["load"])
+ 
+   function modifier(name) { return ["Mod", "Ctrl", "Shift", "Alt"].includes(name); }
+-  function strong(text) {
+-    return `<font color="${Shell.Theme.colors.text}">${text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</font>`;
+-  }
+   function run(args) {
+     if (helper.running) return;
+     helper.command = ["python3", decodeURIComponent(Qt.resolvedUrl("keybinds.py").toString().replace(/^file:\/\//, ""))].concat(args);
+@@ -80,8 +77,8 @@ Settings.Modal {
+   ListView {
+     id: list
+     objectName: "keybindsList"
+-    x: Shell.Theme.glass ? 12 : 16; width: root.width - 2 * x; height: root.scrollItem.height - 4
+-    bottomMargin: 12; clip: true
++    x: Settings.Style.pageInset; width: root.width - 2 * x; height: root.scrollItem.height - 4
++    bottomMargin: Settings.Style.pageInset; spacing: Settings.Style.rowGap; clip: true
+     boundsBehavior: Flickable.StopAtBounds
+     enabled: !root.popup
+     model: root.rows
+@@ -90,29 +87,29 @@ Settings.Modal {
+       id: row
+       required property var modelData
+       required property int index
+-      width: list.width; height: modelData.header ? (index ? 60 : 50) - (Shell.Theme.glass ? 12 : 0) : Shell.Theme.glass ? 44 : 56
++      width: list.width; height: modelData.header ? 32 : Settings.Style.rowHeight
+       Text {
+         visible: !!row.modelData.header
+-        x: 20; anchors.baseline: parent.bottom; anchors.baselineOffset: Shell.Theme.glass ? -10 : -16
+-        text: row.modelData.section; color: Shell.Theme.colors.text
+-        font.family: Shell.Theme.titleFontFamily; font.pixelSize: Shell.Theme.glass ? 15 : 20
++        x: Settings.Style.rowInset; anchors.bottom: parent.bottom; anchors.bottomMargin: 4
++        text: row.modelData.section ?? ""; color: Shell.Theme.colors.secondText
++        font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize
+       }
+       Rectangle {
+         visible: !row.modelData.header
+-        anchors.fill: parent; radius: 12
+-        color: hover.hovered ? Shell.PanelStyle.rowHover : "transparent"
++        anchors.fill: parent; radius: Settings.Style.rowRadius
++        color: tap.pressed ? Shell.Look.high : hover.hovered ? Shell.Look.middle : Shell.Theme.colors.settingsRow
+         Accessible.role: Accessible.Button
+         Accessible.name: (row.modelData.label || "") + ", " + (row.modelData.keys || []).join("+")
+         Accessible.onPressAction: root.record(row.modelData)
+         Text {
+-          x: 20; width: keys.x - 40; anchors.verticalCenter: parent.verticalCenter
++          x: Settings.Style.rowInset; width: keys.x - 2 * x; anchors.verticalCenter: parent.verticalCenter
+           text: row.modelData.label || ""; elide: Text.ElideRight
+-          color: Shell.Theme.colors.text; opacity: 0.7
+-          font.family: Shell.Theme.fontFamily; font.pixelSize: 15
++          color: Shell.Theme.colors.text
++          font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
+         }
+         Row {
+           id: keys
+-          anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
++          anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
+           spacing: 5
+           Repeater {
+             model: row.modelData.keys || []
+@@ -120,48 +117,61 @@ Settings.Modal {
+           }
+         }
+         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+-        TapHandler { onTapped: root.record(row.modelData) }
++        TapHandler { id: tap; onTapped: root.record(row.modelData) }
+       }
+     }
+   }
+ 
++  // A question over the whole window.
+   component Card: Rectangle {
+-    anchors.centerIn: parent
+-    radius: 16; color: Settings.Style.card; border.color: Qt.rgba(1, 1, 1, 0.15)
+-    Shell.Shadow { anchors.fill: parent; z: -1; cornerRadius: 16; shadows: Shell.PanelStyle.controlShadows }
+-  }
+-  component Question: Text {
+-    x: 25; anchors.baseline: parent.top
+-    color: Shell.Theme.colors.text
+-    wrapMode: Text.WordWrap; lineHeight: 28; lineHeightMode: Text.FixedHeight
+-    font.family: Shell.Theme.titleFontFamily; font.pixelSize: 20
++    id: card
++    property string title
++    property string text
++    default property alias content: middle.data
++    property alias buttons: actions.data
++    // The page is beside the tabs.
++    x: (root.width - width - Settings.Style.tabsWidth) / 2; y: (root.height - height) / 2
++    width: 320; height: words.height + 40
++    radius: Shell.Look.menuRadius; color: Shell.PanelStyle.menuSurface
++    Accessible.role: Accessible.Dialog
++    Accessible.name: title
++    Shell.Shadow { anchors.fill: parent; z: -1; cornerRadius: parent.radius; shadows: Shell.PanelStyle.controlShadows }
++    Column {
++      id: words
++      x: 20; y: 20; width: parent.width - 40; spacing: 8
++      Text {
++        width: parent.width; text: card.title; elide: Text.ElideRight
++        color: Shell.Theme.colors.text
++        font.family: Shell.Theme.titleFontFamily; font.weight: Settings.Style.titleWeight; font.pixelSize: Settings.Style.titleSize
++      }
++      Text {
++        width: parent.width; text: card.text; visible: !!text; wrapMode: Text.Wrap; textFormat: Text.PlainText
++        color: Shell.Look.secondOnGrey
++        font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
++      }
++      Row { id: middle; spacing: 6; topPadding: 4; visible: children.length > 0 }
++      Item { width: 1; height: 2 }
++      Row { id: actions; spacing: Shell.Look.gap }
++    }
+   }
++  component Choice: Shell.ActionButton { width: (320 - 40 - Shell.Look.gap) / 2 }
+ 
+   overlay: [
+-    Search { id: search; placeholder: "Search keybinds"; enabled: !root.popup },
++    Search { id: search; enabled: !root.popup },
+     Settings.ModalScrollBar { view: list; enabled: !root.popup },
+-    Rectangle {
++    Shell.ActionButton {
+       objectName: "keybindsReset"
+-      x: root.width - width - Settings.Style.headerEnd; y: Settings.Style.headerY; width: 76; height: 40; radius: 8
++      x: root.width - width - Settings.Style.headerEnd; y: Settings.Style.headerY
+       enabled: !root.popup
+-      color: resetHover.hovered ? Shell.PanelStyle.rowHover : "transparent"
+-      border.width: resetHover.hovered ? 0 : 1; border.color: Shell.PanelStyle.outline
+-      Accessible.role: Accessible.Button
++      text: "Reset"
+       Accessible.name: "Reset keybinds"
+-      Accessible.onPressAction: root.confirmReset()
+-      Text {
+-        anchors.centerIn: parent
+-        text: "Reset"; color: Shell.Theme.colors.text; opacity: resetHover.hovered ? 1 : 0.5
+-        font.family: Shell.Theme.fontFamily; font.weight: Font.DemiBold
+-        font.pixelSize: 10; font.letterSpacing: 0.1
+-      }
+-      HoverHandler { id: resetHover; cursorShape: Qt.PointingHandCursor }
+-      TapHandler { onTapped: root.confirmReset() }
++      onClicked: root.confirmReset()
+     },
+     Rectangle {
+-      anchors.fill: parent; radius: root.radius
++      x: -Settings.Style.tabsWidth; width: parent.width - x; height: parent.height; radius: root.radius
+       visible: root.popup
+-      color: Qt.alpha(Shell.Theme.colors.surface, 0.8)
++      color: Qt.alpha(Settings.Style.overlay, 0.6)
++      MouseArea { anchors.fill: parent; hoverEnabled: true }
+     },
+     Item {
+       id: capture
+@@ -174,97 +184,53 @@ Settings.Modal {
+     },
+     Card {
+       objectName: "keybindRecorder"
+-      visible: root.recording; width: 400; height: 269
+-      Rectangle {
+-        id: dot
+-        x: 25; y: 25; width: 9; height: 9; radius: 4.5
+-        color: blink.lit ? border.color : "transparent"; border.color: "#FA6D80"
+-        Timer {
+-          id: blink
+-          property bool lit: true
+-          running: root.recording; repeat: true; interval: 500
+-          onTriggered: lit = !lit
+-        }
+-      }
+-      Text {
+-        x: 40; anchors.baseline: dot.bottom
+-        text: "Rec"; color: dot.border.color
+-        font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 13
+-      }
+-      Text {
+-        id: prompt
+-        x: 25; anchors.baseline: parent.top; anchors.baselineOffset: 61
+-        text: "Press keys for"; color: Shell.Theme.colors.text; opacity: 0.7
+-        font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+-      }
+-      Text {
+-        anchors.left: prompt.right; anchors.leftMargin: 4; anchors.baseline: prompt.baseline
+-        width: parent.width - x - 25
+-        text: root.target?.label ?? ""; elide: Text.ElideRight
+-        color: Shell.Theme.colors.text
+-        font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+-      }
+-      Row {
+-        x: 25; y: 86; spacing: 10
+-        Repeater {
+-          model: 4
+-          delegate: Key {
+-            id: slot
+-            required property int index
+-            large: true
+-            name: root.keys[index] ?? ""
+-            active: !root.complete && index === root.keys.length
+-            empty: index >= root.keys.length && !slot.active
+-          }
++      visible: root.recording
++      title: root.target?.label ?? ""; text: "Press the new keys."
++      Repeater {
++        model: 4
++        delegate: Key {
++          id: slot
++          required property int index
++          large: true
++          name: root.keys[index] ?? ""
++          active: !root.complete && index === root.keys.length
++          empty: index >= root.keys.length && !slot.active
+         }
+       }
+-      Pill {
+-        x: 25; y: 196; width: 48
+-        Accessible.name: "Cancel"
+-        onClicked: root.dismiss()
+-        Image {
+-          anchors.centerIn: parent
+-          width: 20; height: 20; sourceSize: Qt.size(40, 40)
+-          source: Qt.resolvedUrl("../../assets/wifi/close.svg")
++      buttons: [
++        Choice { text: "Cancel"; onClicked: root.dismiss() },
++        Choice {
++          objectName: "keybindDone"
++          main: true; text: "Save"; interactive: root.complete
++          onClicked: root.run(["bind", root.target.id, root.keys.join("+")])
+         }
+-      }
+-      Pill {
+-        objectName: "keybindDone"
+-        x: 81; y: 196; width: 294
+-        primary: true; text: "Done"
+-        onClicked: { if (root.complete) root.run(["bind", root.target.id, root.keys.join("+")]); else root.dismiss(); }
+-      }
++      ]
+     },
+     Card {
+       objectName: "keybindConflict"
+-      visible: !!root.conflict; width: 400; height: 292
+-      Row {
+-        x: 25; y: 25; spacing: 10
+-        Repeater {
+-          model: root.keys
+-          delegate: Key { required property string modelData; large: true; name: modelData }
+-        }
+-      }
+-      Question {
+-        width: 350; anchors.baselineOffset: 143
+-        textFormat: Text.StyledText
+-        color: Qt.alpha(Shell.Theme.colors.text, 0.6)
+-        text: `This shortcut is being used for ${root.strong(root.conflict)}. Reassign it to ${root.strong(root.target?.label ?? "")}?`
+-      }
+-      Pill { x: 25; y: 219; width: 171; text: "Cancel"; onClicked: root.dismiss() }
+-      Pill {
+-        objectName: "keybindReassign"
+-        x: 204; y: 219; width: 171
+-        primary: true; text: "Reassign"
+-        onClicked: root.run(["bind", root.target.id, root.keys.join("+"), "force"])
++      visible: !!root.conflict
++      title: "Use these keys?"; text: `They belong to “${root.conflict}”.`
++      Repeater {
++        model: root.keys
++        delegate: Key { required property string modelData; large: true; name: modelData }
+       }
++      buttons: [
++        Choice { text: "Cancel"; onClicked: root.dismiss() },
++        Choice {
++          objectName: "keybindReassign"
++          main: true; text: "Use"
++          onClicked: root.run(["bind", root.target.id, root.keys.join("+"), "force"])
++        }
++      ]
+     },
+     Card {
+       objectName: "keybindResetConfirm"
+-      visible: root.resetting; width: 344; height: 190
+-      Question { width: 210; anchors.baselineOffset: 39; text: "Reset all keybinds to their defaults?" }
+-      Pill { x: 25; y: 117; width: 143; text: "Cancel"; onClicked: root.dismiss() }
+-      Pill { x: 176; y: 117; width: 143; primary: true; text: "Yes, reset"; onClicked: root.run(["reset"]) }
++      visible: root.resetting
++      title: "Reset all keybinds?"
++      buttons: [
++        Choice { text: "Cancel"; onClicked: root.dismiss() },
++        Choice { main: true; text: "Reset"; onClicked: root.run(["reset"]) }
++      ]
+     }
+   ]
+ }
+diff --git a/shell/settings/system/Lock.qml b/shell/settings/system/Lock.qml
+index 0a65fd3..63d6169 100644
+--- a/shell/settings/system/Lock.qml
++++ b/shell/settings/system/Lock.qml
+@@ -14,8 +14,8 @@ Settings.Modal {
+   property string dropdownField: ""
+   property real dropdownCenter: 0
+   readonly property var rows: [
+-    {key: "display", title: "Turn display off after inactivity for"},
+-    {key: "sleep", title: "Sleep after inactivity"}
++    {key: "display", title: "Turn the screen off after"},
++    {key: "sleep", title: "Sleep after"}
+   ]
+   onBackRequested: { if (dropdownField) closeDropdown(); else Settings.State.back(); }
+   Keys.onEscapePressed: { if (dropdownField) closeDropdown(); else Settings.State.back(); }
+@@ -27,7 +27,7 @@ Settings.Modal {
+   }
+   Column {
+     id: fields
+-    x: Settings.Style.pageInset; width: root.width - 2 * x; spacing: Shell.Theme.glass ? 4 : 6
++    x: Settings.Style.pageInset; width: root.width - 2 * x; spacing: Settings.Style.rowGap
+     Repeater {
+       model: root.rows
+       delegate: Settings.Field {
+@@ -49,10 +49,10 @@ Settings.Modal {
+     Settings.Switcher {
+       objectName: "lockPower"
+       visible: Battery.State.present
+-      x: root.width - width - Settings.Style.headerEnd; y: Settings.Style.headerY
++      x: root.width - width - Settings.Style.headerEnd; y: Settings.Style.headerY + 2
+       opacity: root.dropdownField ? 0.3 : 1
+       enabled: !root.dropdownField
+-      model: [{key: "pluggedIn", label: "Plugged in", width: 80}, {key: "battery", label: "On Battery", width: 84}]
++      model: [{key: "pluggedIn", label: "Plugged in", width: 80}, {key: "battery", label: "On battery", width: 84}]
+       current: root.power
+       onSelected: key => root.power = key
+     },
+@@ -64,7 +64,7 @@ Settings.Modal {
+     Loader {
+       id: dropdownLoader
+       active: !!root.dropdownField
+-      x: root.width - width - 38
++      x: root.width - width - Settings.Style.pageInset
+       y: Math.max(12, Math.min(root.dropdownCenter - height / 2, root.height - height - 12))
+       sourceComponent: Component {
+         Settings.Dropdown {
+diff --git a/shell/settings/system/Mouse.qml b/shell/settings/system/Mouse.qml
+index 09f04a9..316b415 100644
+--- a/shell/settings/system/Mouse.qml
++++ b/shell/settings/system/Mouse.qml
+@@ -17,60 +17,51 @@ Settings.Modal {
+   overlay: Settings.Switcher {
+     objectName: "pointerDevice"
+     anchors.right: parent.right; anchors.rightMargin: Settings.Style.headerEnd
+-    y: Settings.Style.headerY; radius: 8
++    y: Settings.Style.headerY + 2
+     model: [{key: "touchpad", label: "Trackpad", width: 80}, {key: "mouse", label: "Mouse", width: 84}]
+     current: root.device
+     onSelected: key => root.device = key
+   }
+   Column {
+     id: fields
+-    x: Settings.Style.pageInset; width: root.width - 2 * x; spacing: Shell.Theme.glass ? 4 : 6
++    x: Settings.Style.pageInset; width: root.width - 2 * x; spacing: Settings.Style.rowGap
+     Repeater {
+       model: [{key: "speed", title: "Mouse sensitivity", to: 1}, {key: "scroll", title: "Scrolling sensitivity", to: 2}]
+       delegate: Rectangle {
+         id: field
+         required property var modelData
+-        width: fields.width; height: Shell.Theme.glass ? 84 : 107; radius: Settings.Style.rowRadius
++        width: fields.width; height: 80; radius: Settings.Style.rowRadius
+         color: slider.visualFocus ? Shell.PanelStyle.controlHover : Shell.Theme.colors.settingsRow
+         Text {
+-          x: 20; y: (Settings.Style.rowHeight - height) / 2
+-          text: field.modelData.title; color: Qt.alpha(Shell.Theme.colors.text, 0.7)
+-          font.family: Shell.Theme.fontFamily; font.pixelSize: 15
++          x: 12; y: (Settings.Style.rowHeight - height) / 2
++          text: field.modelData.title; color: Shell.Theme.colors.text
++          font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
+         }
+         Text {
+-          anchors.right: parent.right; anchors.rightMargin: 20; y: (Settings.Style.rowHeight - height) / 2
+-          text: Math.round(slider.value * 100) + "%"; color: Qt.alpha(Shell.Theme.colors.text, 0.7)
+-          font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+-        }
+-        Repeater {
+-          model: 11
+-          delegate: Rectangle {
+-            required property int index
+-            x: 20 + index * (field.width - 44) / 10; y: slider.y + 28; width: 4; height: 4; radius: 2
+-            color: "#d9d9d9"; opacity: 0.2
+-          }
++          anchors.right: parent.right; anchors.rightMargin: 14; y: (Settings.Style.rowHeight - height) / 2
++          text: Math.round(slider.value * 100) + "%"; color: Shell.Theme.colors.secondText
++          font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
+         }
+         T.Slider {
+           id: slider
+           objectName: "mouse" + field.modelData.key
+-          x: 20; y: Shell.Theme.glass ? 42 : 55; width: field.width - 40; height: 24
+-          leftPadding: 2; rightPadding: 2
++          x: 12; y: 36; width: field.width - 26; height: 40
++          leftPadding: 11; rightPadding: 11
+           to: field.modelData.to; value: root.preferences[field.modelData.key]
+           Accessible.name: field.modelData.title
+           onMoved: System.State.setPointer(root.device, field.modelData.key, value)
+           background: Rectangle {
+-            y: 4; width: slider.width; height: 16; radius: 8
++            y: (slider.height - height) / 2; width: slider.width; height: 5; radius: height / 2
+             color: Shell.PanelStyle.sliderTrack
+             Rectangle {
+-              x: 1; y: 1; width: slider.leftPadding + slider.visualPosition * slider.availableWidth - 1
+-              height: 14; radius: 7
+-              color: "#d9d9d9"
++              width: slider.handle.x + slider.handle.width / 2; height: parent.height; radius: height / 2
++              color: Shell.PanelStyle.sliderFill
+             }
+           }
+           handle: Rectangle {
+-            x: slider.leftPadding + slider.visualPosition * slider.availableWidth - width / 2
+-            width: 24; height: 24; radius: 12
+-            color: "#e7e7e7"; border.width: 2; border.color: Qt.tint(root.color, field.color)
++            x: slider.visualPosition * (slider.width - width); y: (slider.height - height) / 2
++            width: 22; height: width; radius: width / 2
++            color: Shell.PanelStyle.sliderFill
+           }
+           HoverHandler { cursorShape: Qt.PointingHandCursor }
+         }
+@@ -90,8 +81,8 @@ Settings.Modal {
+     }
+     Text {
+       width: parent.width; visible: !!System.State.error
+-      text: System.State.error; color: "#ffb4ab"; wrapMode: Text.Wrap
+-      font.family: Shell.Theme.fontFamily; font.pixelSize: 13
++      text: System.State.error; color: Shell.Theme.colors.errorText; wrapMode: Text.Wrap
++      font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize
+     }
+   }
+ }
+diff --git a/shell/settings/system/Panel.qml b/shell/settings/system/Panel.qml
+index 6701981..b72dab0 100644
+--- a/shell/settings/system/Panel.qml
++++ b/shell/settings/system/Panel.qml
+@@ -65,8 +65,8 @@ Settings.Modal {
+     }
+     Text {
+       width: parent.width; visible: !!System.State.error
+-      text: System.State.error; color: "#ffb4ab"; wrapMode: Text.Wrap
+-      font.family: Shell.Theme.fontFamily; font.pixelSize: 13
++      text: System.State.error; color: Shell.Theme.colors.errorText; wrapMode: Text.Wrap
++      font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize
+     }
+   }
+ }
+diff --git a/shell/settings/system/Password.qml b/shell/settings/system/Password.qml
+index cf5aec5..97306ae 100644
+--- a/shell/settings/system/Password.qml
++++ b/shell/settings/system/Password.qml
+@@ -11,7 +11,7 @@ Settings.Modal {
+   implicitWidth: 390
+   contentHeight: again.y + (Shell.Theme.glass ? 129 : 152)
+   readonly property int step: Shell.Theme.glass ? 84 : 95
+-  readonly property color errorColor: "#FA6D80"
++  readonly property color errorColor: Shell.Theme.colors.errorText
+   readonly property bool mismatch: !next.text.startsWith(again.text)
+   readonly property bool ready: !!current.text && !!next.text && next.text === again.text && !passwd.running
+   property Item failed: null
+@@ -54,7 +54,7 @@ Settings.Modal {
+       required property int index
+       x: 30; anchors.baseline: parent.top; anchors.baselineOffset: 19 + index * root.step
+       text: modelData; color: Shell.Theme.colors.text
+-      font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 13
++      font.family: Shell.Theme.fontFamily; font.weight: Shell.Look.textWeight; font.pixelSize: Shell.Look.secondSize
+     }
+   }
+   Shell.Field {
+@@ -90,8 +90,8 @@ Settings.Modal {
+     x: 30; anchors.baseline: parent.top; anchors.baselineOffset: (root.errorField?.y ?? 0) + 58
+     text: root.mismatch ? "Passwords don’t match" : root.failedText
+     color: root.errorColor
+-    font.family: Shell.Theme.fontFamily; font.weight: Font.Medium
+-    font.pixelSize: 11; font.letterSpacing: 0.11
++    font.family: Shell.Theme.fontFamily; font.weight: Shell.Look.textWeight
++    font.pixelSize: Shell.Look.captionSize; font.letterSpacing: 0.11
+   }
+   Rectangle {
+     objectName: "passwordConfirm"
+@@ -105,7 +105,7 @@ Settings.Modal {
+       anchors.horizontalCenter: parent.horizontalCenter
+       anchors.baseline: parent.top; anchors.baselineOffset: Shell.Theme.glass ? 27 : 30
+       text: "Confirm"; color: Shell.PanelStyle.accentText
+-      font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 15
++      font.family: Shell.Theme.fontFamily; font.weight: Shell.Look.textWeight; font.pixelSize: Shell.Look.textSize
+     }
+     HoverHandler { enabled: root.ready; cursorShape: Qt.PointingHandCursor }
+     TapHandler { onTapped: root.submit() }
+diff --git a/shell/settings/system/Picker.qml b/shell/settings/system/Picker.qml
+index 7c86db1..5ede401 100644
+--- a/shell/settings/system/Picker.qml
++++ b/shell/settings/system/Picker.qml
+@@ -8,7 +8,6 @@ Settings.Modal {
+   property var options: []
+   property var selected: []
+   property bool multiple: false
+-  property string placeholder
+   signal picked(string id)
+   readonly property string query: search.input.text.trim().toLowerCase()
+   readonly property var rows: {
+@@ -30,8 +29,8 @@ Settings.Modal {
+   ListView {
+     id: list
+     objectName: "systemOptions"
+-    x: Shell.Theme.glass ? 12 : 16; width: root.width - 2 * x; height: root.scrollItem.height
+-    bottomMargin: 16
++    x: Settings.Style.pageInset; width: root.width - 2 * x; height: root.scrollItem.height
++    bottomMargin: Settings.Style.pageInset; spacing: Settings.Style.rowGap
+     boundsBehavior: Flickable.StopAtBounds
+     model: root.rows
+     Shell.ScrollWheel { view: list }
+@@ -41,8 +40,8 @@ Settings.Modal {
+       required property int index
+       readonly property bool chosen: root.selected.indexOf(modelData.id) >= 0
+       readonly property bool highlighted: hover.hovered || (!!root.query && index === 0)
+-      width: list.width; height: Shell.Theme.glass ? 40 : 50; radius: Settings.Style.rowRadius
+-      color: highlighted ? Shell.PanelStyle.rowHover : "transparent"
++      width: list.width; height: Settings.Style.rowHeight; radius: Settings.Style.rowRadius
++      color: highlighted ? Shell.Look.middle : Shell.Look.low
+       Accessible.role: root.multiple ? Accessible.CheckBox : Accessible.RadioButton
+       Accessible.name: modelData.label
+       Accessible.checked: chosen
+@@ -51,28 +50,22 @@ Settings.Modal {
+       Accessible.onPressAction: root.choose(modelData.id)
+       Text {
+         id: offset
+-        x: 20; anchors.verticalCenter: parent.verticalCenter
++        x: 12; anchors.verticalCenter: parent.verticalCenter
+         visible: !!text; text: row.modelData.offset || ""
+-        color: Shell.Theme.colors.text; opacity: 0.4
+-        font.family: "JetBrains Mono"; font.pixelSize: 14
++        color: Shell.Theme.colors.secondText
++        font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize
+       }
+       Text {
+-        x: offset.visible ? offset.x + offset.width + 12 : 20
+-        width: parent.width - x - 64
++        x: offset.visible ? offset.x + offset.width + 12 : 12
++        width: parent.width - x - 48
+         anchors.verticalCenter: parent.verticalCenter
+         text: row.modelData.label; elide: Text.ElideRight
+-        color: Shell.Theme.colors.text; opacity: 0.7
+-        font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+-      }
+-      Rectangle {
+-        visible: root.multiple
+-        x: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
+-        width: 24; height: 24; radius: 6
+-        color: row.highlighted ? Shell.PanelStyle.controlHover : Shell.PanelStyle.controlFill
++        color: Shell.Theme.colors.text
++        font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize; font.weight: row.chosen ? Shell.Look.chosenWeight : Shell.Look.textWeight
+       }
+       Image {
+         visible: row.chosen
+-        x: parent.width - (root.multiple ? 42 : 40); anchors.verticalCenter: parent.verticalCenter
++        x: parent.width - 34; anchors.verticalCenter: parent.verticalCenter
+         width: 20; height: 20; sourceSize: Qt.size(40, 40)
+         source: Qt.resolvedUrl("../../assets/installs/check.svg")
+       }
+@@ -84,56 +77,7 @@ Settings.Modal {
+   overlay: [
+     Search {
+       id: search
+-      placeholder: root.placeholder
+       onAccepted: if (root.query && root.rows.length) root.choose(root.rows[0].id)
+-    },
+-    Rectangle {
+-      objectName: "keyboardShortcut"
+-      visible: root.multiple
+-      x: root.width - width - Settings.Style.headerEnd; y: Settings.Style.headerY; width: 76; height: 40; radius: 8
+-      color: shortcutHover.hovered ? Shell.PanelStyle.rowHover : "transparent"
+-      border.width: shortcutHover.hovered ? 0 : 1; border.color: Shell.PanelStyle.outline
+-      Accessible.role: Accessible.StaticText
+-      Accessible.name: "Shortcut: Super+K switches between languages"
+-      Text {
+-        anchors.centerIn: parent
+-        text: "Shortcut"; color: Shell.Theme.colors.text; opacity: shortcutHover.hovered ? 1 : 0.5
+-        font.family: Shell.Theme.fontFamily; font.weight: Font.DemiBold
+-        font.pixelSize: 10; font.letterSpacing: 0.1
+-      }
+-      HoverHandler { id: shortcutHover }
+-    },
+-    Item {
+-      objectName: "keyboardShortcutTip"
+-      x: root.width + 10; width: 160; height: 142
+-      visible: shortcutHover.hovered
+-      Item {
+-        anchors { fill: parent; margins: -90; bottomMargin: -180 }
+-        layer.enabled: true
+-        layer.format: ShaderEffectSource.RGBA16F
+-        Shell.Shadow {
+-          anchors { fill: parent; margins: 90; bottomMargin: 180 }
+-          cornerRadius: 24
+-          shadows: Shell.PanelStyle.controlShadows.map(s => Object.assign({}, s, { blur: s.blur * 2.4 }))
+-        }
+-      }
+-      Rectangle {
+-        anchors.fill: parent; radius: 24
+-        color: Settings.Style.card
+-        Text {
+-          x: 20; y: 15; width: 120
+-          text: "Switch between languages"; color: Shell.Theme.colors.text
+-          wrapMode: Text.WordWrap; lineHeight: 21; lineHeightMode: Text.FixedHeight
+-          font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 15
+-        }
+-        Row {
+-          x: 20; y: 82; spacing: 6
+-          Repeater {
+-            model: ["Mod", "K"]
+-            delegate: Key { required property string modelData; name: modelData }
+-          }
+-        }
+-      }
+     }
+   ]
+ }
+diff --git a/shell/settings/system/Pill.qml b/shell/settings/system/Pill.qml
+index 066554d..04960e5 100644
+--- a/shell/settings/system/Pill.qml
++++ b/shell/settings/system/Pill.qml
+@@ -14,7 +14,7 @@ Rectangle {
+   Text {
+     anchors.centerIn: parent
+     text: pill.text; color: pill.primary ? Shell.PanelStyle.accentText : Shell.Theme.colors.text
+-    font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 15
++    font.family: Shell.Theme.fontFamily; font.weight: Shell.Look.textWeight; font.pixelSize: Shell.Look.textSize
+   }
+   HoverHandler { cursorShape: Qt.PointingHandCursor }
+   TapHandler { onTapped: pill.clicked() }
+diff --git a/shell/settings/system/Search.qml b/shell/settings/system/Search.qml
+index 28d362c..979b967 100644
+--- a/shell/settings/system/Search.qml
++++ b/shell/settings/system/Search.qml
+@@ -4,27 +4,27 @@ import "../.." as Shell
+ 
+ Rectangle {
+   id: root
+-  property string placeholder
++  property string placeholder: "Search"
+   property alias input: input
+   signal accepted
+   objectName: "systemSearch"
+-  x: Settings.Style.pageInset; y: Settings.Style.searchTop; width: parent.width - 2 * x; height: Settings.Style.rowHeight; radius: Settings.Style.rowRadius
+-  color: input.activeFocus && !clearHover.hovered ? Shell.PanelStyle.controlHover : Shell.PanelStyle.controlFill
++  x: Settings.Style.pageInset; y: Settings.Style.pageTop; width: parent.width - 2 * x; height: Settings.Style.rowHeight; radius: Settings.Style.rowRadius
++  color: input.activeFocus && !clearHover.hovered ? Shell.Look.high : Shell.Look.middle
+   HoverHandler { cursorShape: Qt.IBeamCursor }
+   TapHandler { onTapped: input.forceActiveFocus() }
+   Text {
+-    x: 20; anchors.verticalCenter: parent.verticalCenter
++    x: 14; anchors.verticalCenter: parent.verticalCenter
+     visible: !input.text; text: root.placeholder
+-    color: Shell.Theme.colors.text; opacity: 0.2
+-    font.family: Shell.Theme.fontFamily; font.pixelSize: 15
++    color: Shell.Look.secondOnGrey
++    font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
+   }
+   TextInput {
+     id: input
+-    x: 20; width: parent.width - 76; anchors.verticalCenter: parent.verticalCenter
++    x: 14; width: parent.width - 60; anchors.verticalCenter: parent.verticalCenter
+     clip: true; color: Shell.Theme.colors.text
+     activeFocusOnTab: true
+     selectionColor: Shell.PanelStyle.accentText; selectedTextColor: Shell.Theme.colors.text
+-    font.family: Shell.Theme.fontFamily; font.pixelSize: 15
++    font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
+     Accessible.role: Accessible.EditableText
+     Accessible.name: root.placeholder
+     cursorDelegate: Rectangle {
+@@ -39,16 +39,10 @@ Rectangle {
+     }
+     onAccepted: root.accepted()
+   }
+-  Image {
+-    x: parent.width - 36; anchors.verticalCenter: parent.verticalCenter
+-    width: 20; height: 20; sourceSize: Qt.size(40, 40)
+-    visible: !input.text
+-    source: Qt.resolvedUrl("../../assets/search.svg")
+-  }
+   Rectangle {
+     objectName: "systemSearchClear"
+-    x: parent.width - 46; anchors.verticalCenter: parent.verticalCenter
+-    width: 40; height: 40; radius: 4
++    x: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
++    width: 40; height: 40; radius: Shell.Look.rowRadius
+     visible: !!input.text
+     color: clearHover.hovered ? Shell.PanelStyle.rowHover : "transparent"
+     Accessible.role: Accessible.Button
+@@ -57,7 +51,7 @@ Rectangle {
+     Image {
+       anchors.centerIn: parent
+       width: 20; height: 20; sourceSize: Qt.size(40, 40)
+-      source: Qt.resolvedUrl("../../assets/wifi/close.svg")
++      source: Shell.Theme.icon("wifi/close.svg")
+     }
+     HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+     TapHandler { onTapped: { input.clear(); input.forceActiveFocus(); } }
+diff --git a/shell/updates/Indicator.qml b/shell/updates/Indicator.qml
+index 4a8853a..9e4d62e 100644
+--- a/shell/updates/Indicator.qml
++++ b/shell/updates/Indicator.qml
+@@ -15,7 +15,7 @@ Item {
+   }
+ 
+   Repeater {
+-    model: [[6, 0, "#cba6f7"], [12, 6, "#ff9f67"], [6, 12, "#94e2d5"], [0, 6, "#ffdc67"], [6, 6, "#b0ff4f"]]
++    model: [[6, 0], [12, 6], [6, 12], [0, 6], [6, 6]]
+     delegate: Rectangle {
+       required property int index
+       required property var modelData
+@@ -24,7 +24,7 @@ Item {
+       width: 4
+       height: 4
+       radius: 2
+-      color: index === root.frame ? (Theme.glass ? "white" : modelData[2]) : "#33ffffff"
++      color: index === root.frame ? Look.main : Look.high
+     }
+   }
+ }
+diff --git a/shell/wifi/AddNetwork.qml b/shell/wifi/AddNetwork.qml
+index 886fdf9..4020f0b 100644
+--- a/shell/wifi/AddNetwork.qml
++++ b/shell/wifi/AddNetwork.qml
+@@ -3,8 +3,6 @@ import ".."
+ 
+ Item {
+   id: root
+-  readonly property real headerDividerY: 63.5
+-  readonly property bool headerDividerVisible: !securityMenu.visible || securityMenu.y > headerDividerY
+   property var stackController
+   property bool interactive: true
+   property var menu: ({})
+@@ -19,13 +17,13 @@ Item {
+       && (isEnterprise ? enterprise.complete : !needsPassword || password.text.length > 0)
+ 
+   implicitWidth: PanelStyle.width
+-  implicitHeight: connectButton.y + (canConnect ? 63.5 : isEnterprise ? 0.5 : -0.5)
++  implicitHeight: connectButton.y + (canConnect ? 56 : isEnterprise ? 0.5 : -0.5)
+   onSecurityModeChanged: form.contentY = 0
+ 
+   Behavior on implicitHeight {
+     NumberAnimation {
+       duration: PanelStyle.openDuration
+-      easing.type: Easing.OutCubic
++      easing.type: Look.ease
+     }
+   }
+ 
+@@ -46,15 +44,15 @@ Item {
+       text: "Add network"
+       color: Theme.colors.text
+       font.family: Theme.titleFontFamily
+-      font.weight: Font.Normal
+-      font.pixelSize: 20
++      font.weight: Look.titleWeight
++      font.pixelSize: Look.titleSize
+     }
+ 
+     FormViewport {
+       id: form
+       y: 79.5
+       width: parent.width
+-      height: root.isEnterprise ? 416 : 292
++      height: root.isEnterprise ? 416 : 283
+       contentHeight: hidden.y + 44
+ 
+       Text {
+@@ -62,8 +60,8 @@ Item {
+         text: "Network name (SSID)"
+         color: Theme.colors.text
+         font.family: Theme.fontFamily
+-        font.weight: Font.Medium
+-        font.pixelSize: 13
++        font.weight: Look.textWeight
++        font.pixelSize: Look.secondSize
+       }
+       Field {
+         id: networkName
+@@ -74,16 +72,16 @@ Item {
+       }
+       Text {
+         x: 19.5
+-        y: 85
++        y: 81
+         text: "Security"
+         color: Theme.colors.text
+         font.family: Theme.fontFamily
+-        font.weight: Font.Medium
+-        font.pixelSize: 13
++        font.weight: Look.textWeight
++        font.pixelSize: Look.secondSize
+       }
+       SelectField {
+         x: 19.5
+-        y: 106
++        y: 102
+         text: root.securityValue
+         onActiveFocusChanged: if (activeFocus) form.reveal(this)
+         onClicked: {
+@@ -95,18 +93,18 @@ Item {
+ 
+       Text {
+         x: 19.5
+-        y: 170
++        y: 162
+         text: "Password"
+         visible: root.needsPassword
+         color: Theme.colors.text
+         font.family: Theme.fontFamily
+-        font.weight: Font.Medium
+-        font.pixelSize: 13
++        font.weight: Look.textWeight
++        font.pixelSize: Look.secondSize
+       }
+       Field {
+         id: password
+         x: 19.5
+-        y: 191
++        y: 183
+         password: true
+         placeholderText: "Enter password"
+         visible: root.needsPassword
+@@ -115,7 +113,7 @@ Item {
+       EnterpriseFields {
+         id: enterprise
+         x: 19.5
+-        y: 170
++        y: 162
+         visible: root.isEnterprise
+         onFieldFocused: field => form.reveal(field)
+         onAccepted: connectButton.trigger()
+@@ -125,7 +123,7 @@ Item {
+       CheckBox {
+         id: hidden
+         x: 19.5
+-        y: root.isEnterprise ? enterprise.y + enterprise.height + 12 : 247
++        y: root.isEnterprise ? enterprise.y + enterprise.height + 12 : 239
+         checked: root.hiddenNetwork
+         onToggled: checked => root.hiddenNetwork = checked
+       }
+@@ -135,21 +133,22 @@ Item {
+         text: "Hidden network"
+         color: Theme.colors.text
+         font.family: Theme.fontFamily
+-        font.weight: Font.Medium
+-        font.pixelSize: 13
++        font.weight: Look.textWeight
++        font.pixelSize: Look.textSize
+       }
+     }
+ 
+-    Rectangle {
++    ActionButton {
+       id: connectButton
+       x: 19.5
+       y: form.y + form.height + (root.isEnterprise ? 16 : 0)
+-      width: 276
+-      height: 48
+-      radius: 100
++      width: PanelStyle.fieldWidth
+       visible: opacity > 0
+       opacity: root.canConnect ? 1 : 0
+-      color: connectHover.hovered ? (Theme.glass ? "#E6E6E6" : "#D8B8FA") : PanelStyle.accent
++      main: true
++      interactive: root.canConnect
++      text: "Connect"
++      onClicked: trigger()
+ 
+       function trigger() {
+         if (root.canConnect)
+@@ -158,16 +157,10 @@ Item {
+               root.hiddenNetwork, root.securityMode,
+               root.isEnterprise ? enterprise.settings : undefined);
+       }
+-      Text {
+-        anchors.centerIn: parent
+-        text: "Connect"
+-        color: PanelStyle.accentText
+-        font.family: Theme.fontFamily
+-        font.weight: Font.Medium
+-        font.pixelSize: 15
++
++      Behavior on opacity {
++        NumberAnimation { duration: PanelStyle.controlDuration; easing.type: Look.ease }
+       }
+-      HoverHandler { id: connectHover; cursorShape: Qt.PointingHandCursor }
+-      TapHandler { onTapped: connectButton.trigger() }
+     }
+   }
+ 
+diff --git a/shell/wifi/Connection.qml b/shell/wifi/Connection.qml
+index 4944975..80b9af8 100644
+--- a/shell/wifi/Connection.qml
++++ b/shell/wifi/Connection.qml
+@@ -4,7 +4,6 @@ import ".."
+ 
+ Item {
+   id: root
+-  readonly property bool headerDividerVisible: false
+   property var stackController
+   property bool interactive: true
+   implicitWidth: PanelStyle.width
+@@ -21,8 +20,8 @@ Item {
+       text: Wifi.State.statusText
+       color: Wifi.State.phase === "failed" ? PanelStyle.accent : Theme.colors.text
+       font.family: Theme.titleFontFamily
+-      font.weight: Font.Normal
+-      font.pixelSize: 20
++      font.weight: Look.titleWeight
++      font.pixelSize: Look.titleSize
+     }
+   }
+ }
+diff --git a/shell/wifi/Details.qml b/shell/wifi/Details.qml
+index 2eb5be8..a75d4c7 100644
+--- a/shell/wifi/Details.qml
++++ b/shell/wifi/Details.qml
+@@ -10,12 +10,12 @@ DeviceDetails {
+   primaryEnabled: (selection.uuids || []).length > 0
+   secondaryText: connected ? "Disconnect" : "Connect"
+   detailRows: connected ? [
+-    {label: "Link Speed", value: Wifi.State.linkSpeed},
+-    {label: "IPv4 Address", value: Wifi.State.ipv4},
+-    {label: "Band / Channel / Width", value: Wifi.State.band},
+-    {label: "Default Gateway", value: Wifi.State.gateway},
+-    {label: "DNS Server", value: Wifi.State.dns},
+-    {label: "Network Interface", value: Wifi.State.device || "—"}
++    {label: "Link speed", value: Wifi.State.linkSpeed},
++    {label: "IPv4 address", value: Wifi.State.ipv4},
++    {label: "Band, channel and width", value: Wifi.State.band},
++    {label: "Default gateway", value: Wifi.State.gateway},
++    {label: "DNS server", value: Wifi.State.dns},
++    {label: "Network interface", value: Wifi.State.device || "—"}
+   ] : []
+   Component.onCompleted: Wifi.State.refreshDetails()
+   onPrimaryClicked: {
+diff --git a/shell/wifi/EnterpriseFields.qml b/shell/wifi/EnterpriseFields.qml
+index a16b2b2..d0ddee9 100644
+--- a/shell/wifi/EnterpriseFields.qml
++++ b/shell/wifi/EnterpriseFields.qml
+@@ -53,8 +53,8 @@ Column {
+       text: parent.label
+       color: Theme.colors.text
+       font.family: Theme.fontFamily
+-      font.weight: Font.Medium
+-      font.pixelSize: 13
++      font.weight: Look.textWeight
++      font.pixelSize: Look.secondSize
+       height: 16
+     }
+   }
+diff --git a/shell/wifi/FormViewport.qml b/shell/wifi/FormViewport.qml
+index 3df66f1..30f7d43 100644
+--- a/shell/wifi/FormViewport.qml
++++ b/shell/wifi/FormViewport.qml
+@@ -13,7 +13,7 @@ Flickable {
+     width: 2
+     padding: 0
+     policy: size < 1 ? Controls.ScrollBar.AlwaysOn : Controls.ScrollBar.AlwaysOff
+-    contentItem: Rectangle { radius: 2; color: Qt.rgba(1, 1, 1, 0.2) }
++    contentItem: Rectangle { radius: 2; color: Look.high }
+     background: null
+   }
+ 
+diff --git a/shell/wifi/Join.qml b/shell/wifi/Join.qml
+index dd60690..09912a0 100644
+--- a/shell/wifi/Join.qml
++++ b/shell/wifi/Join.qml
+@@ -3,8 +3,6 @@ import ".."
+ 
+ Item {
+   id: root
+-  readonly property real headerDividerY: 63.5
+-  readonly property bool headerDividerVisible: !optionsMenu.visible || optionsMenu.y > headerDividerY
+   property var stackController
+   property var selection: ({})
+   property bool interactive: true
+@@ -14,8 +12,8 @@ Item {
+   readonly property bool canConnect: isEnterprise ? enterprise.complete : password.text.length > 0
+ 
+   implicitWidth: PanelStyle.width
+-  implicitHeight: isEnterprise ? connectButton.y + (canConnect ? 63.5 : 0.5)
+-                               : canConnect ? 226 : 167
++  implicitHeight: isEnterprise ? connectButton.y + (canConnect ? 56 : 0.5)
++                               : canConnect ? 214 : 162
+ 
+   function focusEditor() {
+     if (isEnterprise) enterprise.focusEditor();
+@@ -27,7 +25,7 @@ Item {
+   Behavior on implicitHeight {
+     NumberAnimation {
+       duration: PanelStyle.openDuration
+-      easing.type: Easing.OutCubic
++      easing.type: Look.ease
+     }
+   }
+ 
+@@ -45,11 +43,11 @@ Item {
+       y: 19.5
+       width: 260
+       elide: Text.ElideRight
+-      text: "Join “" + String(root.selection.ssid || "Wifi Network") + "”"
++      text: "Join “" + String(root.selection.ssid || "Wi-Fi network") + "”"
+       color: Theme.colors.text
+       font.family: Theme.titleFontFamily
+-      font.weight: Font.Normal
+-      font.pixelSize: 20
++      font.weight: Look.titleWeight
++      font.pixelSize: Look.titleSize
+     }
+     Text {
+       x: 19.5
+@@ -58,8 +56,8 @@ Item {
+       visible: !root.isEnterprise
+       color: Theme.colors.text
+       font.family: Theme.fontFamily
+-      font.weight: Font.Medium
+-      font.pixelSize: 15
++      font.weight: Look.textWeight
++      font.pixelSize: Look.secondSize
+     }
+     Field {
+       id: password
+@@ -85,16 +83,17 @@ Item {
+         onMenuRequested: menu => { root.menu = menu; root.dropdownOpen = true; }
+       }
+     }
+-    Rectangle {
++    ActionButton {
+       id: connectButton
+       x: 19.5
+-      y: root.isEnterprise ? form.y + form.height + 16 : 162.5
+-      width: 276
+-      height: 48
+-      radius: 100
++      y: root.isEnterprise ? form.y + form.height + 16 : 158.5
++      width: PanelStyle.fieldWidth
+       visible: opacity > 0
+       opacity: root.canConnect ? 1 : 0
+-      color: connectHover.hovered ? (Theme.glass ? "#E6E6E6" : "#D8B8FA") : PanelStyle.accent
++      main: true
++      interactive: root.canConnect
++      text: "Connect"
++      onClicked: trigger()
+ 
+       function trigger() {
+         if (root.canConnect)
+@@ -106,18 +105,8 @@ Item {
+       }
+ 
+       Behavior on opacity {
+-        NumberAnimation { duration: PanelStyle.controlDuration }
++        NumberAnimation { duration: PanelStyle.controlDuration; easing.type: Look.ease }
+       }
+-      Text {
+-        anchors.centerIn: parent
+-        text: "Connect"
+-        color: PanelStyle.accentText
+-        font.family: Theme.fontFamily
+-        font.weight: Font.Medium
+-        font.pixelSize: 15
+-      }
+-      HoverHandler { id: connectHover; cursorShape: Qt.PointingHandCursor }
+-      TapHandler { onTapped: connectButton.trigger() }
+     }
+   }
+   Item {
+diff --git a/shell/wifi/NetworkRow.qml b/shell/wifi/NetworkRow.qml
+index 52af749..9b10041 100644
+--- a/shell/wifi/NetworkRow.qml
++++ b/shell/wifi/NetworkRow.qml
+@@ -31,12 +31,12 @@ Item {
+   }
+   SignalIcon {
+     visible: !root.network.wired
+-    x: 12; y: 12; width: 20; height: 20
++    x: 12; y: 10; width: 20; height: 20
+     bars: Number(root.network.bars || 1)
+   }
+   Image {
+     visible: !!root.network.wired
+-    x: 12; y: 12; width: 20; height: 20
++    x: 12; y: 10; width: 20; height: 20
+     source: Qt.resolvedUrl("../assets/wifi/ethernet.svg")
+     sourceSize: Qt.size(40, 40)
+     fillMode: Image.PreserveAspectFit
+@@ -49,8 +49,8 @@ Item {
+     text: String(root.network.wired ? root.network.name : root.network.ssid || "")
+     color: Theme.colors.text
+     font.family: Theme.fontFamily
+-    font.weight: Font.Medium
+-    font.pixelSize: 13
++    font.weight: Look.textWeight
++    font.pixelSize: Look.textSize
+   }
+   Image {
+     visible: !!root.network.locked && !root.network.connected
+@@ -64,21 +64,20 @@ Item {
+   Rectangle {
+     id: disconnect
+     visible: root.canDisconnect
+-    x: 208
+-    y: 2
++    x: 203
++    y: 0
+     width: 90
+     height: 40
+-    radius: 10
++    radius: Look.rowRadius
+     color: disconnectHover.hovered ? PanelStyle.controlHover : "transparent"
+ 
+     Text {
+       anchors.centerIn: parent
+       text: "Disconnect"
+-      color: Theme.colors.text
+-      opacity: disconnectHover.hovered ? 1 : 0.8
++      color: Theme.colors.secondText
+       font.family: Theme.fontFamily
+-      font.weight: Font.Medium
+-      font.pixelSize: 13
++      font.weight: Look.textWeight
++      font.pixelSize: Look.textSize
+     }
+     HoverHandler {
+       id: disconnectHover
+diff --git a/shell/wifi/Networks.qml b/shell/wifi/Networks.qml
+index 4538ebb..87b8fb1 100644
+--- a/shell/wifi/Networks.qml
++++ b/shell/wifi/Networks.qml
+@@ -5,7 +5,7 @@ import ".."
+ 
+ DeviceList {
+   id: root
+-  title: "Wifi"
++  title: "Wi-Fi"
+   viewportHeight: 306
+   devices: Wifi.State.wiredNetworks.concat(Wifi.State.enabled ? Wifi.State.networks : [])
+   headerControl: Component { Toggle {
+@@ -52,8 +52,7 @@ DeviceList {
+     Row {
+       x: 12
+       anchors.verticalCenter: parent.verticalCenter
+-      spacing: 12
+-      opacity: 0.5
++      spacing: 8
+       Image {
+         width: 20
+         height: 20
+@@ -64,8 +63,8 @@ DeviceList {
+         text: "Add a network"
+         color: Theme.colors.text
+         font.family: Theme.fontFamily
+-        font.weight: Font.Medium
+-        font.pixelSize: 15
++        font.weight: Look.textWeight
++        font.pixelSize: Look.textSize
+       }
+     }
+     MouseArea {
+diff --git a/shell/wifi/SecurityMenu.qml b/shell/wifi/SecurityMenu.qml
+index 654ed09..025fa27 100644
+--- a/shell/wifi/SecurityMenu.qml
++++ b/shell/wifi/SecurityMenu.qml
+@@ -37,7 +37,7 @@ Item {
+   }
+ 
+   implicitWidth: 276
+-  implicitHeight: Math.min(272, options.length * 40 + 16)
++  implicitHeight: Math.min(272, options.length * Look.rowHeight + 8)
+   visible: root.open || root.opacity > 0.001
+   enabled: root.open
+   opacity: root.open ? 1 : 0
+@@ -46,29 +46,27 @@ Item {
+ 
+   Behavior on opacity {
+     NumberAnimation {
+-      duration: 100
+-      easing.type: Easing.OutCubic
++      duration: Look.pressTime
++      easing.type: Look.ease
+     }
+   }
+   Behavior on scale {
+     NumberAnimation {
+-      duration: 100
+-      easing.type: Easing.OutCubic
++      duration: Look.pressTime
++      easing.type: Look.ease
+     }
+   }
+ 
+   Shadow {
+     anchors.fill: parent
+-    cornerRadius: 16
++    cornerRadius: Look.menuRadius
+     shadows: PanelStyle.controlShadows
+   }
+ 
+   Rectangle {
+     anchors.fill: parent
+-    radius: 16
++    radius: Look.menuRadius
+     color: PanelStyle.menuSurface
+-    border.color: PanelStyle.menuBorder
+-    border.width: 0.5
+     clip: true
+ 
+     ListView {
+@@ -76,10 +74,10 @@ Item {
+       clip: true
+       boundsBehavior: Flickable.StopAtBounds
+       ScrollWheel { view: optionList }
+-      x: 8
+-      y: 8
+-      width: 259
+-      height: root.implicitHeight - 16
++      x: 4
++      y: 4
++      width: parent.width - 8
++      height: root.implicitHeight - 8
+       model: root.options
+       keyNavigationEnabled: true
+       onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+@@ -91,7 +89,7 @@ Item {
+         width: 2
+         padding: 0
+         policy: size < 1 ? Controls.ScrollBar.AlwaysOn : Controls.ScrollBar.AlwaysOff
+-        contentItem: Rectangle { radius: 2; color: Qt.rgba(1, 1, 1, 0.2) }
++        contentItem: Rectangle { radius: 2; color: Look.high }
+         background: null
+       }
+       delegate: Rectangle {
+@@ -99,8 +97,8 @@ Item {
+         required property var modelData
+         required property int index
+         width: optionList.width
+-        height: 40
+-        radius: 12
++        height: Look.rowHeight
++        radius: Look.rowRadius
+         color: modelData.mode === root.currentMode || rowHover.hovered
+             || (optionList.activeFocus && index === optionList.currentIndex)
+             ? PanelStyle.menuRowHover : "transparent"
+@@ -111,8 +109,8 @@ Item {
+           text: optionRow.modelData.label
+           color: Theme.colors.text
+           font.family: Theme.fontFamily
+-          font.weight: Font.Medium
+-          font.pixelSize: 13
++          font.weight: optionRow.modelData.mode === root.currentMode ? Look.chosenWeight : Look.textWeight
++          font.pixelSize: Look.textSize
+         }
+         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
+         TapHandler {
+diff --git a/shell/wifi/SelectField.qml b/shell/wifi/SelectField.qml
+index 6ed8aa9..3f81f92 100644
+--- a/shell/wifi/SelectField.qml
++++ b/shell/wifi/SelectField.qml
+@@ -24,8 +24,8 @@ Controls.Button {
+     elide: Text.ElideRight
+     color: Theme.colors.text
+     font.family: Theme.fontFamily
+-    font.weight: Font.Medium
+-    font.pixelSize: 13
++    font.weight: Look.textWeight
++    font.pixelSize: Look.textSize
+   }
+   Image {
+     anchors.right: parent.right

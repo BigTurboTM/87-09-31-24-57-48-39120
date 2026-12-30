@@ -32,7 +32,7 @@ Item {
     elide: Text.ElideLeft
     color: "white"
     font.family: Shell.Theme.fontFamily
-    font.pixelSize: 18
+    font.pixelSize: Shell.Look.titleSize
   }
   Rectangle {
     x: typed.x + typed.width + 1
@@ -46,9 +46,9 @@ Item {
     anchors.verticalCenter: glass.verticalCenter
     visible: !Deck.State.query
     text: "Type an app's name"
-    color: Qt.rgba(1, 1, 1, 0.6)
+    color: Shell.Theme.colors.secondText
     font.family: Shell.Theme.fontFamily
-    font.pixelSize: 15
+    font.pixelSize: Shell.Look.textSize
   }
 
   ListView {
@@ -56,7 +56,7 @@ Item {
     x: 8
     y: root.height - height - 8
     width: root.width - 16
-    height: 38
+    height: Shell.Look.rowHeight
     clip: true
     orientation: ListView.Horizontal
     spacing: 6
@@ -75,7 +75,7 @@ Item {
       width: name.x + name.implicitWidth + 14
       height: hits.height
       radius: height / 2
-      color: first ? "white" : press.pressed ? Qt.rgba(1, 1, 1, 0.3) : Qt.rgba(1, 1, 1, 0.14)
+      color: first ? Shell.Look.main : press.pressed ? Shell.Look.high : Shell.Look.middle
       Accessible.role: Accessible.Button
       Accessible.name: modelData.name
       Accessible.onPressAction: Deck.State.launch(modelData)
@@ -91,10 +91,10 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         text: hit.modelData.name
         textFormat: Text.PlainText
-        color: hit.first ? "#1D1D1F" : "white"
+        color: hit.first ? Shell.Look.mainText : "white"
         font.family: Shell.Theme.fontFamily
-        font.weight: Font.Medium
-        font.pixelSize: 14
+        font.weight: Shell.Look.textWeight
+        font.pixelSize: Shell.Look.textSize
       }
       MouseArea {
         id: press
@@ -108,8 +108,8 @@ Item {
     anchors.verticalCenter: hits.verticalCenter
     visible: !hits.count
     text: "No app with that name"
-    color: Qt.rgba(1, 1, 1, 0.6)
+    color: Shell.Theme.colors.secondText
     font.family: Shell.Theme.fontFamily
-    font.pixelSize: 14
+    font.pixelSize: Shell.Look.textSize
   }
 }
