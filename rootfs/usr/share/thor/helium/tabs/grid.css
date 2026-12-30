@@ -1,6 +1,7 @@
 :root { color-scheme: dark; }
 * { box-sizing: border-box; }
-html { background: rgb(24 24 26); }
+/* Not the grey of the bars, which niri makes see-through. */
+html { background: rgb(28 28 30); }
 body {
     display: flex;
     flex-direction: column;
@@ -54,6 +55,6 @@ button:focus-visible, .current .open { outline-width: 2px; }
     border-radius: 14px;
     background: none;
 }
-.close::before { content: "✕"; opacity: 0.7; }
+.close svg { width: 14px; vertical-align: middle; opacity: 0.7; }
 nav { display: flex; gap: 8px; flex: none; }
 nav button { flex: 1; height: 40px; padding: 0; border-radius: 20px; }

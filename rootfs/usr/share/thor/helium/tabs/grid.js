@@ -4,9 +4,10 @@ const grid = document.getElementById("grid");
 const add = (parent, tag, name, more = {}) =>
     parent.appendChild(Object.assign(document.createElement(tag), {className: name, ...more}));
 
-// As large as the window allows; Helium's own limit is 800 by 600.
+// As large as the window allows, whose width may include 40 for a shadow.
+// Helium's own limit is 800 by 600.
 const {width, height} = await chrome.windows.getCurrent();
-document.body.style.width = `${Math.min(780, width - 70)}px`;
+document.body.style.width = `${Math.min(780, width - 90)}px`;
 document.body.style.maxHeight = `${Math.min(590, height - 56)}px`;
 
 const tabs = await chrome.tabs.query({currentWindow: true});
@@ -29,6 +30,7 @@ function show(tab) {
         window.close();
     };
     const close = add(card, "button", "close", {ariaLabel: "Close", tabIndex: -1});
+    close.innerHTML = '<svg viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg>';
     close.onclick = async () => {
         // The window would go with its last tab.
         const last = grid.querySelectorAll(".card").length === 1;
@@ -57,6 +59,7 @@ current?.scrollIntoView({block: "center"});
 for (const button of document.querySelectorAll("nav button"))
     button.onclick = async () => {
         if (button.dataset.open === "private") await chrome.windows.create({incognito: true});
+        else if (button.dataset.open === "reload") await chrome.tabs.reload();
         else await chrome.tabs.create(button.dataset.open ? {url: button.dataset.open} : {});
         window.close();
     };

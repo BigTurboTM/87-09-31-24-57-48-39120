@@ -23,7 +23,7 @@ onscroll=t.oninput=onpageshow=s;s()</script>"""
 loads = []
 PROFILE = HOME / ".config/net.imput.helium/Default/Preferences"
 # On the page, as parts of the top screen.
-TABS, FIRST_TAB, SECOND_TAB = (0.921, 0.056), (0.33, 0.31), (0.57, 0.31)
+TABS, FIRST_TAB, SECOND_TAB, RELOAD = (0.921, 0.056), (0.33, 0.31), (0.57, 0.31), (0.36, 0.48)
 FIELD, FILE, LINK, EMPTY = (0.35, 0.35), (0.75, 0.35), (0.3, 0.68), (0.8, 0.8)
 
 
@@ -92,7 +92,7 @@ def main():
     touch("top", *TABS, pause=2)
     picture("browser-3-tabs")
     touch("top", *SECOND_TAB, pause=2)
-    wait("the grid of tabs goes to another tab", lambda: title() and "up" not in title(), 5)
+    wait("the grid of tabs goes to another tab", lambda: "Setup" in title(), 5)
     touch("top", *TABS, pause=2)
     touch("top", *FIRST_TAB, pause=2)
     wait("and back", lambda: "/ up" in title(), 5)
@@ -118,8 +118,9 @@ def main():
     wait("and back up", lambda: " up " in title(), 5)
 
     before = len(loads)
-    touch("top", 0.8, 0.6, 0.8, 0.98, 0.5, pause=2)
-    wait("a swipe down at the top loads the page again", lambda: len(loads) > before, 5)
+    touch("top", *TABS, pause=2)
+    touch("top", *RELOAD, pause=2)
+    wait("Reload loads the page again", lambda: len(loads) > before, 5)
     touch("top", *LINK, pause=2)
     touch("top", 0.35, 0.85, 0.95, 0.85, 0.4, pause=2)
     wait("a swipe to the right goes to the page before", lambda: title().startswith("/ "), 5)

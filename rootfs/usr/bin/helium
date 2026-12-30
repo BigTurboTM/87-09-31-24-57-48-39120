@@ -17,6 +17,6 @@ export GTK_THEME=ThorHelium
 
 # The tabs are behind one button: a grid of our own, as Helium has none. Its
 # settings hide the usual row of tabs, and the window needs no close button.
-# Swipe sideways for the page before, and down at the top to load it again.
-exec /usr/lib/helium/helium-wrapper --overscroll-history-navigation=1 --pull-to-refresh=1 \
+# Swipe sideways for the page before.
+exec /usr/lib/helium/helium-wrapper --overscroll-history-navigation=1 \
     --hide-window-buttons --load-extension=/usr/share/thor/helium/tabs "$@"
