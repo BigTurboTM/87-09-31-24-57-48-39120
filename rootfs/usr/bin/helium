@@ -12,6 +12,8 @@ if [[ ! -e $profile ]]; then
 fi
 [[ -e "$profile/Thor buttons" ]] || /usr/libexec/thor/helium-buttons "$profile"
 /usr/libexec/thor/helium-extensions keys "$profile"
+mkdir -p "$profile/NativeMessagingHosts"
+ln -sf /usr/share/thor/helium/thor.extensions.json "$profile/NativeMessagingHosts/"
 
 # Helium takes its colors from GTK's theme. This one has the exact grey that our
 # niri makes see-through: see glass-bars in niri's settings.
