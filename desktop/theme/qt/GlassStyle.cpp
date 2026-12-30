@@ -106,6 +106,45 @@ void shorten(QWidget *bar) {
     }
 }
 
+// Lets the window show beside a picture in the picture viewer, too. The viewer paints that
+// in each picture's own color. What someone chose instead stays, and so does the black of
+// a full screen.
+void clearPictures(QWidget *view) {
+    const QBrush grey = QApplication::palette().base();
+    auto cleared = [&grey](QPalette palette) {
+        if (palette.base() == grey) palette.setColor(QPalette::Base, Qt::transparent);
+        return palette;
+    };
+    view->setPalette(cleared(view->palette()));
+    for (auto *item : static_cast<QGraphicsView *>(view)->scene()->items())
+        if (item->isWidget() && !item->parentItem())
+            static_cast<QGraphicsWidget *>(item)->setPalette(cleared(static_cast<QGraphicsWidget *>(item)->palette()));
+}
+
+// The viewer leaves the last picture under the next one while that appears. It would show
+// at the sides now, so it goes as the next one comes.
+void swapPictures(QWidget *view) {
+    const auto items = static_cast<QGraphicsView *>(view)->scene()->items();
+    qreal next = 1;
+    for (auto *item : items)
+        if (item->isWidget() && !item->parentItem() && item->zValue() >= 0)
+            if (auto *fade = qobject_cast<QGraphicsOpacityEffect *>(item->graphicsEffect())) next = qMin(next, fade->opacity());
+    for (auto *item : items)
+        if (item->isWidget() && !item->parentItem() && item->zValue() < 0) item->setOpacity(1 - next);
+}
+
+// The viewer's strip of small pictures comes with solid tiles of its own.
+void clearStrip(QWidget *strip) {
+    auto css = [](const QColor &color) {
+        return QStringLiteral("rgba(255, 255, 255, %1)").arg(color.alpha());
+    };
+    const QString sheet = QStringLiteral("QListView::item { background: transparent; border: none; border-radius: %1px; }"
+                                         "QListView::item:hover:!selected { background: %2; }"
+                                         "QListView::item:selected { background: %3; }")
+                              .arg(Look::rowRadius).arg(css(Look::low), css(Look::high));
+    if (strip->styleSheet() != sheet) strip->setStyleSheet(sheet);
+}
+
 // Settings are often larger than the Thor's top screen, which would leave their buttons
 // beyond its edge. Then the page scrolls instead.
 void fit(QWidget *window) {
@@ -339,6 +378,18 @@ public:
     bool eventFilter(QObject *object, QEvent *event) override {
         auto *widget = qobject_cast<QWidget *>(object);
         if (!widget) return false;
+        if (widget->inherits("Gwenview::ThumbnailBarView")) {
+            if (event->type() == QEvent::StyleChange) QTimer::singleShot(0, widget, [widget] { clearStrip(widget); });
+            return false;
+        }
+        if (auto *view = qobject_cast<QGraphicsView *>(widget)) {
+            if (event->type() == QEvent::PaletteChange) QTimer::singleShot(0, view, [view] { clearPictures(view); });
+            return false;
+        }
+        if (auto *view = qobject_cast<QGraphicsView *>(widget->parentWidget())) {
+            if (event->type() == QEvent::Paint) swapPictures(view);
+            return false;
+        }
         if (!widget->isWindow()) {
             // A window that became a page of another one needs nothing.
             if (!widget->inherits("SelectionMode::TopBar")) return false;
@@ -397,13 +448,22 @@ private:
         window->installEventFilter(this);
     }
 
-    // What only the file manager and the file dialogs have.
+    // What only the file manager, the file dialogs and the picture viewer have.
     void polishFiles(QWidget *widget) {
         if (widget->inherits("KFilePlacesView")) {
             widget->setMinimumWidth(156);
             // It sets its own after this.
             auto *view = static_cast<QAbstractItemView *>(widget);
             QTimer::singleShot(0, view, [view] { view->setItemDelegate(new Places(view)); });
+        } else if (widget->inherits("Gwenview::ThumbnailBarView")) {
+            // Not twice, as its own colors come and go.
+            widget->removeEventFilter(this);
+            widget->installEventFilter(this);
+            QTimer::singleShot(0, widget, [widget] { clearStrip(widget); });
+        } else if (widget->inherits("Gwenview::DocumentViewContainer")) {
+            widget->installEventFilter(this);
+            static_cast<QGraphicsView *>(widget)->viewport()->installEventFilter(this);
+            QTimer::singleShot(0, widget, [widget] { clearPictures(widget); });
         } else if (widget->inherits("SelectionMode::TopBar")) {
             widget->installEventFilter(this);
         } else if (auto *bar = qobject_cast<QToolBar *>(widget); bar && bar->objectName() == QLatin1String("KFileWidget::toolbar")) {
