@@ -42,7 +42,7 @@ private Q_SLOTS:
             QTest::mouseClick(m_view.viewport(), Qt::LeftButton, {}, spot);
             ++places;
             QTRY_COMPARE_WITH_TIMEOUT(opened.count(), places, 1000);
-            QCOMPARE(opened.last().first().toUrl(), m_model.url(index));
+            QCOMPARE(opened.last().first().toUrl(), KFilePlacesModel::convertedUrl(m_model.url(index)));
         }
         QVERIFY(places > 1);
     }
