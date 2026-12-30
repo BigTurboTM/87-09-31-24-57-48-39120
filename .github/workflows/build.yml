@@ -51,14 +51,18 @@ jobs:
           echo "${CRANE_SHA256}  $RUNNER_TEMP/crane.tgz" | sha256sum -c
           sudo tar -xzf "$RUNNER_TEMP/crane.tgz" -C /usr/local/bin crane
 
-      - name: Look for a new Armada release
+      - name: Look for a new Armada or Helium release
         id: base
         run: |
           set -euo pipefail
           digest=$(crane digest --platform linux/arm64 "$ARMADA:$CHANNEL")
           built=$(sed -n 's/^digest=//p' armada.lock 2>/dev/null || true)
-          if [[ "$GITHUB_EVENT_NAME" == schedule && "$digest" == "$built" ]]; then
-              echo "Armada $CHANNEL is unchanged."
+          # A browser needs its fixes soon, so a new Helium is worth a build too.
+          read -r helium helium_sum <<<"$(build/helium.sh latest)"
+          [[ "$helium_sum" =~ ^[0-9a-f]{64}$ ]]
+          built_helium=$(sed -n 's/^helium=//p' armada.lock 2>/dev/null || true)
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$digest" == "$built" && "$helium" == "$built_helium" ]]; then
+              echo "Armada $CHANNEL and Helium are unchanged."
               echo "build=false" >>"$GITHUB_OUTPUT"
               exit 0
           fi
@@ -71,6 +75,8 @@ jobs:
               echo "build=true"
               echo "digest=$digest"
               echo "revision=$revision"
+              echo "helium=$helium"
+              echo "helium_sum=$helium_sum"
               echo "armada_version=$version"
               echo "version=$version-thor.$GITHUB_RUN_NUMBER"
           } | tee -a "$GITHUB_OUTPUT"
@@ -153,8 +159,14 @@ jobs:
         env:
           DIGEST: ${{ steps.base.outputs.digest }}
           VERSION: ${{ steps.base.outputs.version }}
+          HELIUM: ${{ steps.base.outputs.helium }}
+          HELIUM_SUM: ${{ steps.base.outputs.helium_sum }}
         run: |
           set -euo pipefail
+          build/helium.sh unpack "$HELIUM" "$HELIUM_SUM" "$RUNNER_TEMP/helium"
+          # The same every time, so that the Thor knows the layer again.
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$RUNNER_TEMP/helium" -c usr/lib/helium |
+              gzip -n >"$RUNNER_TEMP/helium.tar.gz"
           mkdir "$RUNNER_TEMP/desktop"
           tar -xf "$RUNNER_TEMP/programs.tar" --no-same-owner -C "$RUNNER_TEMP/desktop"
           desktop/install-pond.sh "$PWD" "$RUNNER_TEMP/desktop"
@@ -163,6 +175,7 @@ jobs:
               -v "$RUNNER_TEMP/armada:/run/armada-source:ro" \
               -v "$RUNNER_TEMP/desktop:/run/desktop:ro" \
               "$ARMADA@$DIGEST" infinity
+          sudo podman exec -i thor tar -xz -C / <"$RUNNER_TEMP/helium.tar.gz"
           # Compare with Armada's own module before it is replaced.
           shipped=$(sudo podman exec thor bash -c 'find /usr/lib/modules -name "rsinput.ko*"')
           sudo podman cp "thor:$shipped" "$RUNNER_TEMP/shipped-${shipped##*/}"
@@ -182,7 +195,7 @@ jobs:
           root=$(sudo podman mount thor)
           sudo podman diff --format json thor >"$RUNNER_TEMP/diff.json"
           sudo build/make-layer.py "$root" "$RUNNER_TEMP/diff.json" "$RUNNER_TEMP/layer.tar.gz" "$root/tmp/thor-deleted"
-          ls -l "$RUNNER_TEMP/layer.tar.gz"
+          ls -l "$RUNNER_TEMP/layer.tar.gz" "$RUNNER_TEMP/helium.tar.gz"
 
       - name: Try Steam's updater
         if: steps.base.outputs.build == 'true'
@@ -226,17 +239,17 @@ jobs:
           # armada-rebase only looks for images called "armada".
           image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/armada
           crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
-          crane append --platform linux/arm64 -b "$ARMADA@$DIGEST" -f "$RUNNER_TEMP/layer.tar.gz" -t "$image:$VERSION"
+          crane append --platform linux/arm64 -b "$ARMADA@$DIGEST" -f "$RUNNER_TEMP/helium.tar.gz" -f "$RUNNER_TEMP/layer.tar.gz" -t "$image:$VERSION"
           crane mutate "$image:$VERSION" -t "$image:$VERSION" \
               --label "org.opencontainers.image.version=$VERSION" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.vendor=$GITHUB_REPOSITORY_OWNER"
-          # Armada's layers must come first and be unchanged, plus one of ours.
+          # Armada's layers must come first and be unchanged, plus Helium's and ours.
           crane manifest "$ARMADA@$DIGEST" | jq -r '.layers[].digest' >"$RUNNER_TEMP/base-layers"
           crane manifest "$image:$VERSION" | jq -r '.layers[].digest' >"$RUNNER_TEMP/our-layers"
-          diff <(cat "$RUNNER_TEMP/base-layers") <(head -n -1 "$RUNNER_TEMP/our-layers")
+          diff <(cat "$RUNNER_TEMP/base-layers") <(head -n -2 "$RUNNER_TEMP/our-layers")
           crane tag "$image:$VERSION" "$CHANNEL"
           crane digest "$image:$CHANNEL"
 
@@ -246,13 +259,14 @@ jobs:
           DIGEST: ${{ steps.base.outputs.digest }}
           REVISION: ${{ steps.base.outputs.revision }}
           ARMADA_VERSION: ${{ steps.base.outputs.armada_version }}
+          HELIUM: ${{ steps.base.outputs.helium }}
         run: |
           set -euo pipefail
-          printf 'version=%s\ndigest=%s\nrevision=%s\n' "$ARMADA_VERSION" "$DIGEST" "$REVISION" >armada.lock
+          printf 'version=%s\ndigest=%s\nrevision=%s\nhelium=%s\n' "$ARMADA_VERSION" "$DIGEST" "$REVISION" "$HELIUM" >armada.lock
           git add armada.lock
           git diff --cached --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -qm "Build on Armada $ARMADA_VERSION"
+          git commit -qm "Build on Armada $ARMADA_VERSION and Helium $HELIUM"
           git pull -q --rebase origin main
           git push -q origin HEAD:main

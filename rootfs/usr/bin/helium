@@ -1,0 +1,19 @@
+#!/bin/bash
+# Start Helium. The first time, with few buttons and sizes for fingers; after
+# that its settings belong to the user.
+profile=${XDG_CONFIG_HOME:-$HOME/.config}/net.imput.helium
+if [[ ! -e $profile ]]; then
+    ours=/usr/share/thor/helium
+    mkdir -p "$profile/Default"
+    cp "$ours/local-state.json" "$profile/Local State"
+    cp "$ours/preferences.json" "$profile/Default/Preferences"
+    chmod -R u+rwX,go= "$profile"
+    touch "$profile/First Run"
+fi
+
+# Helium takes its colors from GTK's theme. This one has the exact grey that our
+# niri makes see-through: see glass-bars in niri's settings.
+export GTK_THEME=ThorHelium
+
+# Swipe sideways for the page before, and down at the top to load it again.
+exec /usr/lib/helium/helium-wrapper --overscroll-history-navigation=1 --pull-to-refresh=1 "$@"

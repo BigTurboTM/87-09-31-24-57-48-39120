@@ -83,6 +83,7 @@ status=0
 run /test/pad.sh || { status=$?; journalctl -b -u inputplumber --no-pager | tail -60; }
 run /test/default.sh || status=$?
 run /test/desktop.py || status=$?
+run timeout -k 5 240 /test/browser.py || status=$?
 run timeout -k 5 240 /test/dock.py || status=$?
 ((status == 0)) || journalctl -b -u inputplumber --no-pager | grep -iE 'target device|defer|error|warn' | tail -40 || true
 # Armada's Plasma desktops, on two screens of KWin's own.

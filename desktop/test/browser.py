@@ -1,0 +1,134 @@
+#!/usr/bin/python3 -I
+"""Use Helium by touch, with our keyboard and with the gamepad. Runs after desktop.py."""
+
+import http.server
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, "/test")
+import desktop  # noqa: E402
+from desktop import HOME, KEYS, RESULTS, TOP, ayn, layers, pad, touch, wait, windows  # noqa: E402
+
+PAGE = b"""<!doctype html><meta name=viewport content="width=device-width"><title>start</title>
+<style>body{margin:0;height:4000px;background:#fff}#t,#f{position:fixed;top:0;width:50%;height:45%;box-sizing:border-box}
+#t{left:0}#f{right:0;background:#ddd}a{position:fixed;top:55%;left:0;width:50%;height:25%;font-size:28px}</style>
+<textarea id=t></textarea><input type=file id=f><a href="/second">A link</a>
+<script>const s=()=>{document.title=`${location.pathname} ${scrollY>0?'down':'up'} [${t.value}]`};
+onscroll=t.oninput=onpageshow=s;s()</script>"""
+loads = []
+PROFILE = HOME / ".config/net.imput.helium/Default/Preferences"
+# On the page, as parts of the top screen.
+FIELD, FILE, LINK, EMPTY = (0.35, 0.35), (0.75, 0.35), (0.3, 0.68), (0.8, 0.8)
+
+
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(PAGE)
+        loads.append(self.path)
+
+    def log_message(self, *args):
+        pass
+
+
+def browser():
+    return next((w for w in windows() if w["app_id"] == "helium"), None)
+
+
+def title():
+    return (browser() or {}).get("title") or ""
+
+
+def key(letter):
+    touch("bottom", *KEYS[letter])
+
+
+def picture(name, output=TOP):
+    time.sleep(1)
+    subprocess.run(["grim", "-c", "-t", "jpeg", "-o", output, RESULTS / f"{name}.jpg"], check=False)
+
+
+def color(x, y):
+    """The color at a place in logical units on the top screen."""
+    raw = subprocess.run(["grim", "-t", "ppm", "-s", "1", "-g", f"{x},{y} 1x1", "-"], capture_output=True, check=True).stdout
+    return tuple(raw[-3:])
+
+
+def main():
+    # The last session's is gone, or it would be taken for the new one.
+    for old in pathlib.Path(os.environ["XDG_RUNTIME_DIR"]).glob("niri.*.sock"):
+        old.unlink()
+    session = desktop.connect()
+    if not session:
+        return
+    wait("the shell", lambda: "pond-sidebar" in layers(TOP))
+    time.sleep(4)
+    threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 8123), Page).serve_forever, daemon=True).start()
+
+    # As any program opens a link.
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "xdg-open", "http://127.0.0.1:8123/"], check=True, stdout=subprocess.DEVNULL)
+    if not wait("a link opens in Helium", lambda: "/ up" in title(), 60):
+        return
+    time.sleep(4)
+    picture("browser-1-first")
+    # Its own setup comes once, in a tab behind this one, and asks to agree to its terms.
+    print("      the window:", browser()["layout"], flush=True)
+    picture("browser-2-page")
+    bars = [color(px, 12) for px in range(170, 840, 6)]
+    see_through = [c for c in bars if max(c) < 120 and c != (24, 24, 26)]
+    wait(f"the wallpaper shows through its bars ({len(see_through)} of {len(bars)} places, such as {see_through[:3]})",
+         lambda: len(see_through) > len(bars) / 4, 1)
+    wait("but not through the page", lambda: color(700, 400) == (255, 255, 255), 2)
+
+    touch("top", *FIELD, pause=1.2)
+    for letter in "etu":
+        key(letter)
+    wait("our keyboard types in a text field", lambda: "[etu]" in title(), 5)
+    ayn()
+    touch("top", *FIELD, pause=1.2)
+    key("a")
+    wait("and comes back over the action center", lambda: "[etua]" in title(), 5)
+
+    touch("top", *LINK, pause=2)
+    wait("a tap opens a link", lambda: title().startswith("/second"), 5)
+    button, stick = 1, 3
+    pad(button, 0x116, 1)
+    wait("Back goes to the page before", lambda: title().startswith("/ "), 5)
+    touch("top", 0.5, 0.35, pause=0.5)
+    pad(stick, 4, 1200, 0.6)
+    wait("the right stick scrolls", lambda: " down " in title(), 5)
+    pad(stick, 4, -1200, 1.5)
+    wait("and back up", lambda: " up " in title(), 5)
+
+    before = len(loads)
+    touch("top", 0.8, 0.6, 0.8, 0.98, 0.5, pause=2)
+    wait("a swipe down at the top loads the page again", lambda: len(loads) > before, 5)
+    touch("top", *LINK, pause=2)
+    touch("top", 0.35, 0.85, 0.95, 0.85, 0.4, pause=2)
+    wait("a swipe to the right goes to the page before", lambda: title().startswith("/ "), 5)
+
+    before = {w["id"] for w in windows()}
+    touch("top", *FILE, pause=3)
+    picker = wait("choosing a file opens the system's picker", lambda: [w for w in windows() if w["id"] not in before], 10)
+    if picker:
+        print("      it is", picker[0]["app_id"], picker[0]["title"], flush=True)
+        subprocess.run(["niri", "msg", "action", "close-window", "--id", str(picker[0]["id"])], check=False)
+        time.sleep(1)
+    picture("browser-3-used")
+
+    settings = json.loads(PROFILE.read_text())["helium"]["browser"]
+    wait("it keeps our settings", lambda: settings["layout"] == 1 and settings["show_avatar_button"] is False, 1)
+    subprocess.run(["systemctl", "--user", "stop", "graphical-session.target"], check=False)
+    wait("the session ends", lambda: session.poll() is not None)
+
+
+if __name__ == "__main__":
+    main()
+    sys.exit(f"{len(desktop.failures)} checks failed" if desktop.failures else 0)

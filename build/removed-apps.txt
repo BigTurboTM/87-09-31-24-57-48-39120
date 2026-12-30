@@ -29,6 +29,10 @@ spectacle
 konsole
 konsole-part
 
+# Replaced by Helium
+firefox
+firefox-langpacks
+
 # KDE Connect
 kde-connect
 kde-connect-libs

@@ -1,0 +1,17 @@
+{
+  "extensions": {"theme": {"system_theme": 1}, "pinned_extensions": []},
+  "browser": {"custom_chrome_frame": true, "show_home_button": false, "show_forward_button": false},
+  "bookmark_bar": {"show_on_all_tabs": false},
+  "helium": {
+    "browser": {
+      "layout": 1,
+      "minimal_location_bar": true,
+      "show_avatar_button": false,
+      "show_extensions_button": false,
+      "show_media_button": false,
+      "show_reload_button": false,
+      "show_zoom_indicator": false,
+      "default_browser_infobar_rejected": true
+    }
+  }
+}
