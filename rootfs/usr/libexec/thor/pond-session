@@ -123,6 +123,9 @@ export XDG_SESSION_DESKTOP=niri
 export XDG_SESSION_TYPE=wayland
 export DESKTOP_SESSION=pond
 export QT_QPA_PLATFORMTHEME=kde
+# KDE's programs ask the portal for files, like most others do by themselves, so that
+# they get our picker. GTK 3 has such a switch too, but it changes much more.
+export PLASMA_INTEGRATION_USE_PORTAL=1
 # Pond finds its shell through this, as /etc is not ours to write to.
 export XDG_CONFIG_DIRS=$pond/xdg:${XDG_CONFIG_DIRS:-/etc/xdg}
 
