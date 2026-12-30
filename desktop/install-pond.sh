@@ -15,7 +15,7 @@ git init -q "$work"
 cd "$work"
 git fetch -q --depth 1 https://github.com/bflycomputer/pond-interface "$POND_COMMIT"
 git checkout -q FETCH_HEAD
-git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones,pond-wallpapers,pond-ask}.patch
+git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones,pond-wallpapers,pond-look,pond-ask}.patch
 
 find . -name __pycache__ -prune -exec rm -r {} +
 rm wallpaper/included/*.jpg
@@ -42,11 +42,12 @@ cp "$repo/desktop/wallpapers/catalog.json" "$pond/wallpaper/"
     exit 1
 }
 cp "$repo/desktop/game-mode.qml" "$pond/shell/"
-# Our theme, for the shell, the terminal, KDE's apps and GTK's.
+# Our theme, for the shell, the terminal, KDE's apps and GTK's. Look.qml has the values they share.
 theme=$repo/desktop/theme
+cp "$theme/Look.qml" "$pond/shell/"
 cp "$theme/Glass.qml" "$pond/shell/themes/"
 cp -r "$theme/icons" "$pond/shell/assets/glass"
-cp "$theme/kitty.conf" "$pond/config/kitty/current-theme.conf"
+python3 -I "$theme/fill.py" "$theme/kitty.conf" >"$pond/config/kitty/current-theme.conf"
 install -D -m 0644 "$theme/90-thor.gschema.override" -t "$out/usr/share/glib-2.0/schemas"
 # KDE's icon loader crashes the shell if two threads use it, so only ordinary pictures may load in the background.
 background=$(cd "$pond/shell" && grep -rlE 'asynchronous: *true' --include='*.qml' . | sed 's,^\./,,' | sort | xargs)
@@ -62,7 +63,7 @@ install -D -m 0644 "$repo/desktop/input/pad/words-en.LICENSE.txt" "$out/usr/shar
 mkdir -p "$pond/xdg/quickshell"
 ln -s ../../shell "$pond/xdg/quickshell/pond-shell"
 # Also says which terminal Dolphin and other programs open.
-cp "$theme/kdeglobals" "$pond/xdg/"
+python3 -I "$theme/fill.py" "$theme/kdeglobals" >"$pond/xdg/kdeglobals"
 echo kitty.desktop >"$pond/xdg/xdg-terminals.list"
 # kitty's file keeps its name, which tells its windows apart, but it looks like any terminal.
 sed -i 's/^Name=kitty$/Name=Terminal/' "$out/usr/share/applications/kitty.desktop"

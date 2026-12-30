@@ -1,7 +1,7 @@
 #!/bin/bash
 # Turn a running Armada container into our image. Runs inside the container.
 # THOR_IMAGE and THOR_VERSION name the image being built.
-# Usage: customize.sh <repo> <dir holding the built drivers> <armada source> <dir from desktop/install-pond.sh>
+# Usage: customize.sh <repo> <dir holding the built drivers and startup picture> <armada source> <dir from desktop/install-pond.sh>
 #
 # Every edit to one of Armada's files checks what it replaces, so an Armada
 # release that changes it stops the build instead of shipping half a change.
@@ -246,6 +246,23 @@ for file in /usr/share/kde-settings/kde-profile/default/xdg/kicker-extra-favorit
     sed -i -e '/^ *"applications:io\.github\.kolunmi\.Bazaar\.desktop",$/d' -e 's/io\.github\.kolunmi\.Bazaar\.desktop;//' "$file"
 done
 
+# --- Startup and shutdown picture, and the login screen ---
+splash=/usr/libexec/armada/armada-splash
+[[ -x $splash && -f /usr/share/armada/splash/font.ttf ]] || die "Armada has another startup picture"
+install -m 0755 "$2/armada-splash" "$splash"
+[[ $(ldd "$splash") != *'not found'* ]] || die "the startup picture misses a library"
+"$repo/startup/words.py"
+bash -n /usr/libexec/armada/armada-splash-run
+inter=$(fc-list | sed -n 's/^\([^:]*\/pond\/inter\/[^:]*\.ttf\):.*/\1/p' | sort -u)
+[[ -f $inter ]] || die "the theme's font is not one file: $inter"
+install -m 0644 "$inter" /usr/share/armada/splash/font.ttf
+login=/usr/share/sddm/themes/thor
+mkdir -p "$login"
+install -m 0644 "$repo"/startup/login/{Main.qml,metadata.desktop} "$repo/desktop/deck/Glass.qml" "$repo/desktop/deck/icons/erase.svg" "$login/"
+install -m 0644 "$repo/startup/login/thor.conf" /usr/lib/sddm/sddm.conf.d/
+[[ -x /usr/bin/sddm-greeter-qt6 ]] || die "SDDM has no login screen for Qt 6"
+! grep -rqs '^Current=' /etc/sddm.conf /etc/sddm.conf.d || die "Armada sets its own login screen now"
+
 # --- Default apps ---
 "$repo/build/remove-apps.sh" "$repo/build/removed-apps.txt" /tmp/thor-deleted
 # Plasma and its lock screen show the wallpaper named Default, which was Fedora's.
@@ -312,5 +329,7 @@ if [[ -n $early ]]; then
     grep -q '^curve_left:' <<<"$parms" || die "the early boot image still has the old stick driver"
     rm -rf "$check"
 fi
+[[ $(lsinitrd -f usr/libexec/armada/armada-splash "$initramfs" | sha256sum) == $(sha256sum <"$splash") ]] ||
+    die "the early boot image has another startup picture"
 
 bootc container lint

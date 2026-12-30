@@ -125,3 +125,72 @@ diff --git a/src/wayland/screencopy/wlr_screencopy/wlr_screencopy_p.hpp b/src/wa
  	};
  
  	WlrScreencopyManager* manager;
+diff --git a/src/services/polkit/flow.hpp b/src/services/polkit/flow.hpp
+index d6d7bd4..baf204c 100644
+--- a/src/services/polkit/flow.hpp
++++ b/src/services/polkit/flow.hpp
+@@ -35,6 +35,9 @@ class AuthFlow
+ 	/// This is a machine-readable identifier.
+ 	Q_PROPERTY(QString actionId READ actionId CONSTANT);
+ 
++	/// What else PolKit tells about the request, such as "polkit.subject-pid".
++	Q_PROPERTY(QVariantMap details READ details CONSTANT);
++
+ 	/// A cookie that identifies this authentication request.
+ 	///
+ 	/// This is an internal identifier and not recommended to show to users.
+@@ -99,6 +102,7 @@ public:
+ 	[[nodiscard]] const QString& message() const { return this->mRequest->message; };
+ 	[[nodiscard]] const QString& iconName() const { return this->mRequest->iconName; };
+ 	[[nodiscard]] const QString& actionId() const { return this->mRequest->actionId; };
++	[[nodiscard]] const QVariantMap& details() const { return this->mRequest->details; };
+ 	[[nodiscard]] const QString& cookie() const { return this->mRequest->cookie; };
+ 	[[nodiscard]] const QList<Identity*>& identities() const { return this->mIdentities; };
+ 
+diff --git a/src/services/polkit/listener.cpp b/src/services/polkit/listener.cpp
+index e4bca4c..d11a4b5 100644
+--- a/src/services/polkit/listener.cpp
++++ b/src/services/polkit/listener.cpp
+@@ -176,10 +176,20 @@ static void initiate_authentication(
+ 
+ 	// The original strings are freed by the caller after we return, so we
+ 	// copy them into QStrings.
++	QVariantMap known;
++	if (details != nullptr) {
++		auto** keys = polkit_details_get_keys(details);
++		for (auto** key = keys; key != nullptr && *key != nullptr; key++) {
++			known.insert(QString::fromUtf8(*key), QString::fromUtf8(polkit_details_lookup(details, *key)));
++		}
++		g_strfreev(keys);
++	}
++
+ 	auto* request = new qs::service::polkit::AuthRequest {
+ 	    .actionId = QString::fromUtf8(actionId),
+ 	    .message = QString::fromUtf8(message),
+ 	    .iconName = QString::fromUtf8(iconName),
++	    .details = std::move(known),
+ 	    .cookie = QString::fromUtf8(cookie),
+ 	    .identities = std::move(identityVector),
+ 
+diff --git a/src/services/polkit/listener.hpp b/src/services/polkit/listener.hpp
+index 996fa23..c0da125 100644
+--- a/src/services/polkit/listener.hpp
++++ b/src/services/polkit/listener.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <qstring.h>
++#include <qvariant.h>
+ 
+ #define POLKIT_AGENT_I_KNOW_API_IS_SUBJECT_TO_CHANGE
+ // This causes a problem with variables of the name.
+@@ -23,7 +24,8 @@ struct AuthRequest {
+ 	QString message;
+ 	//! Icon name according to the FreeDesktop specification. May be empty.
+ 	QString iconName;
+-	// Details intentionally omitted because nothing seems to use them.
++	//! What else is known, such as the program that asks.
++	QVariantMap details;
+ 	QString cookie;
+ 	//! List of users/groups that can be used for authentication.
+ 	std::vector<GObjectRef<PolkitIdentity>> identities;

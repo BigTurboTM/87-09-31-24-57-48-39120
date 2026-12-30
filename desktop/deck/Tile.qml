@@ -52,8 +52,8 @@ Deck.Plate {
     elide: Text.ElideRight
     color: Shell.Theme.colors.text
     font.family: Shell.Theme.fontFamily
-    font.weight: Font.DemiBold
-    font.pixelSize: 14
+    font.weight: Shell.Look.chosenWeight
+    font.pixelSize: Shell.Look.textSize
   }
   Text {
     id: note
@@ -65,7 +65,7 @@ Deck.Plate {
     elide: Text.ElideRight
     color: Shell.Theme.colors.secondText
     font.family: Shell.Theme.fontFamily
-    font.pixelSize: 12
+    font.pixelSize: Shell.Look.secondSize
   }
   MouseArea {
     id: press

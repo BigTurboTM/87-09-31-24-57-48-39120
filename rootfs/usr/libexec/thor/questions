@@ -3,7 +3,8 @@
 
 /usr/bin/zenity and /usr/bin/kdialog are links to this. What it can't show, or anything
 while our desktop isn't running, goes to the real ones, which customize.sh moved.
-`questions askpass` is for sudo without a terminal.
+`questions family PID` lists that program and those that started it, as the system's PIN prompt
+names who asks. `questions askpass` is for sudo without a terminal.
 `questions portal` answers xdg-desktop-portal, for example when an app wants the microphone.
 """
 
@@ -165,9 +166,43 @@ def kdialog(args):
     return buttons[button][1]
 
 
+# These only start others.
+STARTERS = {"sh", "bash", "dash", "zsh", "fish", "env", "sudo", "pkexec", "setsid", "nohup", "timeout"}
+
+
+def family(pid):
+    """This program and those that started it, up to the user's session."""
+    found = []
+    while pid > 1:
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as file:
+                words = [word.decode(errors="replace") for word in file.read().split(b"\0")]
+            with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as file:
+                # The name before this can have spaces.
+                parent = int(file.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            break
+        name = os.path.basename(words[0]).lstrip("-")
+        if name == "systemd":
+            break
+        # A script has its own name.
+        script = next((word for word in words[1:] if not word.startswith("-")), "")
+        if (name in STARTERS or name.startswith("python")) and re.fullmatch(r"/\S+", script):
+            name = os.path.basename(script)
+        if name not in STARTERS:
+            found.append({"pid": pid, "name": name})
+        pid = parent
+    return found
+
+
+def list_family(args):
+    print(json.dumps(family(int(args[0])) if args and args[0].isdigit() else []))
+    return 0
+
+
 def askpass(_args):
     """sudo asks for the account's password, which is the PIN."""
-    button, said = ask({"kind": "pin", "title": "Enter your PIN", "buttons": ["Cancel", "Continue"]})
+    button, said = ask({"kind": "pin", "title": "Enter your PIN", "family": family(os.getppid()), "buttons": ["Cancel", "Continue"]})
     if button == 0:
         return 1
     print(said)
@@ -248,9 +283,9 @@ def main():
     name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
     if name == "questions":
         name, args = "".join(args[:1]), args[1:]
-    run = {"zenity": zenity, "kdialog": kdialog, "askpass": askpass, "portal": portal}.get(name)
+    run = {"zenity": zenity, "kdialog": kdialog, "askpass": askpass, "portal": portal, "family": list_family}.get(name)
     if not run:
-        sys.exit("Usage: questions zenity|kdialog|askpass|portal [argument...]")
+        sys.exit("Usage: questions zenity|kdialog|askpass|portal|family [argument...]")
     try:
         return run(args)
     except NotOurs as error:

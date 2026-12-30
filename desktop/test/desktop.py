@@ -260,7 +260,7 @@ def questions():
             started.kill()
         wait("and says so", lambda: started.stdout.read().strip() == said, 1)
 
-    left, right, alone = (354, 271), (498, 271), (426, 275)
+    left, right, alone = (354, 272), (498, 272), (426, 288)
     question = asked("zenity asks in our dialog", "question", "zenity", "--question", "--title", "Close all tabs?",
                      "--text", "4 tabs are open.", "--ok-label", "Close tabs", "--cancel-label", "Cancel")
     picture("1-question")
@@ -291,6 +291,7 @@ def questions():
     administrator = ["systemd-run", "--user", "-q", "--pipe", "--wait", "pkexec", "/usr/bin/echo", "done"]
     question = asked("the system asks for the PIN", "pin", *administrator)
     pin("12")
+    wait("and names what asks", lambda: says("text") == "echo", 1)
     picture("1-pin")
     pin("34.")
     wait("a wrong one doesn't count", lambda: says("title") == "Wrong PIN", 10)
@@ -300,6 +301,11 @@ def questions():
     question = asked("it asks again the next time", "pin", *administrator)
     tap(*alone)
     ends("it can be canceled", question, 126)
+    asked("a program in a terminal asks for the PIN", "pin", "niri", "msg", "action", "spawn", "--", "kitty", "pkexec", "/usr/bin/true")
+    wait("and is named after its window", lambda: says("text") == "Terminal", 1)
+    picture("1-pin-terminal")
+    tap(*alone)
+    wait("the terminal closes", lambda: not windows(), 10)
 
     screen("bottom", "off")
     wait("the bottom screen is off", lambda: not lit(BOTTOM), 10)
@@ -307,8 +313,8 @@ def questions():
     picture("1-pin-top")
     for digit in "1205":
         row, column = divmod("123456789 0".index(digit), 3)
-        tap(343 + 84 * column, 168 + 54 * row)
-    tap(498, 386)
+        tap(343 + 84 * column, 182 + 54 * row)
+    tap(498, 400)
     ends("the top screen has the digits then", question, 0, "1205")
     screen("bottom", "on")
     wait("the keyboard is back", lambda: lit(BOTTOM) and layers(BOTTOM).get("pond-deck") == "Top", 10)
@@ -394,6 +400,39 @@ def screenshots():
     screen("bottom", "on")
     wait("and that card leaves too", lambda: not card(), 20)
     wait("the bottom screen is back", lambda: layers(BOTTOM).get("pond-deck") == "Top", 10)
+
+
+def login():
+    """The login screen, as SDDM's own test mode shows it, and the startup picture."""
+    greeter = subprocess.Popen(["sddm-greeter-qt6", "--test-mode", "--theme", "/usr/share/sddm/themes/thor"],
+                               env=os.environ | {"LIBGL_ALWAYS_SOFTWARE": "1"},
+                               stdout=open(RESULTS / "login.log", "w", encoding="utf-8"), stderr=subprocess.STDOUT)
+    window = lambda: [w for w in windows() if w["pid"] == greeter.pid]
+    if wait("the login screen opens", window, 30):
+        subprocess.run(["niri", "msg", "action", "fullscreen-window", "--id", str(window()[0]["id"])], check=False)
+        time.sleep(3)
+        # 1, 2, delete, 0
+        for x, y in ((342, 159), (427, 159), (511, 321), (427, 321)):
+            touch("top", x / 853, y / 480)
+
+        def dots():
+            shot = subprocess.run(["grim", "-t", "png", "-o", TOP, "-"], capture_output=True, check=True).stdout
+            image = QImage.fromData(shot)
+            return [image.pixelColor(round((387.7 + 26 * n) * 2.25), round(111 * 2.25)).lightness() > 200 for n in range(4)]
+
+        wait("its digits work by touch", lambda: dots() == [True, True, False, False], 5)
+        picture("9-login")
+    greeter.terminate()
+    wait("the login screen closes", lambda: not window(), 10)
+    status = RESULTS / "splash-status"
+    status.write_text("Installing the update. Leave the Thor on.\n", encoding="utf-8")
+    out = RESULTS / "startup.ppm"
+    subprocess.run(["/usr/libexec/armada/armada-splash", "--backend", "ppm", "--width", "1920", "--height", "1080",
+                    "--status", status, "--font", "/usr/share/armada/splash/font.ttf", "--out", out], check=False)
+    startup = QImage(str(out))
+    startup.save(str(RESULTS / "9-startup.jpg"))
+    out.unlink(missing_ok=True)
+    wait("the startup picture has the ribbon", lambda: startup.width() == 1920 and startup.pixelColor(1900, 1060).lightness() > 50, 1)
 
 
 def updates():
@@ -1111,6 +1150,7 @@ def main():
     shell("settings", "close")
     wait("the settings close", lambda: f"pond-settings-{TOP}" not in layers(TOP), 10)
 
+    login()
     reflection()
     open_files()
     game_keyboard()

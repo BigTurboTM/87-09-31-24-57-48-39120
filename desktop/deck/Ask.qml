@@ -4,12 +4,14 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Polkit
 import "." as Deck
+import ".." as Shell
 
 // Questions and PIN prompts, one at a time, for programs and for our own panels. AskWindow
 // shows them. Programs reach this through a socket: see /usr/libexec/thor/questions.
 Singleton {
   id: root
-  // {kind, title, text, buttons, main, cancel, value, asker, reply}, see `ask`.
+  // {kind, title, text, buttons, main, cancel, value, asker, reply}, see `ask`. A program may
+  // send `family` in place of the text, to be named: see `nameOf`.
   property var waiting: []
   // The first setup can't be left, so the others wait for it.
   readonly property var current: Deck.Account.shown ? null : waiting[0] ?? null
@@ -40,7 +42,8 @@ Singleton {
     const kind = ["question", "text", "password", "pin"].includes(request.kind) ? request.kind : "question";
     const buttons = Array.isArray(request.buttons) && request.buttons.length ? request.buttons.map(String) : ["OK"];
     const button = (number, usual) => Number.isInteger(number) && number >= 0 && number < buttons.length ? number : usual;
-    const full = {kind, buttons, title: String(request.title ?? ""), text: String(request.text ?? ""),
+    const full = {kind, buttons, title: String(request.title ?? ""),
+      text: String(request.text || (Array.isArray(request.family) ? nameOf(request.family) : "")),
       value: String(request.value ?? ""), main: button(request.main, buttons.length - 1),
       cancel: button(request.cancel, 0), asker: request.asker ?? null, reply: request.reply};
     waiting = waiting.concat(full);
@@ -88,13 +91,44 @@ Singleton {
     onAuthenticationRequestStarted: {
       const own = flow.identities.find(identity => !identity.isGroup && identity.string === Quickshell.env("USER"));
       if (own) flow.selectedIdentity = own;
-      const pin = Deck.Account.hasPin;
-      root.ask({kind: pin ? "pin" : "password", title: pin ? "Enter your PIN" : "Enter your password",
-        buttons: ["Cancel", "Continue"], asker: polkit, reply: () => flow.cancelAuthenticationRequest()});
+      // At most a moment, and then the name is there from the start.
+      family.look();
     }
     // It is done, or whatever wanted it is gone.
     onIsActiveChanged: if (!isActive) root.withdraw(polkit)
     onIsRegisteredChanged: if (!isRegistered) console.warn("Another program shows the PIN prompts")
+  }
+  // Who asks, as the program itself and those that started it.
+  Process {
+    id: family
+    property string cookie
+    function look() {
+      if (running) return;
+      cookie = polkit.flow.cookie;
+      command = ["/usr/libexec/thor/questions", "family", String(polkit.flow.details["polkit.subject-pid"] ?? "")];
+      running = true;
+    }
+    stdout: StdioCollector { id: found }
+    onExited: {
+      if (!polkit.isActive) return;
+      // That was for one that is gone already.
+      if (polkit.flow.cookie !== cookie) { Qt.callLater(look); return; }
+      let programs = [];
+      try { programs = JSON.parse(found.text); }
+      catch (e) { console.warn("PIN prompt:", e); }
+      const pin = Deck.Account.hasPin;
+      root.ask({kind: pin ? "pin" : "password", title: pin ? "Enter your PIN" : "Enter your password",
+        text: root.nameOf(programs) || String(polkit.flow.details["program"] ?? "").split("/").pop(),
+        buttons: ["Cancel", "Continue"], asker: polkit, reply: () => polkit.flow?.cancelAuthenticationRequest()});
+    }
+  }
+  // The app whose window it is in, such as Terminal, or the program's own name.
+  function nameOf(programs) {
+    for (const program of programs) {
+      const window = Object.values(Shell.NiriMsg._windows).find(window => window.pid === program.pid);
+      if (window) return DesktopEntries.heuristicLookup(window.appId)?.name || window.appId;
+    }
+    return programs[0]?.name ?? "";
   }
   Connections {
     target: polkit.flow
@@ -134,6 +168,7 @@ Singleton {
   IpcHandler {
     target: "ask"
     function kind(): string { return root.current?.kind ?? ""; }
+    function text(): string { return root.current?.text ?? ""; }
     function title(): string { return root.error || (root.current?.title ?? ""); }
   }
 }

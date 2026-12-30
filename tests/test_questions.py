@@ -119,8 +119,22 @@ class QuestionsTest(unittest.TestCase):
         self.desktop(1, "1205")
         self.assertEqual(subprocess.run(askpass, env=env, capture_output=True, text=True, check=False).stdout, "1205\n")
         self.assertEqual(self.asked["kind"], "pin")
+        self.assertIn(os.getpid(), [program["pid"] for program in self.asked["family"]])
         (self.root / "thor/ask").unlink()
         self.assertNotEqual(subprocess.run(askpass, env=env, capture_output=True, check=False).returncode, 0)
+
+    def test_family(self):
+        script = self.root / "backup"
+        script.write_text(f"#!/bin/bash\nsh -c '{QUESTIONS} family $PPID; :'\n")
+        script.chmod(0o755)
+        # A shell in between isn't worth a name.
+        starts = f"import subprocess; subprocess.run(['bash', '-c', '{script}; :'])"
+        found = json.loads(subprocess.run(["python3", "-c", starts], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual([program["name"] for program in found][:2], ["backup", "python3"])
+        found = json.loads(subprocess.run(["bash", "-c", f"{script}; :"], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(found[1]["pid"], os.getpid())
+        for wrong in ("0", "x", "99999999"):
+            self.assertEqual(subprocess.run([QUESTIONS, "family", wrong], capture_output=True, text=True, check=True).stdout, "[]\n")
 
 
 if __name__ == "__main__":

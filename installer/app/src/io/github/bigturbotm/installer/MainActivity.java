@@ -197,11 +197,11 @@ public final class MainActivity extends Activity {
     private void offerScript(String saved) {
         begin(false, null);
         if (saved == null) {
-            title("Not Ready");
+            title("Not ready");
             text("Free up space in Android.");
-            button(row(), GlassButton.Look.MAIN, false, "Check Again", this::check);
+            button(row(), GlassButton.Look.MAIN, false, "Check again", this::check);
         } else {
-            title("One More Step");
+            title("One more step");
             text("1.\u2002Open Settings, " + (App.model().contains("Odin") ? "Odin" : "Thor") + " settings, Run script as Root.\n2.\u2002Pick "
                 + saved + " in Download.");
             LinearLayout buttons = row();
@@ -262,9 +262,9 @@ public final class MainActivity extends Activity {
 
     private void showNotReady(boolean root) {
         begin(false, null);
-        title("Not Ready");
+        title("Not ready");
         text(!report.ready() ? report.advice() : root ? "Check again." : "This firmware doesn't let the app install.");
-        button(row(), GlassButton.Look.MAIN, false, "Check Again", this::check);
+        button(row(), GlassButton.Look.MAIN, false, "Check again", this::check);
         debug(() -> showNotReady(root));
     }
 
@@ -276,10 +276,10 @@ public final class MainActivity extends Activity {
             if (InstallService.status != null && InstallService.status.running) showInstall();
             else if (!Objects.equals(missing(), missing)) offerInstall();
         });
-        title(missing != null ? missing : goesOn ? "Ready to Continue" : "Ready to Install");
+        title(missing != null ? missing : goesOn ? "Ready to continue" : "Ready to install");
         if (missing == null)
-            button(row(), GlassButton.Look.MAIN, true, goesOn ? "Hold to Continue" : report.replaces() ? "Hold to Erase and Install"
-                : "Hold to Install", this::install);
+            button(row(), GlassButton.Look.MAIN, true, goesOn ? "Hold to continue" : report.replaces() ? "Hold to erase and install"
+                : "Hold to install", this::install);
         debug(this::offerInstall);
     }
 
@@ -288,7 +288,7 @@ public final class MainActivity extends Activity {
         Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (battery != null && battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == 0
             && battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 2 < battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100))
-            return "Connect the Charger";
+            return "Connect the charger";
         ConnectivityManager network = getSystemService(ConnectivityManager.class);
         NetworkCapabilities now = network.getNetworkCapabilities(network.getActiveNetwork());
         if (now == null || !now.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return "Connect to Wi-Fi";
@@ -323,7 +323,7 @@ public final class MainActivity extends Activity {
             say(words[1], now.total > 0 ? String.format(Locale.ROOT, "%.1f of %.1f GB", now.done / GB, now.total / GB) : "");
             bar[0].show(now.total > 0 ? now.done / (float) now.total : -1);
         });
-        title(room ? "Making Room…" : "Installing…");
+        title(room ? "Making room…" : "Installing…");
         if (room) {
             text("The screen will freeze for a few minutes. Leave the handheld on.");
             return;
@@ -340,7 +340,7 @@ public final class MainActivity extends Activity {
         // So that the numbers don't move while they count up.
         words[1].setFontFeatureSettings("tnum");
         page.addView(words[1], wide);
-        button(row(), GlassButton.Look.OTHER, true, "Hold to Stop", () -> {
+        button(row(), GlassButton.Look.OTHER, true, "Hold to stop", () -> {
             InstallService.stop = true;
             tick();
         });
@@ -353,11 +353,11 @@ public final class MainActivity extends Activity {
     // The way out is open here, so that nobody is stuck with an install that can't work.
     private void showProblem(Problem problem) {
         begin(false, null);
-        title("Install Stopped");
+        title("Install stopped");
         if (problem.words() != null) text(problem.words());
         LinearLayout buttons = row();
         button(buttons, GlassButton.Look.OTHER, false, "Leave", this::finishAndRemoveTask);
-        button(buttons, GlassButton.Look.MAIN, false, "Try Again", () -> {
+        button(buttons, GlassButton.Look.MAIN, false, "Try again", () -> {
             InstallService.status = null;
             check();
         });
@@ -383,14 +383,14 @@ public final class MainActivity extends Activity {
 
     private void showRestart() {
         begin(false, null);
-        title("Restart the Handheld");
+        title("Restart the handheld");
         text("Hold Volume Down while it starts.");
     }
 
     /** Puts the boot menu back, which an update of Android may have replaced. */
     private void repairBootMenu() {
         begin(false, null);
-        title("Restoring Boot Menu…");
+        title("Restoring boot menu…");
         new Thread(() -> {
             String result;
             try {
@@ -404,7 +404,7 @@ public final class MainActivity extends Activity {
             String said = result;
             runOnUiThread(() -> {
                 begin(false, null);
-                title(said == null ? "Boot Menu Restored" : "Boot Menu Not Restored");
+                title(said == null ? "Boot menu restored" : "Boot menu not restored");
                 if (said != null) text(said);
                 button(row(), GlassButton.Look.MAIN, false, "Done", this::check);
             });
@@ -458,9 +458,9 @@ public final class MainActivity extends Activity {
         buttons.addView(rail);
         button(rail, GlassButton.Look.RAIL, false, "Copy", () -> getSystemService(ClipboardManager.class)
             .setPrimaryClip(ClipData.newPlainText("Installer", all)));
-        button(rail, GlassButton.Look.RAIL, false, "Check Again", this::check);
+        button(rail, GlassButton.Look.RAIL, false, "Check again", this::check);
         if (report != null && report.ready() && report.replaces())
-            button(rail, GlassButton.Look.RAIL, false, "Restore Boot Menu", this::repairBootMenu);
+            button(rail, GlassButton.Look.RAIL, false, "Restore boot menu", this::repairBootMenu);
         button(buttons, GlassButton.Look.MAIN, false, "Done", from);
     }
 

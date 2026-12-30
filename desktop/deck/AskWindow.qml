@@ -63,7 +63,7 @@ PanelWindow {
     anchors.fill: parent
     color: "black"
     opacity: root.open ? 0.4 : 0
-    Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: Shell.Look.fadeTime; easing.type: Shell.Look.ease } }
   }
   // Only the buttons answer.
   MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true }
@@ -75,12 +75,12 @@ PanelWindow {
     anchors.centerIn: parent
     width: Math.min(320, room)
     height: parts.height + 40
-    radius: 16
+    radius: Shell.Look.panelRadius
     color: Shell.Theme.colors.modalSurface
     enabled: root.open
     visible: opacity > 0
     opacity: root.open ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: Shell.Look.fadeTime; easing.type: Shell.Look.ease } }
     onXChanged: glass.changed()
     onYChanged: glass.changed()
     focus: true
@@ -114,14 +114,14 @@ PanelWindow {
         text: root.title; textFormat: Text.PlainText
         wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
         color: Shell.Theme.colors.text
-        font.family: Shell.Theme.titleFontFamily; font.weight: Font.DemiBold; font.pixelSize: 17
+        font.family: Shell.Theme.titleFontFamily; font.weight: Shell.Look.titleWeight; font.pixelSize: Shell.Look.titleSize
       }
       Item { width: 1; height: 6; visible: words.visible && root.title !== "" }
       // Programs can say a lot.
       Flickable {
         id: words
         objectName: "askText"
-        readonly property string text: root.pins || root.types && Deck.Ask.note ? Deck.Ask.note : root.request?.text ?? ""
+        readonly property string text: Deck.Ask.note || (root.request?.text ?? "")
         width: parent.width
         height: Math.min(contentHeight, Math.max(60, root.height - 220))
         contentHeight: said.height
@@ -136,7 +136,7 @@ PanelWindow {
           text: words.text; textFormat: Text.PlainText
           wrapMode: Text.Wrap
           color: root.title ? Shell.Theme.colors.secondText : Shell.Theme.colors.text
-          font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+          font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
         }
       }
 
@@ -172,8 +172,8 @@ PanelWindow {
           id: entry
           objectName: "askField"
           anchors.bottom: parent.bottom
-          width: parent.width; height: 40; radius: 10
-          textSize: 15
+          width: parent.width; height: Shell.Look.rowHeight; radius: Shell.Look.rowRadius
+          textSize: Shell.Look.textSize
           password: root.request?.kind === "password"
           onAccepted: root.press(root.request.main)
         }
@@ -192,7 +192,7 @@ PanelWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         columns: beside ? numbers.length : 1
         spacing: 8
-        FontMetrics { id: measure; font.family: Shell.Theme.fontFamily; font.weight: Font.DemiBold; font.pixelSize: 15 }
+        FontMetrics { id: measure; font.family: Shell.Theme.fontFamily; font.weight: Shell.Look.chosenWeight; font.pixelSize: Shell.Look.textSize }
         Repeater {
           model: buttons.beside ? buttons.numbers : buttons.numbers.slice().reverse()
           delegate: Rectangle {
@@ -204,10 +204,10 @@ PanelWindow {
             objectName: "askButton" + modelData
             // One button alone isn't as wide as the card.
             width: !buttons.beside ? parts.width : buttons.numbers.length === 1 ? Math.max(136, buttons.widths[0]) : buttons.part
-            height: 36; radius: 18
-            color: main ? press.pressed ? "#D8D8DA" : "white"
+            height: Shell.Look.buttonHeight; radius: height / 2
+            color: main ? press.pressed ? Qt.darker(Shell.Look.main, 1.2) : Shell.Look.main
                 : press.pressed || press.containsMouse ? Shell.PanelStyle.drawerHover : Shell.PanelStyle.drawerFill
-            Behavior on color { ColorAnimation { duration: 120 } }
+            Behavior on color { ColorAnimation { duration: Shell.Look.pressTime } }
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: label
@@ -216,9 +216,9 @@ PanelWindow {
               anchors.centerIn: parent
               width: Math.min(implicitWidth, parent.width - 24)
               text: button.label; textFormat: Text.PlainText; elide: Text.ElideRight
-              color: button.main ? "#1C1D1F" : Shell.Theme.colors.text
-              font.family: Shell.Theme.fontFamily; font.pixelSize: 15
-              font.weight: button.main ? Font.DemiBold : Font.Medium
+              color: button.main ? Shell.Look.mainText : Shell.Theme.colors.text
+              font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
+              font.weight: button.main ? Shell.Look.chosenWeight : Font.Medium
             }
             // The usual ring can't be seen on white.
             Rectangle {
