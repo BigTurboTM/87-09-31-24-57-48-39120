@@ -40,7 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         kind: [VANILLA]
-        run: [new]
+        run: [new, upgrade]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:

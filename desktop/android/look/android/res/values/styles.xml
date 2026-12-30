@@ -3,6 +3,7 @@
          to be the dark one, also while Android's apps are light. -->
     <style name="Theme.DeviceDefault.Light.Autofill.Save" parent="@*android:style/Theme.DeviceDefault.Panel"/>
 
+    <!-- For both buttons. -->
     <style name="ThorButton">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">36dp</item>

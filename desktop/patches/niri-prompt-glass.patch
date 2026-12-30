@@ -355,7 +355,7 @@ index 49dd21c..ddf837a 100644
  impl Shape {
      /// Intersects damage with this shape. See [`TransformedRegion::filter_damage()`].
 diff --git a/src/window/mapped.rs b/src/window/mapped.rs
-index b240d1d..6b2251b 100644
+index b240d1d..d7e690c 100644
 --- a/src/window/mapped.rs
 +++ b/src/window/mapped.rs
 @@ -6,6 +6,7 @@ use niri_config::{Color, Config, CornerRadius, GradientInterpolation, WindowRule
@@ -395,7 +395,7 @@ index b240d1d..6b2251b 100644
      with_toplevel_last_uncommitted_configure, with_toplevel_role, with_toplevel_role_and_current,
      ResizeEdge,
  };
-@@ -675,6 +680,47 @@ impl LayoutElement for Mapped {
+@@ -675,6 +680,52 @@ impl LayoutElement for Mapped {
          self.is_prompt
      }
  
@@ -404,16 +404,21 @@ index b240d1d..6b2251b 100644
 +            return None;
 +        }
 +
-+        // Android's layers are subsurfaces. The prompt is the largest one.
++        // Android's layers are subsurfaces. The prompt is the largest one. The window's own surface
++        // is always as large as the screen, and empty.
++        let window = self.toplevel().wl_surface();
 +        let mut drawn = Rectangle::<f64, Logical>::default();
 +        with_surface_tree_downward(
-+            self.toplevel().wl_surface(),
++            window,
 +            Point::<f64, Logical>::default(),
 +            |_, states, loc| {
 +                let geo = surface_geo(states).unwrap_or_default();
 +                TraversalAction::DoChildren(*loc + geo.loc.to_f64())
 +            },
-+            |_, states, loc| {
++            |surface, states, loc| {
++                if surface == window {
++                    return;
++                }
 +                let data = states.data_map.get::<RendererSurfaceStateUserData>();
 +                let Some(data) = data.map(|data| data.lock().unwrap()) else {
 +                    return;
