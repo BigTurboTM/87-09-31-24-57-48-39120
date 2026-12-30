@@ -20,7 +20,7 @@ Rectangle {
   implicitHeight: Shell.Look.rowHeight
   radius: Shell.Look.rowRadius
   color: shows ? "transparent" : current || press.pressed ? Shell.Look.high
-      : picked || press.containsMouse ? Shell.Look.middle : Shell.Look.low
+      : picked || press.containsMouse ? Shell.Look.chosen : Shell.Look.low
   Accessible.role: kind ? Accessible.ListItem : Accessible.RadioButton
   Accessible.name: label
   Accessible.checked: picked

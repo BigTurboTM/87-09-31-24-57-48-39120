@@ -7,6 +7,7 @@
 @define-color second @secondOnGrey@;
 @define-color low @low@;
 @define-color middle @middle@;
+@define-color chosen @chosen@;
 @define-color high @high@;
 /* What programs ask for by name. */
 @define-color theme_bg_color @acrylic@;
@@ -56,7 +57,7 @@ treeview.view header button, treeview.view header button:hover { min-height: 20p
 list, .sidebar, stacksidebar, placessidebar { background: @window; border: none; }
 .sidebar row, placessidebar row, row { min-height: @rowHeight@px; border-radius: @rowRadius@px; margin: 0 8px; padding: 0 4px; color: white; }
 .sidebar row:hover, row:hover { background: @low; }
-.sidebar row:selected, row:selected, .sidebar row:selected:hover { background: @middle; color: white; }
+.sidebar row:selected, row:selected, .sidebar row:selected:hover { background: @chosen; color: white; }
 separator, paned > separator { background: transparent; min-width: 1px; min-height: 1px; border: none; }
 
 menu, .menu, popover.background, .context-menu { background: @popup; border: none; border-radius: @menuRadius@px; padding: 6px; box-shadow: none; }

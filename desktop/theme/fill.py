@@ -2,7 +2,7 @@
 """Put the values of Look.qml into another program's file.
 
 Usage: fill.py <file>, which prints it. In the file, @window@ becomes #202022,
-@window:rgb@ becomes 32,32,34, @low:argb@ becomes #12ffffff, and @panelRadius@ becomes 16.
+@window:rgb@ becomes 32,32,34, @low:argb@ becomes #14ffffff, and @panelRadius@ becomes 16.
 """
 import pathlib
 import re
