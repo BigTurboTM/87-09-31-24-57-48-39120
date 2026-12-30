@@ -13,8 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [old, new]
-        nr: [1, 2]
+        run: [new]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
