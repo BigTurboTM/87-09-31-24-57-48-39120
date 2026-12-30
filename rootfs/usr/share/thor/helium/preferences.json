@@ -6,6 +6,7 @@
   "helium": {
     "browser": {
       "layout": 2,
+      "rounded_frame": false,
       "zen_mode": true,
       "zen_mode_top_chrome_pinned": true,
       "minimal_location_bar": true,
