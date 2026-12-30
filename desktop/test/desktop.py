@@ -284,7 +284,7 @@ def questions():
     question = asked("apps ask for the microphone there", "question", *allow)
     picture("1-portal")
     tap(*right)
-    ends("and may use it", question, 0, "(uint32 0, {})")
+    ends("and may use it", question, 0, "(uint32 0, @a{sv} {})")
 
     # Something that only an administrator may do.
     question = asked("the system asks for the PIN", "pin", "pkexec", "/usr/bin/echo", "done")

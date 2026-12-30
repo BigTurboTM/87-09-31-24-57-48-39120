@@ -83,7 +83,10 @@ status=0
 run /test/pad.sh || { status=$?; journalctl -b -u inputplumber --no-pager | tail -60; }
 run /test/default.sh || status=$?
 # The system only asks for the PIN in a session, which SDDM starts on the Thor.
-systemd-run -q --unit=test-session -p PAMName=login -p User=armada sleep infinity
+rm -f /run/nologin
+systemd-run -q --unit=test-session -p PAMName=login -p User=armada -E XDG_SESSION_TYPE=wayland -E XDG_SESSION_CLASS=user sleep infinity
+for _ in {1..20}; do [[ -n $(loginctl show-user armada -P Display) ]] && break; sleep 0.25; done
+loginctl list-sessions --no-pager
 run /test/desktop.py || status=$?
 systemctl stop test-session.service
 run timeout -k 5 240 /test/dock.py || status=$?
