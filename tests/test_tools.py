@@ -530,11 +530,44 @@ class HeliumTest(Case):
         new = bring(old, "old")
         self.assertEqual(new["homepage"], ours["homepage"])
         self.assertTrue(new["browser"]["show_home_button"])
-        self.assertEqual(new["helium"]["browser"], {"show_menu_button": True, "show_extensions_button": False, "layout": 2})
-        # The user's own home button stays, and so do the extensions with the old tab button.
-        new = bring(old | {"homepage": "https://example.org"}, "own")
-        self.assertEqual(new["homepage"], "https://example.org")
-        self.assertNotIn("show_extensions_button", new["helium"]["browser"])
+        self.assertEqual(new["helium"]["browser"], {"show_menu_button": True, "layout": 2})
+
+    def test_extensions_open_by_shortcut(self):
+        tool = REPO / "rootfs/usr/libexec/thor/helium-extensions"
+        own = json.loads((REPO / "rootfs/usr/share/thor/helium/preferences.json").read_text())["extensions"]
+        blocker = next(iter(own["commands"].values()))["extension"]
+        profile = "config/net.imput.helium/Default"
+        self.put(f"{profile}/Extensions/vault/2_0/manifest.json", json.dumps({"action": {"default_popup": "vault.html"}}))
+        self.put(f"{profile}/Extensions/plain/1_0/manifest.json", "{}")
+        extensions = {
+            blocker: {"location": 5, "path": "/nowhere", "manifest": {"browser_action": {"default_popup": "blocker.html"}}},
+            "vault": {"path": "vault/2_0"},
+            "off": {"path": "vault/2_0", "disable_reasons": [1]},
+            "plain": {"path": "plain/1_0"},
+            "gone": {"path": "gone/1_0"},
+            **own["settings"],
+        }
+        settings = self.put(f"{profile}/Preferences", json.dumps({"extensions": own | {"settings": extensions}}))
+        pressed = self.root / "pressed"
+        self.put("bin/qs", f'#!/bin/sh\necho "$@" >{pressed}\n', 0o755)
+
+        def ask(question):
+            data = json.dumps(question).encode()
+            env = os.environ | {"XDG_CONFIG_HOME": str(self.root / "config"), "PATH": f"{self.root}/bin:{os.environ['PATH']}"}
+            result = subprocess.run([str(tool), "chrome-extension://ours/"], input=struct.pack("=I", len(data)) + data,
+                                    env=env, capture_output=True, check=True).stdout
+            self.assertEqual(struct.unpack("=I", result[:4])[0], len(result) - 4)
+            return json.loads(result[4:])
+
+        blockers = {"id": blocker, "incognito": True, "key": True, "page": "blocker.html"}
+        vaults = {"id": "vault", "incognito": False, "key": False, "page": "vault.html"}
+        self.assertEqual(ask({}), [blockers, vaults])
+        self.assertEqual(self.run_tool(tool, "keys", str(self.root / "config/net.imput.helium")).returncode, 0)
+        self.assertEqual(ask({}), [blockers, vaults | {"key": True}])
+        commands = json.loads(settings.read_text())["extensions"]["commands"]
+        self.assertEqual(commands["linux:Alt+Shift+2"], {"command_name": "_execute_action", "extension": "vault", "global": False})
+        ask({"press": "vault"})
+        self.assertEqual(pressed.read_text(), "-c pond-shell ipc call deck keys 56 42 3\n")
 
     def test_the_home_button_shows_tabs(self):
         tool = REPO / "build/helium-icon.py"

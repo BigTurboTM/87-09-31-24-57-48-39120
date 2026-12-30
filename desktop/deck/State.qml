@@ -475,6 +475,12 @@ Singleton {
     // Home and Back while a full-screen Android app has the controller, see android-windows.
     function home(): void { root.padAsked("home"); }
     function back(): void { root.padAsked("back"); }
+    // Presses keys together, from helium-extensions: a shortcut's Linux key codes.
+    function keys(codes: string): void {
+      const all = codes.split(" ").map(Number);
+      for (const code of all) VirtualInput.key(code, true);
+      for (const code of all.reverse()) VirtualInput.key(code, false);
+    }
     // From thor-screenshot: what it saved, or nothing to put the card away.
     function screenshot(about: string): void { root.shot = about ? JSON.parse(about) : null; }
   }

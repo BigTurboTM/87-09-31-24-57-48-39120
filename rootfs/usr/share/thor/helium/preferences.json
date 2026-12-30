@@ -1,5 +1,6 @@
 {
-  "extensions": {"theme": {"system_theme": 1}, "pinned_extensions": ["hanaofaffnipoajfciilmcfepjfimech"],
+  "extensions": {"theme": {"system_theme": 1}, "commands": {"linux:Alt+Shift+1": {"command_name": "_execute_browser_action", "extension": "blockjmkbacgjkknlgpkjjiijinjdanf", "global": false}},
+                 "pinned_extensions": ["hanaofaffnipoajfciilmcfepjfimech"],
                  "settings": {"hanaofaffnipoajfciilmcfepjfimech": {"incognito": true, "ack_ntp_bubble": true}}},
   "default_search_provider_data": {
     "template_url_data": {
@@ -28,7 +29,6 @@
       "minimal_location_bar": true,
       "show_avatar_button": false,
       "show_back_button": false,
-      "show_extensions_button": false,
       "show_menu_button": true,
       "show_media_button": false,
       "show_reload_button": false,

@@ -221,7 +221,7 @@ jobs:
 
       - name: Print pictures (temporary)
         if: always() && steps.base.outputs.build == 'true'
-        run: for f in "$RUNNER_TEMP"/desktop-test/browser-[3789]*.jpg; do echo "PICTURE $(basename "$f") $(base64 -w0 "$f")"; done
+        run: for f in "$RUNNER_TEMP"/desktop-test/browser-{3,7,8,9,10,11}-*.jpg; do echo "PICTURE $(basename "$f") $(base64 -w0 "$f")"; done
 
       - name: Keep the pictures and logs
         if: always() && steps.base.outputs.build == 'true'

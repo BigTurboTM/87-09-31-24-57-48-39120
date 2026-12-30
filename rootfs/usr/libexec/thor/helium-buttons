@@ -1,10 +1,10 @@
 #!/usr/bin/python3 -I
 """Bring the newer buttons to a Helium from before them: the tab button on the left, and
-the three dots, whose menu has the extensions, instead of the button for extensions.
+the three dots on the right.
 
 Usage: helium-buttons <profile>
 
-Runs once for each user, before Helium starts. A button they changed themselves stays.
+Runs once for each user, before Helium starts.
 """
 import json
 import os
@@ -24,11 +24,9 @@ try:
     settings = json.loads(path.read_text())
     ours = json.loads(pathlib.Path("/usr/share/thor/helium/preferences.json").read_text())
     browser, buttons = settings.setdefault("browser", {}), settings.setdefault("helium", {}).setdefault("browser", {})
-    if not settings.get("homepage") and not browser.get("show_home_button"):
-        settings |= {key: ours[key] for key in ("homepage", "homepage_is_newtabpage")}
-        browser["show_home_button"] = True
-        # Without the tab button on the left, the one among the extensions is needed.
-        buttons["show_extensions_button"] = False
+    # The tab button takes the place of the home button, and there is no other way to the tabs.
+    settings |= {key: ours[key] for key in ("homepage", "homepage_is_newtabpage")}
+    browser["show_home_button"] = True
     buttons["show_menu_button"] = True
     new = path.with_name("Preferences.thor")
     with open(new, "w", opener=lambda name, flags: os.open(name, flags, 0o600)) as file:

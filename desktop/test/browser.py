@@ -31,6 +31,7 @@ TABS, FIRST_TAB, SECOND_TAB = (0.206, 0.063), (0.324, 0.3), (0.584, 0.3)
 CLOSE_FIRST = (0.422, 0.17)
 # The switch between the kinds of tabs. The chosen one is wider.
 SHOW_NORMAL, SHOW_INCOGNITO, NEW_INCOGNITO = (0.852, 0.904), (0.938, 0.904), (0.926, 0.904)
+EXTENSIONS, FIRST_EXTENSION = (0.51, 0.904), (0.302, 0.904)
 FIELD, FILE, LINK, SAVE = (0.35, 0.35), (0.75, 0.35), (0.3, 0.68), (0.75, 0.65)
 
 
@@ -112,6 +113,16 @@ def main():
     touch("top", *TABS, pause=2)
     touch("top", *FIRST_TAB, pause=2)
     wait("and back", lambda: "/ up" in title(), 5)
+
+    # Helium's own ad blocker is the first.
+    touch("top", *TABS, pause=2)
+    touch("top", *EXTENSIONS, pause=2)
+    picture("browser-10-extensions")
+    touch("top", *FIRST_EXTENSION, pause=2)
+    wait("an extension opens over the page", lambda: "/ up" in title() and max(color(570, 300)) < 120, 5)
+    picture("browser-11-extension")
+    touch("top", 0.3, 0.9, pause=1)
+    wait("and a tap beside it closes it", lambda: color(570, 300) == (255, 255, 255), 5)
 
     touch("top", *TABS, pause=2)
     touch("top", *SHOW_INCOGNITO, pause=3)

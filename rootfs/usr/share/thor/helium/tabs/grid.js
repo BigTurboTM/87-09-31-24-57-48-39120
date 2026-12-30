@@ -58,6 +58,35 @@ chrome.tabs.onUpdated.addListener((id, change) => (change.title || change.favIco
 for (const button of document.querySelectorAll("[data-open]"))
     button.onclick = () => chrome.tabs.create({url: button.dataset.open});
 
+// The extensions take the place of the rail that opened them.
+const tools = document.getElementById("tools"), extensions = document.getElementById("extensions");
+const [more, less] = [document.getElementById("more"), document.getElementById("less")];
+const swap = open => {
+    tools.hidden = open;
+    extensions.hidden = !open;
+    (open ? less : more).focus({focusVisible: false});
+};
+more.onclick = async () => {
+    const all = await chrome.runtime.sendNativeMessage("thor.extensions", {}).catch(() => []);
+    const names = Object.fromEntries((await chrome.management.getAll()).map(({id, name}) => [id, name]));
+    while (less.nextSibling) less.nextSibling.remove();
+    for (const extension of all) {
+        if (here === "incognito" && !extension.incognito || !names[extension.id]) continue;
+        const button = add(extensions, "button", "", {
+            ariaLabel: names[extension.id],
+            onclick: () => chrome.runtime.sendMessage(extension),
+            // Held, it opens as a page: some are taller than the Thor's screen.
+            oncontextmenu: event => {
+                event.preventDefault();
+                chrome.runtime.sendMessage({...extension, key: false});
+            },
+        });
+        add(button, "img", "", {src: `chrome://extension-icon/${extension.id}/48/1`, alt: ""});
+    }
+    swap(true);
+};
+less.onclick = () => swap(false);
+
 // A tap on the other kind of tabs shows those, and a tap on this kind opens a new one.
 const choose = kind => {
     for (const button of kinds.children) {
@@ -88,7 +117,7 @@ for (const button of kinds.children)
 const ways = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
 addEventListener("keydown", event => {
     if (event.key === "Delete") document.activeElement.parentElement.querySelector(".close")?.click();
-    if (event.key === "Escape" || event.key === "BrowserBack") back();
+    if (event.key === "Escape" || event.key === "BrowserBack") extensions.hidden ? back() : swap(false);
     const way = ways[event.key];
     if (!way) return;
     event.preventDefault();
@@ -98,7 +127,7 @@ addEventListener("keydown", event => {
     };
     const from = middle(document.activeElement);
     let best, least = Infinity;
-    for (const item of document.querySelectorAll(".open, nav button")) {
+    for (const item of document.querySelectorAll(".open, nav :not([hidden]) > button")) {
         const to = middle(item);
         const along = (to[0] - from[0]) * way[0] + (to[1] - from[1]) * way[1];
         const aside = Math.abs((to[0] - from[0]) * way[1]) + Math.abs((to[1] - from[1]) * way[0]);
