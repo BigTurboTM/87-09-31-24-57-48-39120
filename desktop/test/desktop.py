@@ -70,9 +70,6 @@ def picture(name):
     print(f"      {name}: {shown}, windows: {[w['app_id'] for w in windows()]}", flush=True)
     for screen, output in (("top", TOP), ("bottom", BOTTOM)):
         subprocess.run(["grim", "-c", "-t", "jpeg", "-q", "88", "-o", output, RESULTS / f"{name}-{screen}.jpg"], check=False)
-    if name.startswith("4-top-keyboard"):
-        shot = subprocess.run(["grim", "-c", "-t", "jpeg", "-q", "80", "-o", TOP, "-"], capture_output=True, check=False)
-        print(f"PICTURE {name} {base64.b64encode(shot.stdout).decode()}", flush=True)
 
 
 def touch(screen, x0, y0, x1=None, y1=None, seconds=0.08, fingers=1, pause=0.6):
@@ -874,11 +871,11 @@ def main():
     wait("an app can start there", lambda: len(on_bottom()) == 5, 30)
     time.sleep(3)
     touch("bottom", 0.6, 0.3)
-    wait("it gets a keyboard that opens for text", lambda: "osk" in layers(BOTTOM))
+    wait("it gets a keyboard that opens for text", lambda: "pond-top-keyboard" in layers(BOTTOM))
     picture("4-one-screen")
     subprocess.run(["niri", "msg", "output", TOP, "on"], check=False)
     wait("once the top screen is back, all windows go there", lambda: len(windows()) == 5 and not on_bottom())
-    wait("and the keyboard is back", lambda: layers(BOTTOM).get("pond-deck") == "Top" and "osk" not in layers(BOTTOM))
+    wait("and the keyboard is back", lambda: layers(BOTTOM).get("pond-deck") == "Top" and "pond-top-keyboard" not in layers(BOTTOM))
     wait("the sidebar is back on top", lambda: "pond-sidebar" in layers(TOP) and "pond-sidebar" not in layers(BOTTOM))
     picture("4-both-again")
     subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty"], check=False)

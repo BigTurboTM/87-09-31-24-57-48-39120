@@ -76,7 +76,24 @@ private slots:
         touch().press(0, key("e"));
         touch().release(0, key("e"));
         QTRY_COMPARE(typed(), "te");
-        QCOMPARE(text, "h");
+        QTRY_COMPARE(text, "h");
+    }
+
+    // Enter in the search for apps opens one, and the next key is for that one.
+    void enterEndsTheSearch() {
+        KeyReader reader;
+        int entered = 0;
+        connect(&reader, &KeyReader::entered, this, [this, &entered]() {
+            entered++;
+            m_area->setProperty("output", QVariant::fromValue<InputSink *>(&m_output));
+        });
+        m_area->setProperty("output", QVariant::fromValue<InputSink *>(&reader));
+        touch().press(0, key("Enter"));
+        QTRY_COMPARE(entered, 1);
+        touch().release(0, key("Enter"));
+        tap(key("t"));
+        QTRY_COMPARE(typed(), "t");
+        QCOMPARE(entered, 1);
     }
 
     // The name of an app is no text to learn from or to correct.

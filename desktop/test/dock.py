@@ -73,7 +73,7 @@ def main():
     wait("both screens can be turned off", lambda: screen("bottom", "off") and screen("top", "off"), 5)
     wait("only the monitor is lit", lambda: lit(DOCK) and not lit(TOP) and not lit(BOTTOM), 5)
     time.sleep(3)
-    wait("no on-screen keyboard comes instead", lambda: not any("osk" in layers(name) for name in (TOP, BOTTOM, DOCK)), 1)
+    wait("no on-screen keyboard comes instead", lambda: not any("pond-top-keyboard" in layers(name) for name in (TOP, BOTTOM, DOCK)), 1)
     wait("and on again", lambda: screen("top", "on") and screen("bottom", "on"), 5)
 
     # What niri does when the lid closes. It only knows the Thor's own screens by their names.
@@ -82,7 +82,7 @@ def main():
     wait("with the lid closed, all windows are on the monitor", lambda: len(on(DOCK)) == 3, 10)
     wait("with the sidebar", lambda: "pond-sidebar" in layers(DOCK), 5)
     time.sleep(3)
-    wait("and nothing of the bottom screen's", lambda: not {"osk", "pond-deck", "pond-deck-edge"} & set(layers(DOCK)), 1)
+    wait("and nothing of the bottom screen's", lambda: not {"pond-top-keyboard", "pond-deck", "pond-deck-edge"} & set(layers(DOCK)), 1)
     shell("deck", "open")
     wait("the apps open over it", lambda: "pond-palette" in layers(DOCK), 5)
     picture("dock-2-closed")
