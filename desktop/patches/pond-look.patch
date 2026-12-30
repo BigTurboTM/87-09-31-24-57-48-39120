@@ -4146,7 +4146,7 @@ index dd60690..09912a0 100644
    }
    Item {
 diff --git a/shell/wifi/NetworkRow.qml b/shell/wifi/NetworkRow.qml
-index 52af749..f1036d9 100644
+index 52af749..9b10041 100644
 --- a/shell/wifi/NetworkRow.qml
 +++ b/shell/wifi/NetworkRow.qml
 @@ -31,12 +31,12 @@ Item {
@@ -4181,7 +4181,7 @@ index 52af749..f1036d9 100644
      visible: root.canDisconnect
 -    x: 208
 -    y: 2
-+    x: 205
++    x: 203
 +    y: 0
      width: 90
      height: 40
