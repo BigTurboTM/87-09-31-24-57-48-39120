@@ -1,0 +1,74 @@
+/* Values between two @ are from Look.qml, see fill.py. */
+:root {
+    --minimal-spacing: 2px;
+    --small-spacing: 5px;
+    --medium-spacing: 8px;
+    --large-spacing: 10px;
+    --corner-radius: @rowRadius@px;
+    --icon-size-smallmedium: 20px;
+    --medium-element-size: 26px;
+    --large-element-size: 36px;
+    --scrollbar-size: 12px;
+
+    --window-border-color: rgba(255, 255, 255, 0.0);
+    --view-border-color: rgba(255, 255, 255, 0.0);
+    --header-border-color: rgba(255, 255, 255, 0.0);
+    --window-border-highlight-color: rgba(255, 255, 255, 0.0);
+    --card-border-color: rgba(255, 255, 255, 0.0);
+    --header-disabled-border-color: rgba(255, 255, 255, 0.0);
+    --view-disabled-border-color: rgba(255, 255, 255, 0.0);
+    --window-disabled-border-color: rgba(255, 255, 255, 0.0);
+
+    --low: @low@;
+    --middle: @middle@;
+    --high: @high@;
+
+    --highlight-hover-color: var(--low);
+    --button-default-size: @buttonHeight@px;
+    --button-padding: 9px;
+    --button-active-background-color: var(--middle);
+    --button-active-border-color: rgba(255, 255, 255, 0.0);
+    --button-active-border-highlight-color: rgba(255, 255, 255, 0.0);
+    --button-active-highlight-color: var(--high);
+    --button-active-checked-color: var(--high);
+    --button-active-header-border-color: rgba(255, 255, 255, 0.0);
+    --button-active-header-highlight-color: var(--high);
+    --button-active-header-checked-color: var(--middle);
+    --button-disabled-background-color: var(--low);
+    --button-disabled-border-color: rgba(255, 255, 255, 0.0);
+    --button-shadow: 0px 0px 0px 0px rgba(0, 0, 0, 0.0);
+    --button-focus: 2px solid rgba(255, 255, 255, 0.85);
+    --focus-outline: 2px solid rgba(255, 255, 255, 0.85);
+    --delegate-spacing: 2px;
+    --delegate-padding: 7px;
+    --delegate-total-padding: 9px;
+}
+
+button, combobox, delaybutton { border-radius: 18px; padding-left: 14px; padding-right: 14px; }
+toolbutton, toolbutton.raised { border-radius: @rowRadius@px; }
+
+itemdelegate, checkdelegate, radiodelegate, switchdelegate, swipedelegate, itemviewitem {
+    &:hovered { border: none; background-color: var(--low); }
+    &:active-focus { border: none; background-color: var(--middle); outline: none; }
+    &:pressed, &:highlighted { border: none; background-color: var(--middle); color: var(--window-text-color); }
+}
+
+textfield, searchfield, textarea, spinbox {
+    border: none;
+    background-color: var(--low);
+    padding-left: 12px;
+    &:hovered { border: none; }
+    &:active-focus { border: none; background-color: var(--middle); }
+    &:visual-focus { outline: none; }
+}
+
+combobox, combobox.editable { background-color: var(--middle); &:hovered, &:active-focus, &:pressed { background-color: var(--high); } }
+menu, popup { border-radius: @menuRadius@px; border: none; background-color: @menu@; }
+menuitem { height: 34px; border-radius: 9px; &:hovered, &:highlighted { border: none; background-color: var(--middle); } }
+dialog { border-radius: @panelRadius@px; border: none; }
+button, combobox, delaybutton, toolbutton, toolbutton.raised, combobox.editable { border: none; box-shadow: none; &:hovered, &:pressed, &:checked { border: none; } }
+frame, listview, treeview, tableview, columnview, scrollview, scrollview.framed-background, groupbox { border: none; &.left-edge, &.right-edge, &.top-edge, &.bottom-edge { border: none; } }
+splitter { width: 0px; }
+headerviewdelegate { border: none; background-color: var(--view-background-color); color: @secondOnGrey@; }
+scrollbar { padding: 3px; &.vertical, &.horizontal { border: none; } & > handle { border: none; background-color: rgba(255, 255, 255, 0.28); border-radius: 3px; } }
+dialog listview { &.panel-left, &.panel-right { border: none; } }

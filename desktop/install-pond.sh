@@ -15,7 +15,7 @@ git init -q "$work"
 cd "$work"
 git fetch -q --depth 1 https://github.com/bflycomputer/pond-interface "$POND_COMMIT"
 git checkout -q FETCH_HEAD
-git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones,pond-wallpapers,pond-look,pond-files,pond-ask}.patch
+git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones,pond-wallpapers,pond-look,pond-files,pond-ask,pond-windows}.patch
 
 find . -name __pycache__ -prune -exec rm -r {} +
 rm wallpaper/included/*.jpg
@@ -64,6 +64,16 @@ mkdir -p "$pond/xdg/quickshell"
 ln -s ../../shell "$pond/xdg/quickshell/pond-shell"
 # Also says which terminal Dolphin and other programs open.
 python3 -I "$theme/fill.py" "$theme/kdeglobals" >"$pond/xdg/kdeglobals"
+for settings in dolphinrc arkrc gwenviewrc kwriterc kservicemenurc; do
+    python3 -I "$theme/fill.py" "$theme/files/$settings" >"$pond/xdg/$settings"
+done
+install -D -m 0644 -t "$out/usr/share/kxmlgui5/dolphin" "$theme/files/dolphinui.rc"
+mkdir -p "$out"/usr/share/{themes/Glass/gtk-3.0,org.kde.syntax-highlighting/themes,union/styles}
+python3 -I "$theme/fill.py" "$theme/editor.theme" >"$out/usr/share/org.kde.syntax-highlighting/themes/thor-glass.theme"
+python3 -I "$theme/fill.py" "$theme/gtk.css" >"$out/usr/share/themes/Glass/gtk-3.0/gtk.css"
+# "Union" is Plasma's own style, which ours is on top of.
+cp -r "$theme/union" "$out/usr/share/union/styles/glass"
+python3 -I "$theme/fill.py" "$theme/union/contents/css/glass.css" >"$out/usr/share/union/styles/glass/contents/css/glass.css"
 echo kitty.desktop >"$pond/xdg/xdg-terminals.list"
 # kitty's file keeps its name, which tells its windows apart, but it looks like any terminal.
 sed -i 's/^Name=kitty$/Name=Terminal/' "$out/usr/share/applications/kitty.desktop"

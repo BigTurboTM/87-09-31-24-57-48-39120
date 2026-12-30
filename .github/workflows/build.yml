@@ -128,7 +128,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/programs.tar
-          key: programs-${{ steps.base.outputs.digest }}-${{ hashFiles('desktop/build-programs.sh', 'desktop/versions.env', 'desktop/patches/niri*.patch', 'desktop/patches/quickshell.patch', 'desktop/input/**', 'desktop/files/**', 'desktop/android/**') }}
+          key: programs-${{ steps.base.outputs.digest }}-${{ hashFiles('desktop/build-programs.sh', 'desktop/versions.env', 'desktop/patches/niri*.patch', 'desktop/patches/quickshell.patch', 'desktop/input/**', 'desktop/files/**', 'desktop/android/**', 'desktop/theme/qt/**', 'desktop/theme/icons.py', 'desktop/theme/fill.py', 'desktop/theme/Look.qml') }}
 
       - name: Build the desktop's programs
         if: steps.base.outputs.build == 'true' && steps.programs.outputs.cache-hit != 'true'

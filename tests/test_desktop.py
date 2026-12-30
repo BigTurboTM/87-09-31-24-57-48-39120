@@ -7,10 +7,12 @@ import socket
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SESSION = REPO / "rootfs/usr/libexec/thor/pond-session"
+PLACES = REPO / "rootfs/usr/libexec/thor/files-places"
 SCREEN = REPO / "rootfs/usr/bin/thor-screen"
 SCREEN_CHECK = REPO / "rootfs/usr/libexec/thor/screen-check"
 DISPLAY_STATE = REPO / "rootfs/usr/libexec/thor/display-state"
@@ -67,6 +69,7 @@ class SessionTest(Case):
             "ARMADA_DEVICE_ENV": str(self.script("device-env", f"cat <<'END'{device}END")),
             "THOR_NIRI": "/bin/true" if valid else str(self.script("niri", '! grep -q broken "$3"')),
             "THOR_NIRI_SESSION": str(self.script("niri-session", f"env >{self.root}/env")),
+            "THOR_FILES_PLACES": str(PLACES),
             "ARMADA_SYSTEMCTL": "/bin/true",
             "ARMADA_TOUCHSCREEN_INHIBIT": str(self.script("inhibit", f'echo "$@" >{self.root}/inhibit.log')),
         }
@@ -134,6 +137,20 @@ class SessionTest(Case):
         self.assertNotIn("device ", (self.niri / "shell/device.kdl").read_text())
         self.assertNotIn("keyboard-output", (self.niri / "shell/device.kdl").read_text())
         self.assertEqual((self.niri / "cfg/display.kdl").read_text().count("output "), 1)
+
+    def test_the_folders_beside_the_files(self):
+        places = self.root / "home/.local/share/user-places.xbel"
+        self.put("home/.local/share/user-places.xbel", """<xbel>
+            <bookmark href="file:///old"><title>Old</title><info><metadata><isSystemItem>true</isSystemItem></metadata></info></bookmark>
+            <bookmark href="file:///games"><title>Games &amp; more</title></bookmark></xbel>""")
+        self.start()
+        found = [entry.findtext("title") for entry in ET.parse(places).getroot().findall("bookmark")]
+        self.assertEqual(found, ["Home", "Downloads", "Pictures", "Documents", "Music", "Videos", "Trash", "Games & more"])
+        self.assertIn(f'href="{(self.root / "home/Downloads").as_uri()}"', places.read_text())
+        # Whatever the user changes later stays.
+        places.write_text("mine")
+        self.start()
+        self.assertEqual(places.read_text(), "mine")
 
 
 class GameModeTest(Case):

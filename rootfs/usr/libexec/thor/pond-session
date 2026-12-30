@@ -102,6 +102,7 @@ seed_user_config() {
 
 write_device_config
 seed_user_config
+"${THOR_FILES_PLACES:-/usr/libexec/thor/files-places}" || logger -t thor-pond "could not set the file manager's places" || true
 
 # A config that doesn't load would leave a bare desktop. Set it aside instead.
 if ! "${THOR_NIRI:-/usr/bin/niri}" validate -c "$config/config.kdl" 2>/dev/null; then

@@ -1,0 +1,120 @@
+#!/usr/bin/python3
+"""Set the file manager up, once: the usual folders at its side, Downloads as one list.
+
+pond-session runs it before anything else can open a file. Places that the user added
+stay, below ours. Whatever they change later stays too.
+"""
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+
+HOME = pathlib.Path(os.environ["HOME"])
+FILE = pathlib.Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "user-places.xbel"
+DONE = pathlib.Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "thor/files-places"
+
+SPACES = {
+    "bookmark": "http://www.freedesktop.org/standards/desktop-bookmarks",
+    "kdepriv": "http://www.kde.org/kdepriv",
+    "mime": "http://www.freedesktop.org/standards/shared-mime-info",
+}
+FOLDERS = {
+    "Downloads": ("DOWNLOAD", "folder-downloads"), "Pictures": ("PICTURES", "folder-pictures"),
+    "Documents": ("DOCUMENTS", "folder-documents"), "Music": ("MUSIC", "folder-music"),
+    "Videos": ("VIDEOS", "folder-videos"),
+}
+# Cards and USB sticks still show up. Devices are the Thor's own partitions, most of them Android's.
+HIDDEN = ("Remote", "Devices", "Tags", "SearchFor", "RecentlySaved")
+
+# How to see a folder, as the file manager writes it down.
+VIEW = "user.kde.fm.viewproperties#1"
+COLUMNS = """[Dolphin]
+HeaderColumnWidths=262,170,80
+Version=4
+VisibleRoles=CustomizedDetails,Details_text,Details_modificationtime,Details_size
+"""
+# It would sort Downloads into groups by date. Until its first start it takes older
+# choices than that for outdated, so this one is from the future.
+NEWEST_FIRST = COLUMNS + """GroupedSorting=false
+SortFoldersFirst=false
+SortOrder=1
+SortRole=modificationtime
+Timestamp=2100,1,1,0,0,0
+"""
+
+
+def folder(name, kind):
+    try:
+        path = subprocess.run(["xdg-user-dir", kind], capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        path = ""
+    # It answers with the home folder if it doesn't know.
+    return HOME / name if path.rstrip("/") in ("", str(HOME)) else pathlib.Path(path)
+
+
+def place(number, title, address, icon):
+    entry = ET.Element("bookmark", href=address)
+    ET.SubElement(entry, "title").text = title
+    info = ET.SubElement(entry, "info")
+    freedesktop = ET.SubElement(info, "metadata", owner="http://freedesktop.org")
+    ET.SubElement(freedesktop, f"{{{SPACES['bookmark']}}}icon", name=icon)
+    kde = ET.SubElement(info, "metadata", owner="http://www.kde.org")
+    ET.SubElement(kde, "ID").text = f"1/{number}"
+    ET.SubElement(kde, "isSystemItem").text = "true"
+    return entry
+
+
+def added():
+    """The places that didn't come with the file manager."""
+    try:
+        entries = ET.parse(FILE).getroot().findall("bookmark")
+    except (OSError, ET.ParseError):
+        return []
+    return [entry for entry in entries if entry.findtext(".//isSystemItem") != "true"]
+
+
+def write():
+    root = ET.Element("xbel")
+    kde = ET.SubElement(ET.SubElement(root, "info"), "metadata", owner="http://www.kde.org")
+    ET.SubElement(kde, "kde_places_version").text = "4"
+    for group in ("Places", "RemovableDevices", *HIDDEN):
+        ET.SubElement(kde, f"GroupState-{group}-IsHidden").text = str(group in HIDDEN).lower()
+    # Keeps the file manager from adding places for these.
+    for name in ("withRecentlyUsed", "withBaloo"):
+        ET.SubElement(kde, name).text = "true"
+    places = [("Home", HOME.as_uri(), "user-home")]
+    places += [(name, folder(name, kind).as_uri(), icon) for name, (kind, icon) in FOLDERS.items()]
+    places += [("Trash", "trash:/", "user-trash")]
+    root.extend(place(number, *entry) for number, entry in enumerate(places))
+    root.extend(added())
+
+    FILE.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("wb", dir=FILE.parent, delete=False) as new:
+        new.write(b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xbel>\n')
+        ET.ElementTree(root).write(new, encoding="UTF-8")
+    os.replace(new.name, FILE)
+
+
+def see(path, how):
+    try:
+        os.setxattr(path, VIEW, how.encode(), os.XATTR_CREATE)
+    except OSError:
+        pass  # no such folder, or the user already chose how to see it
+
+
+if __name__ == "__main__" and not DONE.exists():
+    for prefix, uri in SPACES.items():
+        ET.register_namespace(prefix, uri)
+    # A new user has none of these folders yet.
+    if shutil.which("xdg-user-dirs-update"):
+        subprocess.run(["xdg-user-dirs-update"], check=False)
+    write()
+    every = FILE.parent / "dolphin/view_properties/global"
+    every.mkdir(parents=True, exist_ok=True)
+    if not (every / ".directory").exists():
+        see(every, COLUMNS)
+    see(folder("Downloads", "DOWNLOAD"), NEWEST_FIRST)
+    DONE.parent.mkdir(parents=True, exist_ok=True)
+    DONE.touch()
