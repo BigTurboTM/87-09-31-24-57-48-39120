@@ -148,9 +148,18 @@ index d6d7bd4..baf204c 100644
  	[[nodiscard]] const QList<Identity*>& identities() const { return this->mIdentities; };
  
 diff --git a/src/services/polkit/listener.cpp b/src/services/polkit/listener.cpp
-index e4bca4c..d11a4b5 100644
+index e4bca4c..5b87e6d 100644
 --- a/src/services/polkit/listener.cpp
 +++ b/src/services/polkit/listener.cpp
+@@ -149,7 +149,7 @@ static void initiate_authentication(
+     const gchar* actionId,
+     const gchar* message,
+     const gchar* iconName,
+-    PolkitDetails* /*unused*/,
++    PolkitDetails* details,
+     const gchar* cookie,
+     GList* identities,
+     GCancellable* cancellable,
 @@ -176,10 +176,20 @@ static void initiate_authentication(
  
  	// The original strings are freed by the caller after we return, so we
