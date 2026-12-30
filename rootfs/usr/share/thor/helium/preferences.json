@@ -1,6 +1,20 @@
 {
   "extensions": {"theme": {"system_theme": 1}, "pinned_extensions": ["hanaofaffnipoajfciilmcfepjfimech"],
                  "settings": {"hanaofaffnipoajfciilmcfepjfimech": {"incognito": true, "ack_ntp_bubble": true}}},
+  "default_search_provider_data": {
+    "template_url_data": {
+      "prepopulate_id": 1,
+      "synced_guid": "485bf7d3-0215-45af-87dc-538868000001",
+      "short_name": "Google",
+      "keyword": "google.com",
+      "url": "https://www.google.com/search?q={searchTerms}",
+      "suggestions_url": "https://www.google.com/complete/search?client=chrome&q={searchTerms}",
+      "image_url": "https://lens.google.com/upload",
+      "image_url_post_params": "encoded_image={google:imageThumbnail}",
+      "input_encodings": ["UTF-8"],
+      "safe_for_autoreplace": true
+    }
+  },
   "browser": {"custom_chrome_frame": true, "show_home_button": false, "show_forward_button": false},
   "bookmark_bar": {"show_on_all_tabs": false},
   "helium": {
