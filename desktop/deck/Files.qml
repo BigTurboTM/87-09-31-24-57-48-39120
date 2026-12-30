@@ -24,8 +24,6 @@ PanelWindow {
   WlrLayershell.namespace: "pond-files"
   WlrLayershell.keyboardFocus: opened ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
   WlrLayershell.exclusionMode: ExclusionMode.Ignore
-  // Otherwise it would take the taps on the on-screen keyboard.
-  margins.bottom: screen?.name === Deck.State.targetName ? Deck.Keyboard.height : 0
   // What is below gets the taps while this fades out.
   mask: opened ? null : nothing
   Region { id: nothing }
@@ -553,7 +551,7 @@ PanelWindow {
         verticalAlignment: TextInput.AlignVCenter
         clip: true
         color: Shell.Look.text
-        selectionColor: Shell.PanelStyle.accentText
+        selectionColor: Shell.Look.selection
         selectedTextColor: Shell.Look.text
         font.family: Shell.Look.font
         font.pixelSize: Shell.Look.textSize
