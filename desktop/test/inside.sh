@@ -82,7 +82,10 @@ cat /pipes/core_pattern >/proc/sys/kernel/core_pattern
 status=0
 run /test/pad.sh || { status=$?; journalctl -b -u inputplumber --no-pager | tail -60; }
 run /test/default.sh || status=$?
+# The system only asks for the PIN in a session, which SDDM starts on the Thor.
+systemd-run -q --unit=test-session -p PAMName=login -p User=armada sleep infinity
 run /test/desktop.py || status=$?
+systemctl stop test-session.service
 run timeout -k 5 240 /test/dock.py || status=$?
 ((status == 0)) || journalctl -b -u inputplumber --no-pager | grep -iE 'target device|defer|error|warn' | tail -40 || true
 # Armada's Plasma desktops, on two screens of KWin's own.

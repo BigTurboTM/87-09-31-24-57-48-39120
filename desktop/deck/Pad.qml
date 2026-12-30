@@ -39,7 +39,7 @@ Item {
     topScale: root.topScreen?.devicePixelRatio ?? 1
     words: Quickshell.shellPath("deck/words-en.txt")
     readsText: Deck.State.hasOwnScreen && !Deck.Keyboard.inTheWay
-    digits: Deck.Account.takesPin
+    digits: Deck.Account.takesPin || Deck.Ask.takesPin
     lettersHidden: Deck.State.view !== "" && !root.finding
     paneRadius: Shell.Theme.sidebarCardRadius
     litKey: Deck.State.appsOpen ? "Apps" : ""

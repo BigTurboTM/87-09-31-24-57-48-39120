@@ -15,7 +15,7 @@ git init -q "$work"
 cd "$work"
 git fetch -q --depth 1 https://github.com/bflycomputer/pond-interface "$POND_COMMIT"
 git checkout -q FETCH_HEAD
-git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones,pond-wallpapers}.patch
+git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones,pond-wallpapers,pond-ask}.patch
 
 find . -name __pycache__ -prune -exec rm -r {} +
 rm wallpaper/included/*.jpg
@@ -54,6 +54,8 @@ if [[ $background != "media/Player.qml settings/appearance/WallpaperTile.qml" ]]
     echo "ERROR: icons may load in the background in one of: $background" >&2
     exit 1
 fi
+# Which program answers what apps ask the portal for.
+cp -r "$repo/desktop/portal/." "$out/usr/share/"
 # The words that the keyboard suggests.
 cp "$repo"/desktop/input/pad/{words-en.txt,word-model-en.bin} "$pond/shell/deck/"
 install -D -m 0644 "$repo/desktop/input/pad/words-en.LICENSE.txt" "$out/usr/share/licenses/thor-input/words-en.txt"

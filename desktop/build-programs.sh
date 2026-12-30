@@ -68,7 +68,7 @@ tools=(
     cli11-devel jemalloc-devel libdrm-devel libxcb-devel pam-devel vulkan-headers
     wayland-devel wayland-protocols-devel
     libinput-devel libseat-devel mesa-libgbm-devel pango-devel pipewire-devel libdisplay-info-devel
-    systemd-devel libxkbcommon-devel
+    systemd-devel libxkbcommon-devel polkit-devel
     glib2-devel gtk3-devel gnome-desktop3-devel libbsd-devel
 )
 install_tools "${tools[@]}" || install_tools "${tools[@]}" || install_tools "${tools[@]}" ||
@@ -82,7 +82,7 @@ build_quickshell() {
     patch -sp1 -d "$work/quickshell" <"$repo/desktop/patches/quickshell.patch"
     cmake -G Ninja -S "$work/quickshell" -B "$work/qs" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
         -DDISTRIBUTOR="Thor" -DGIT_REVISION="$QUICKSHELL_COMMIT" -DINSTALL_QML_PREFIX=lib64/qt6/qml \
-        -DCRASH_HANDLER=OFF -DSERVICE_POLKIT=OFF -DHYPRLAND=OFF -DI3=OFF >"$work/qs.log" 2>&1 &&
+        -DCRASH_HANDLER=OFF -DHYPRLAND=OFF -DI3=OFF >"$work/qs.log" 2>&1 &&
         ninja -C "$work/qs" >>"$work/qs.log" 2>&1 || { tail -50 "$work/qs.log"; die "Quickshell did not build"; }
     DESTDIR=$out cmake --install "$work/qs" --strip >/dev/null
     install -D -m 0644 "$work/quickshell/LICENSE" "$out/usr/share/licenses/quickshell/LICENSE"
