@@ -286,8 +286,10 @@ def questions():
     tap(*right)
     ends("and may use it", question, 0, "(uint32 0, @a{sv} {})")
 
-    # Something that only an administrator may do.
-    question = asked("the system asks for the PIN", "pin", "pkexec", "/usr/bin/echo", "done")
+    # Something that only an administrator may do. As on the Thor, it has to belong to the
+    # user's session, which this test itself doesn't.
+    administrator = ["systemd-run", "--user", "-q", "--pipe", "--wait", "pkexec", "/usr/bin/echo", "done"]
+    question = asked("the system asks for the PIN", "pin", *administrator)
     pin("12")
     picture("1-pin")
     pin("34.")
@@ -295,7 +297,7 @@ def questions():
     pin("1205.")
     ends("the right one does", question, 0, "done")
     wait("then the prompt is gone", lambda: "pond-ask" not in layers(TOP), 5)
-    question = asked("it asks again the next time", "pin", "pkexec", "/usr/bin/echo", "done")
+    question = asked("it asks again the next time", "pin", *administrator)
     tap(*alone)
     ends("it can be canceled", question, 126)
 
