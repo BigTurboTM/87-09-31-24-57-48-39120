@@ -76,7 +76,24 @@ private slots:
         touch().press(0, key("e"));
         touch().release(0, key("e"));
         QTRY_COMPARE(typed(), "te");
-        QCOMPARE(text, "h");
+        QTRY_COMPARE(text, "h");
+    }
+
+    // Enter in the search for apps opens one, and the next key is for that one.
+    void enterEndsTheSearch() {
+        KeyReader reader;
+        int entered = 0;
+        connect(&reader, &KeyReader::entered, this, [this, &entered]() {
+            entered++;
+            m_area->setProperty("output", QVariant::fromValue<InputSink *>(&m_output));
+        });
+        m_area->setProperty("output", QVariant::fromValue<InputSink *>(&reader));
+        touch().press(0, key("Enter"));
+        QTRY_COMPARE(entered, 1);
+        touch().release(0, key("Enter"));
+        tap(key("t"));
+        QTRY_COMPARE(typed(), "t");
+        QCOMPARE(entered, 1);
     }
 
     // The name of an app is no text to learn from or to correct.
@@ -366,6 +383,83 @@ private slots:
         QVERIFY(!lit("t"));
     }
 
+    // Between two letters, the word says which one is meant.
+    void betweenTwoLetters() {
+        const auto between = [this](const char *left, const char *right, qreal share) {
+            return (bounds(left).center() * (1 - share) + bounds(right).center() * share).toPoint();
+        };
+        QTRY_VERIFY(!m_area->property("suggestions").toList().isEmpty());
+        tap(key("t"));
+        QTRY_COMPARE(typed(), "t");
+        // A little nearer to J, but no word goes on like that.
+        tap(between("h", "j", 0.54));
+        QTRY_COMPARE(typed(), "th");
+        // The middle of a key is only for its own letter.
+        tap(between("e", "w", 0.15));
+        QTRY_COMPARE(typed(), "the");
+        // A symbol is the one under the finger.
+        sent.clear();
+        const QPoint at = between("h", "j", 0.54);
+        touch().press(0, key("Space"));
+        touch().release(0, key("Space"));
+        tap(key("t"));
+        touch().press(0, at);
+        for (int y = 5; y <= 40; y += 5)
+            touch().move(0, at + QPoint(0, y));
+        touch().release(0, at + QPoint(0, 40));
+        QTRY_VERIFY(pressed().contains(KEY_0));
+        QVERIFY(!pressed().contains(KEY_H) && !pressed().contains(KEY_9));
+    }
+
+    void smallKeyboard() {
+        m_window->resize(392, 252);
+        m_area->setSize(m_window->size());
+        m_area->setProperty("small", true);
+        QVERIFY(m_area->trackpad().isEmpty());
+        // As drawn: every key can be hit, and nothing is outside or on something else.
+        const auto check = [this](int count) {
+            const QVariantList keys = m_area->keys();
+            QCOMPARE(keys.size(), count);
+            QList<QRectF> all;
+            for (const QVariant &key : keys) {
+                const QRectF at = toRect(key.toMap());
+                QVERIFY(QRectF(0, 14, 392, 238).contains(at));
+                QVERIFY(at.width() > 30 && at.height() > 28);
+                for (const QRectF &other : std::as_const(all))
+                    QVERIFY(!at.intersects(other));
+                all.append(at);
+            }
+        };
+        check(35);
+        QVERIFY(bounds("q").width() >= 34 && bounds("q").height() >= 46);
+        QVERIFY(m_area->bar().right() <= 392 - 40 && m_area->bar().bottom() < bounds("q").top());
+        tap(key("t"));
+        tap(key("h"));
+        tap(key("e"));
+        QTRY_COMPARE(typed(), "the");
+        QTRY_VERIFY(!m_area->property("suggestions").toList().isEmpty());
+        // The handle is above the bar.
+        tap(QPoint(100, 6));
+        QCOMPARE(typed(), "the");
+        // A swipe down for a symbol.
+        sent.clear();
+        const QPoint at = key("g");
+        touch().press(0, at);
+        for (int y = 4; y <= 24; y += 4)
+            touch().move(0, at + QPoint(0, y));
+        touch().release(0, at + QPoint(0, 24));
+        QTRY_COMPARE(pressed(), (QList<int>{KEY_LEFTSHIFT, KEY_8}));
+        tap(key("123"));
+        check(41);
+        QVERIFY(m_area->bar().isEmpty());
+        sent.clear();
+        tap(key("Tab"));
+        tap(key("Up"));
+        QCOMPARE(pressed().first(), KEY_TAB);
+        tap(key("abc"));
+        check(35);
+    }
+
     void typingEndsAfterTheLastKey() {
         touch().press(0, key("t"));
         QVERIFY(m_area->typing());
@@ -377,13 +471,30 @@ private slots:
 private:
     QTest::QTouchEventSequence touch() { return QTest::touchEvent(m_window.get(), m_device.get()); }
 
-    QPoint key(const QString &label) const {
+    void tap(QPoint at) {
+        touch().press(0, at);
+        touch().release(0, at);
+    }
+
+    static QRectF toRect(const QVariantMap &map) {
+        return {map["x"].toReal(), map["y"].toReal(), map["width"].toReal(), map["height"].toReal()};
+    }
+    QRectF bounds(const QString &label) const {
         for (const QVariant &key : m_area->keys()) {
             const QVariantMap map = key.toMap();
-            if (map["label"].toString() == (label == "Space" ? QString() : label))
-                return QRectF(map["x"].toReal(), map["y"].toReal(), map["width"].toReal(), map["height"].toReal()).center().toPoint();
+            if (map["label"].toString() == (label == "Space" ? QString() : label == "Up" ? QString(QChar(0x2191)) : label))
+                return toRect(map);
         }
         return {};
+    }
+    QPoint key(const QString &label) const { return bounds(label).center().toPoint(); }
+
+    static QList<int> pressed() {
+        QList<int> codes;
+        for (const auto &[code, down] : std::as_const(sent))
+            if (down)
+                codes.append(code);
+        return codes;
     }
 
     int slot(const QString &label) const {

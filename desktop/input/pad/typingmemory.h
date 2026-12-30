@@ -3,6 +3,7 @@
 #include "learnedwords.h"
 #include "textlearner.h"
 
+#include <QJsonObject>
 #include <QMutex>
 #include <QObject>
 #include <QThreadPool>
@@ -26,6 +27,9 @@ public:
     TypingMemory(const QString& words, const QString& model, const QString& file, QObject* parent = nullptr);
     ~TypingMemory() override;
 
+    // The one that every keyboard with this file uses, so that they know the same words
+    static std::shared_ptr<TypingMemory> shared(const QString& words, const QString& model, const QString& file);
+
     // Takes a moment the first time. Can be called on any thread.
     void load();
     // These are null until load is done
@@ -38,14 +42,22 @@ public:
     // A fix was taken back, and this is the word again
     void undone(const QByteArray& word);
 
-    // Writes the file now if it's due
+    // Whether nothing looks like a mistake in this word
+    bool isKnown(const QByteArray& word) const;
+
+    // What Aim has learned about a keyboard with this name. It is kept in another file beside the words.
+    QJsonObject landings(const QString& name) const { return m_Landings[name].toObject(); }
+    void keepLandings(const QString& name, const QJsonObject& landings);
+
+    // Writes the files now if it's due
     void saveChanges();
 
 private:
     void saveSoon();
-    void save();
+    void startSaving();
+    void save(const QJsonObject& landings);
 
-    const QString m_WordsFile, m_ModelFile, m_File;
+    const QString m_WordsFile, m_ModelFile, m_File, m_LandingsFile;
     std::atomic_bool m_Loaded { false };
     // Only used by whoever loads or saves
     bool m_HasFile = false;
@@ -56,7 +68,9 @@ private:
     std::unique_ptr<LearnedWords> m_Learned;
     std::unique_ptr<WordPredictor> m_Predictor;
 
+    QJsonObject m_Landings;
+
     QTimer m_SaveTimer;
-    // One thread, for the file
+    // One thread, for the files
     QThreadPool m_Worker;
 };

@@ -96,5 +96,5 @@ index 96bd0f7..02b4e9a 100644
 +    }
 +  }
    Variants {
-     model: Quickshell.screens.filter(screen => screen.name === Deck.State.targetName)
-     delegate: Deck.KeyboardEdge {
+     model: Quickshell.screens.filter(screen => Deck.Keyboard.running && screen.name === Deck.State.targetName)
+     delegate: Deck.TopKeyboard {

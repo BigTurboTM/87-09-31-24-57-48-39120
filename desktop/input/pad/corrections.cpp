@@ -3,7 +3,6 @@
 #include "wordfixer.h"
 #include "wordpredictor.h"
 
-
 #include <utility>
 
 // Fixes leave space for the word that is being typed, or for the next one
@@ -25,13 +24,21 @@ static constexpr int k_RefusalShownMs = 2500;
 // So what was typed counts for a short time.
 static constexpr int k_ForgetMs = 8000;
 
-Corrections::Corrections(PadKeyboard* keyboard, TypingMemory* memory, QObject* parent)
+static QByteArray withoutMarks(const QByteArray& word)
+{
+    return word.toLower().replace("'", "");
+}
+
+Corrections::Corrections(PadKeyboard* keyboard, TypingMemory* memory, const QString& name, QObject* parent)
     : QObject(parent),
       m_Keyboard(keyboard),
       m_Memory(memory),
+      m_Name(name),
       m_Learner(&m_Typed, memory)
 {
     m_Worker.setMaxThreadCount(1);
+    m_Aim.read(memory->landings(name));
+    m_Aim.setLanguage([this](const QByteArray& letters) { return chancesOf(letters); });
 
     m_CheckTimer.setSingleShot(true);
     m_CheckTimer.setInterval(k_CheckDelayMs);
@@ -113,14 +120,75 @@ void Corrections::beforeKey(const PadKey* key)
 void Corrections::keyPressed(const PadKey* key)
 {
     if (m_Enabled) {
+        const bool deletes = key == PadKey::get("Bksp");
+        const std::optional<TypedText::Word> before = m_Typed.wordAtCursor();
         m_Typed.onKey(key, m_Keyboard->isShiftDown(), m_Keyboard->isShortcut());
         m_ForgetTimer.start();
+        if (deletes) {
+            m_Aim.deleted();
+        }
+        const std::optional<TypedText::Word> now = m_Typed.wordAtCursor();
+        if (m_Generation != m_Typed.generation() || !now || now->text.isEmpty()) {
+            if (!deletes && before && !before->text.isEmpty()) {
+                finishTaps(before->text);
+            }
+            // Otherwise nothing says what the touches were for
+            m_Aim.takeWord();
+        }
         update();
     }
 }
 
+void Corrections::touched(char letter, QPointF at)
+{
+    if (m_Enabled) {
+        m_Aim.typed(letter, at);
+    }
+}
+
+// A word is over. Its touches were right if it is one, and otherwise a fix may tell.
+void Corrections::finishTaps(const QByteArray& word)
+{
+    const Aim::Taps taps = m_Aim.takeWord();
+    m_UnclearTaps = {};
+    if (taps.taps.isEmpty() || taps.letters() != withoutMarks(word)) {
+        return;
+    }
+    if (m_Memory->isKnown(word)) {
+        learnTaps(taps, word);
+    }
+    else {
+        m_UnclearTaps = taps;
+        m_UnclearWord = word;
+    }
+}
+
+void Corrections::learnTaps(const Aim::Taps& taps, const QByteArray& meant)
+{
+    m_Aim.learn(taps, meant);
+    m_Memory->keepLandings(m_Name, m_Aim.toJson());
+}
+
+void Corrections::forgetTaps()
+{
+    m_Aim.takeWord();
+    m_UnclearTaps = {};
+}
+
+// How likely these letters are next, or nothing if that isn't known
+std::vector<double> Corrections::chancesOf(const QByteArray& letters) const
+{
+    const std::optional<TypedText::Word> typing = m_Typed.wordAtCursor();
+    const WordPredictor* predictor = m_Memory->predictor();
+    if (!m_Enabled || !typing || predictor == nullptr) {
+        return {};
+    }
+    return predictor->nextLetters(m_Typed.sentenceBefore(*typing), typing->text, letters);
+}
+
 void Corrections::keyHeld(const PadKey* key)
 {
+    forgetTaps();
     // Nobody tells how often it was repeated. Backspace may have stopped inside a word.
     m_Typed.reset(key->vk != 0x08);
     update();
@@ -128,6 +196,7 @@ void Corrections::keyHeld(const PadKey* key)
 
 void Corrections::forget()
 {
+    forgetTaps();
     m_Typed.reset(true);
     update();
 }
@@ -164,6 +233,7 @@ void Corrections::update()
         m_Generation = m_Typed.generation();
         m_LearningChecksFailed = 0;
         m_ConfirmedFrom = INT_MAX;
+        m_UnclearTaps = {};
         m_Undo.reset();
         m_Waiting.reset();
     }
@@ -470,9 +540,20 @@ void Corrections::replace(const Offer& offer)
         press(PadKey::get("Right"), after.size());
     }
 
-    if (m_Undo && m_Undo->label == offer.label) {
+    const bool undoes = m_Undo && m_Undo->label == offer.label;
+    if (undoes) {
         m_Memory->undone(offer.fix);
     }
+    if (offer.completes) {
+        const Aim::Taps taps = m_Aim.takeWord();
+        if (!taps.taps.isEmpty() && taps.letters() == withoutMarks(old)) {
+            learnTaps(taps, offer.fix);
+        }
+    }
+    else if (old == m_UnclearWord && !m_UnclearTaps.taps.isEmpty() && !undoes) {
+        learnTaps(m_UnclearTaps, offer.fix);
+    }
+    m_UnclearTaps = {};
     m_Typed.replace(offer.word, offer.fix);
     m_Learner.replaced(offer.word);
     m_AddedSpace = offer.completes;

@@ -37,8 +37,6 @@ PanelWindow {
   // What is below gets the taps while this fades out.
   mask: account.shown ? null : nothing
   Region { id: nothing }
-  // Otherwise it would take the taps on the on-screen keyboard.
-  margins.bottom: Deck.Keyboard.height
 
   onStepChanged: Qt.callLater(focusStep)
   onNetworkChanged: Qt.callLater(focusStep)
@@ -52,8 +50,7 @@ PanelWindow {
   Deck.Ribbon {
     id: ribbon
     width: parent.width
-    // It stays as it is beside the on-screen keyboard.
-    height: root.screen?.height ?? parent.height
+    height: parent.height
     opacity: 0
     readonly property bool wanted: root.account.shown
     onWantedChanged: show()
@@ -91,9 +88,9 @@ PanelWindow {
       id: title
       objectName: "setupTitle"
       anchors.horizontalCenter: parent.horizontalCenter
-      // Higher up where the on-screen keyboard leaves less room.
-      y: root.padHere ? 36 : root.lists ? sheet.height < 400 ? 16 : note.visible ? 36 : 54
-          : root.step === "network" && !root.network ? 178 : Math.max(16, Math.min(112, sheet.height - 214))
+      // Higher up while the keyboard is on this screen.
+      y: root.padHere ? 36 : root.lists ? note.visible ? 36 : 54
+          : root.step === "network" && !root.network ? 178 : Deck.Keyboard.shown ? 64 : 112
       width: Math.min(720, sheet.width - 48); height: 34
       horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
       text: root.title; textFormat: Text.PlainText; elide: Text.ElideRight
