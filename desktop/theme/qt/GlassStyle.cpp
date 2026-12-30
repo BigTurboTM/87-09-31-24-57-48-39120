@@ -437,13 +437,15 @@ private:
     void makeSeeThrough(QWidget *window) {
         window->setAttribute(Qt::WA_TranslucentBackground);
         // Some of KDE's windows exist before they have a style. Without this, they would
-        // stay opaque: it makes Qt create them again when they are shown.
+        // stay opaque. Qt would only create them again to show them, and it never does that
+        // with a dialog of files, which our own window takes the place of.
         if (auto *handle = window->windowHandle();
             handle && handle->handle() && !handle->isVisible() && !handle->format().hasAlpha()) {
             auto format = handle->requestedFormat();
             format.setAlphaBufferSize(8);
             handle->setFormat(format);
             handle->destroy();
+            handle->create();
         }
         window->installEventFilter(this);
     }
