@@ -7,7 +7,8 @@ import "." as Deck
 import ".." as Shell
 
 // The keyboard and trackpad for the top screen, with what it shows reflected
-// between the keys. While looking for an app, the letters type its name instead.
+// between the keys, and a strip for the windows above. While looking for an app, the
+// letters type its name instead.
 Item {
   id: root
   readonly property alias letters: pad.letters
