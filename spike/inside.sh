@@ -29,7 +29,6 @@ cp /repo/rootfs/usr/bin/thor-android /usr/bin/thor-android
 # The image is patched already, but not with this branch's change.
 sed -i 's/^        "com.google.android.gms",$/        "com.google.android.contacts",\n&/' /usr/lib/waydroid/tools/services/user_manager.py
 grep -c google.android.contacts /usr/lib/waydroid/tools/services/user_manager.py
-sed -i 's/^import desktop.*//' /dev/null
 find /usr/lib/waydroid/tools/services/__pycache__ -name 'user_manager*' -delete
 systemctl daemon-reload
 mkdir -p /var/lib/thor; [[ "$(cat /way/kind)" == setup ]] || { (umask 077; echo 1205 >/var/lib/thor/pin); }
