@@ -193,6 +193,13 @@ def start():
     return subprocess.Popen(["/usr/libexec/thor/pond-session"], env=env, stdout=log, stderr=log)
 
 
+def pin(keys):
+    """On the bottom screen, where digits take the place of the letters. "<" is Bksp and "." is Enter."""
+    for key in keys:
+        row, column = divmod("123456789<0.".index(key), 3)
+        touch("bottom", 0.174 + 0.326 * column, 0.443 + 0.1555 * row)
+
+
 def first_setup():
     """The first start asks for a name and a PIN before anything else."""
     # In the layout of the top screen, 853 x 480.
@@ -203,12 +210,6 @@ def first_setup():
         return subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "account", "step"],
                               env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg"},
                               capture_output=True, text=True, check=False).stdout.strip()
-
-    def pin(keys):
-        """On the bottom screen, where digits take the place of the letters. "<" is Bksp and "." is Enter."""
-        for key in keys:
-            row, column = divmod("123456789<0.".index(key), 3)
-            touch("bottom", 0.174 + 0.326 * column, 0.443 + 0.1555 * row)
 
     # The buttons are in the middle: one, or two of them.
     only, second = (426, 435), (470, 435)
@@ -235,6 +236,103 @@ def first_setup():
     wait("the name too, with a letter where the field was tapped",
          lambda: pwd.getpwnam("armada").pw_gecos.lower() == "balex", 1)
     wait("then the desktop is there", lambda: "pond-setup" not in layers(TOP), 5)
+
+
+def questions():
+    """Programs ask in our dialog, and the system for the PIN."""
+    def tap(x, y):
+        touch("top", x / 853, y / 480)
+
+    def says(what):
+        return subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "ask", what],
+                              env=os.environ | {"XDG_CONFIG_DIRS": "/usr/share/pond-interface/xdg"},
+                              capture_output=True, text=True, check=False).stdout.strip()
+
+    def program(*args):
+        return subprocess.Popen(args, stdout=subprocess.PIPE, text=True, env=os.environ | {"SUDO_ASKPASS": "/usr/libexec/thor/askpass"})
+
+    def asked(what, kind, *args):
+        started = program(*args)
+        wait(what, lambda: says("kind") == kind and layers(TOP).get("pond-ask") == "Overlay", 10)
+        # The first moment doesn't count.
+        time.sleep(0.6)
+        return started
+
+    def ends(what, started, code, said=""):
+        wait(what, lambda: started.poll() == code, 10)
+        if started.poll() is None:
+            started.kill()
+        wait("and says so", lambda: started.stdout.read().strip() == said, 1)
+
+    left, right, alone = (354, 272), (498, 272), (426, 288)
+    question = asked("zenity asks in our dialog", "question", "zenity", "--question", "--title", "Close all tabs?",
+                     "--text", "4 tabs are open.", "--ok-label", "Close tabs", "--cancel-label", "Cancel")
+    picture("1-question")
+    tap(*right)
+    ends("the white button is yes", question, 0)
+    question = asked("kdialog too", "question", "kdialog", "--title", "Delete Notes 1.txt?", "--warningcontinuecancel", "It can't be undone.")
+    tap(*left)
+    ends("the other one is no", question, 2)
+    question = asked("a program can end", "question", "zenity", "--question", "--text", "Really?")
+    question.kill()
+    wait("which takes its question away", lambda: "pond-ask" not in layers(TOP), 5)
+    question = asked("it can ask for a text", "text", "zenity", "--entry", "--text", "Pick a name")
+    type_fast("save", 250, 60)
+    # The Enter key.
+    touch("bottom", 0.924, 0.909)
+    wait("the text arrives", lambda: question.poll() == 0 and question.stdout.read().strip().lower() == "save", 5)
+
+    allow = ["gdbus", "call", "--session", "--dest", "org.freedesktop.impl.portal.desktop.thor_questions",
+             "--object-path", "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.impl.portal.Access.AccessDialog",
+             "/org/freedesktop/portal/desktop/request/1", "app", "", "Turn on the microphone?", "An app wants to use it.", "", "{}"]
+    question = asked("apps ask for the microphone there", "question", *allow)
+    picture("1-portal")
+    tap(*right)
+    ends("and may use it", question, 0, "(uint32 0, @a{sv} {})")
+
+    # Something that only an administrator may do. As on the Thor, it has to belong to the
+    # user's session, which this test itself doesn't.
+    administrator = ["systemd-run", "--user", "-q", "--pipe", "--wait", "pkexec", "/usr/bin/echo", "done"]
+    question = asked("the system asks for the PIN", "pin", *administrator)
+    pin("12")
+    wait("and names what asks", lambda: says("text") == "echo", 1)
+    picture("1-pin")
+    pin("34.")
+    wait("a wrong one doesn't count", lambda: says("title") == "Wrong PIN", 10)
+    pin("1205.")
+    ends("the right one does", question, 0, "done")
+    wait("then the prompt is gone", lambda: "pond-ask" not in layers(TOP), 5)
+    question = asked("it asks again the next time", "pin", *administrator)
+    tap(*alone)
+    ends("it can be canceled", question, 126)
+    asked("a program in a terminal asks for the PIN", "pin", "niri", "msg", "action", "spawn", "--", "kitty", "pkexec", "/usr/bin/true")
+    wait("and is named after its window", lambda: says("text") == "Terminal", 1)
+    picture("1-pin-terminal")
+    tap(*alone)
+    wait("the terminal closes", lambda: not windows(), 10)
+
+    screen("bottom", "off")
+    wait("the bottom screen is off", lambda: not lit(BOTTOM), 10)
+    question = asked("sudo asks for the PIN too", "pin", "/usr/libexec/thor/askpass", "PIN: ")
+    picture("1-pin-top")
+    for digit in "1205":
+        row, column = divmod("123456789 0".index(digit), 3)
+        tap(343 + 84 * column, 182 + 54 * row)
+    tap(498, 400)
+    ends("the top screen has the digits then", question, 0, "1205")
+    question = asked("a text can be asked for there too", "text", "zenity", "--entry", "--title", "Name", "--text", "Pick a name for the save.")
+    tap(426, 245)
+    wait("a tap on the field opens the small keyboard", lambda: "pond-top-keyboard" in layers(TOP), 5)
+    time.sleep(0.5)
+    # Its A.
+    tap(497, 340)
+    picture("1-text-top")
+    tap(303, 300)
+    wait("the question is beside it", lambda: question.poll() == 0 and question.stdout.read().strip().lower() == "a", 5)
+    wait("and the keyboard goes too", lambda: "pond-top-keyboard" not in layers(TOP), 5)
+    screen("bottom", "on")
+    wait("the keyboard is back", lambda: lit(BOTTOM) and layers(BOTTOM).get("pond-deck") == "Top", 10)
+    time.sleep(2)
 
 
 def reflection():
@@ -578,6 +676,7 @@ def main():
     wait("the sidebar is only on the top screen", lambda: "pond-sidebar" not in layers(BOTTOM))
     first_setup()
     time.sleep(2)
+    questions()
     picture("1-start")
 
     def playstation():

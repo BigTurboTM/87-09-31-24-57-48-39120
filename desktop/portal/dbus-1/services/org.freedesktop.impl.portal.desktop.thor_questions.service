@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.freedesktop.impl.portal.desktop.thor_questions
+Exec=/usr/libexec/thor/questions portal

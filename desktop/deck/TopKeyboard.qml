@@ -43,7 +43,7 @@ PanelWindow {
   Item {
     id: board
     objectName: "topKeyboard"
-    width: Math.round(392 * root.size)
+    width: Math.round(Deck.Keyboard.width * root.size)
     height: Math.round(252 * root.size)
     opacity: root.shown ? 1 : 0
     enabled: root.shown

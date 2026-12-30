@@ -192,7 +192,7 @@ Singleton {
   readonly property bool panelOpen: shown && view !== ""
   // niri has keys for the overview, but not for a keyboard that a program plays.
   readonly property bool inOverview: Shell.NiriMsg.overviewOpen && !panelOpen && !paletteShown && !Settings.State.opened
-      && !FilePicker.opened
+      && !FilePicker.opened && !Ask.shown
   // Shows what its buttons act on. The first press only shows it.
   property bool guided: false
   signal pressed(int code)
@@ -213,7 +213,8 @@ Singleton {
     onButton: (code, pressed) => VirtualInput.button(code, pressed)
     onMoved: (dx, dy) => VirtualInput.move(dx, dy)
     onScrolled: (dx, dy) => {
-      if (FilePicker.opened) FilePicker.turned(dy);
+      if (Ask.shown) root.turned(dy);
+      else if (FilePicker.opened) FilePicker.turned(dy);
       else if (root.shown && root.view === "apps" || Settings.State.opened || Account.shown) root.turned(dy);
       else VirtualInput.scrollFocused(dx, dy);
     }
@@ -278,7 +279,11 @@ Singleton {
   }
 
   function padAsked(what) {
-    // Nothing else opens over the setup.
+    // Nothing else opens over a question or the setup.
+    if (Ask.shown) {
+      if (what === "back" || what === "close") Ask.leave();
+      return;
+    }
     if (Account.shown) {
       if (what === "back") Account.back();
       return;
