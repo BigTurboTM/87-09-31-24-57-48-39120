@@ -18,13 +18,17 @@ PAGE = b"""<!doctype html><meta name=viewport content="width=device-width"><titl
 <style>body{margin:0;height:4000px;background:#fff}#t,#f{position:fixed;top:0;width:50%;height:45%;box-sizing:border-box}
 #t{left:0}#f{right:0;background:#ddd}a{position:fixed;top:55%;left:0;width:50%;height:25%;font-size:28px}</style>
 <textarea id=t></textarea><input type=file id=f><a href="/second">A link</a>
+<button id=b style="position:fixed;top:55%;right:0;width:50%;height:15%">Save</button>
 <script>const s=()=>{document.title=`${location.pathname} ${scrollY>0?'down':'up'} [${t.value}]`};
-onscroll=t.oninput=onpageshow=s;s()</script>"""
+onscroll=t.oninput=onpageshow=s;s();
+f.onchange=()=>{document.title='chosen '+f.files[0].name};
+b.onclick=async()=>{const file=await (await showSaveFilePicker({suggestedName:'Kiwi.txt'})).createWritable();
+await file.write('kiwi');await file.close();document.title='saved'}</script>"""
 loads = []
 PROFILE = HOME / ".config/net.imput.helium/Default/Preferences"
 # On the page, as parts of the top screen.
 TABS, FIRST_TAB, SECOND_TAB = (0.921, 0.056), (0.324, 0.3), (0.584, 0.3)
-FIELD, FILE, LINK, EMPTY = (0.35, 0.35), (0.75, 0.35), (0.3, 0.68), (0.8, 0.8)
+FIELD, FILE, LINK, SAVE = (0.35, 0.35), (0.75, 0.35), (0.3, 0.68), (0.75, 0.65)
 
 
 class Page(http.server.BaseHTTPRequestHandler):
@@ -127,13 +131,25 @@ def main():
     touch("top", 0.35, 0.85, 0.95, 0.85, 0.4, pause=2)
     wait("a swipe to the right goes to the page before", lambda: title().startswith("/ "), 5)
 
-    before = {w["id"] for w in windows()}
-    touch("top", *FILE, pause=3)
-    picker = wait("choosing a file opens the system's picker", lambda: [w for w in windows() if w["id"] not in before], 10)
-    if picker:
-        print("      it is", picker[0]["app_id"], picker[0]["title"], flush=True)
-        subprocess.run(["niri", "msg", "action", "close-window", "--id", str(picker[0]["id"])], check=False)
-        time.sleep(1)
+    # In our own window, see choose_files() in desktop.py for the places. Letters search the folder.
+    for folder in (HOME, *(item for item in HOME.iterdir() if item.is_dir() and not item.name.startswith("."))):
+        (folder / "zest.txt").write_text("x\n")
+    touch("top", *FILE, pause=1)
+    wait("a page asks for a file in our window", lambda: "pond-files" in layers(TOP), 20)
+    time.sleep(1)
+    for letter in "zes":
+        key(letter)
+    picture("browser-5-open")
+    touch("top", 560 / 853, 122 / 480)
+    wait("a tap chooses it", lambda: "zest.txt" in title(), 10)
+    wait("and the window closes", lambda: "pond-files" not in layers(TOP), 5)
+    touch("top", *SAVE, pause=1)
+    wait("a page asks where to save in our window", lambda: "pond-files" in layers(TOP), 20)
+    time.sleep(1)
+    picture("browser-6-save")
+    touch("top", 700 / 853, 72 / 480)
+    wait("a tap saves it", lambda: "saved" in title(), 10)
+    wait("and the file is there", lambda: any(path.read_text() == "kiwi" for path in HOME.rglob("Kiwi.txt")), 5)
     picture("browser-4-used")
 
     settings = json.loads(PROFILE.read_text())["helium"]["browser"]

@@ -36,8 +36,8 @@ Deck.Plate {
     x: 8
     y: 8
     width: parent.width - 16
-    height: 38
-    radius: 10
+    height: Shell.Look.rowHeight
+    radius: Shell.Look.rowRadius
     color: press.pressed ? Shell.PanelStyle.drawerHover : Shell.PanelStyle.controlHover
     Accessible.role: Accessible.Button
     Accessible.name: "Search apps"
@@ -58,7 +58,7 @@ Deck.Plate {
       text: "Search apps"
       color: Shell.Theme.colors.secondText
       font.family: Shell.Theme.fontFamily
-      font.pixelSize: 15
+      font.pixelSize: Shell.Look.textSize
     }
     Deck.Ring { visible: Deck.State.guided && root.at < 0 }
     MouseArea {

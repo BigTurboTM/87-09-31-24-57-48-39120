@@ -91,7 +91,7 @@ jobs:
           git -C "$RUNNER_TEMP/armada" fetch -q --depth 1 https://github.com/armada-os/armada "$REVISION"
           git -C "$RUNNER_TEMP/armada" checkout -q FETCH_HEAD
 
-      - name: Build the stick and touch drivers and fetch Armada's image
+      - name: Build the drivers and the startup picture, and fetch Armada's image
         timeout-minutes: 20
         if: steps.base.outputs.build == 'true'
         env:
@@ -115,13 +115,14 @@ jobs:
                   timeout 150 sudo podman exec builder dnf -yq install \
                       gcc binutils make bc bison flex openssl-devel elfutils-libelf-devel dwarves \
                       zstd xz cpio patch curl perl-interpreter python3 findutils diffutils gawk grep \
-                      sed coreutils hostname gzip tar kmod >"$RUNNER_TEMP/dnf.log" 2>&1; then
+                      sed coreutils hostname gzip tar kmod libX11-devel libdrm-devel >"$RUNNER_TEMP/dnf.log" 2>&1; then
                   break
               fi
               echo "::warning::Preparing the compiler failed or stalled (try $try of 3)."
               tail -5 "$RUNNER_TEMP/dnf.log" 2>/dev/null || true
               [[ $try != 3 ]]
           done
+          sudo podman exec builder /repo/startup/build.sh /armada /out
           sudo podman exec builder /repo/driver/build.sh /armada /out
           sudo podman rm -f builder >/dev/null
           wait "$pull" || { cat "$RUNNER_TEMP/pull.log"; exit 1; }
@@ -133,7 +134,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/programs.tar
-          key: programs-${{ steps.base.outputs.digest }}-${{ hashFiles('desktop/build-programs.sh', 'desktop/versions.env', 'desktop/patches/niri*.patch', 'desktop/patches/quickshell.patch', 'desktop/input/**', 'desktop/android/**') }}
+          key: programs-${{ steps.base.outputs.digest }}-${{ hashFiles('desktop/build-programs.sh', 'desktop/versions.env', 'desktop/patches/niri*.patch', 'desktop/patches/quickshell.patch', 'desktop/input/**', 'desktop/files/**', 'desktop/android/**') }}
 
       - name: Build the desktop's programs
         if: steps.base.outputs.build == 'true' && steps.programs.outputs.cache-hit != 'true'

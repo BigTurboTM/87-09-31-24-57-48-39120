@@ -186,7 +186,6 @@ class ScreenTest(Case):
                 *power-on) rm -f "off-$3" ;;
             esac""")
         self.put("focused", "DSI-1\n")
-        self.script("bin/gsettings", f'echo "$4" >{self.root}/keyboard')
         self.script("bin/logger", "")
         self.script("bin/qs", f'echo "$@" >>{self.root}/shell; [[ ! -e {self.root}/crashed ]]')
         self.env = {"PATH": f"{self.root}/bin:{os.environ['PATH']}", "XDG_RUNTIME_DIR": str(self.root),
@@ -209,10 +208,8 @@ class ScreenTest(Case):
         self.assertEqual(self.saved(), {"top": True, "bottom": False})
         self.assertEqual(self.screen().stdout, "top on\nbottom off\n")
         self.assertIn("msg action focus-monitor DSI-2", (self.root / "log").read_text())
-        self.assertEqual((self.root / "keyboard").read_text(), "DSI-2\n")
         self.assertEqual(self.screen("bottom", "on").returncode, 0)
         self.assertEqual(self.saved(), {"top": True, "bottom": True})
-        self.assertEqual((self.root / "keyboard").read_text(), "DSI-1\n")
 
     def test_one_always_stays_on(self):
         for first, second in (("top", "bottom"), ("bottom", "top")):

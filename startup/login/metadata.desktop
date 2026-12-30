@@ -1,0 +1,6 @@
+[SddmGreeterTheme]
+Name=Thor
+Type=sddm-theme
+MainScript=Main.qml
+Theme-API=2.0
+QtVersion=6

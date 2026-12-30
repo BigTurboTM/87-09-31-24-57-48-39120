@@ -15,7 +15,7 @@ git init -q "$work"
 cd "$work"
 git fetch -q --depth 1 https://github.com/bflycomputer/pond-interface "$POND_COMMIT"
 git checkout -q FETCH_HEAD
-git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones,pond-wallpapers}.patch
+git apply "$repo"/desktop/patches/{pond,pond-glass,pond-screenshot,pond-palette,pond-updates,pond-bottom,pond-dock,pond-android,pond-setup,pond-about,pond-headphones,pond-wallpapers,pond-look,pond-files}.patch
 
 find . -name __pycache__ -prune -exec rm -r {} +
 rm wallpaper/included/*.jpg
@@ -42,25 +42,28 @@ cp "$repo/desktop/wallpapers/catalog.json" "$pond/wallpaper/"
     exit 1
 }
 cp "$repo/desktop/game-mode.qml" "$pond/shell/"
-# Our theme, for the shell, the terminal, KDE's apps and GTK's.
+# Our theme, for the shell, the terminal, KDE's apps and GTK's. Look.qml has the values they share.
 theme=$repo/desktop/theme
+cp "$theme/Look.qml" "$pond/shell/"
 cp "$theme/Glass.qml" "$pond/shell/themes/"
 cp -r "$theme/icons" "$pond/shell/assets/glass"
-cp "$theme/kitty.conf" "$pond/config/kitty/current-theme.conf"
+python3 -I "$theme/fill.py" "$theme/kitty.conf" >"$pond/config/kitty/current-theme.conf"
 install -D -m 0644 "$theme/90-thor.gschema.override" -t "$out/usr/share/glib-2.0/schemas"
 # KDE's icon loader crashes the shell if two threads use it, so only ordinary pictures may load in the background.
 background=$(cd "$pond/shell" && grep -rlE 'asynchronous: *true' --include='*.qml' . | sed 's,^\./,,' | sort | xargs)
-if [[ $background != "media/Player.qml settings/appearance/WallpaperTile.qml" ]]; then
+if [[ $background != "deck/FileIcon.qml media/Player.qml settings/appearance/WallpaperTile.qml" ]]; then
     echo "ERROR: icons may load in the background in one of: $background" >&2
     exit 1
 fi
+# Which program answers what apps ask the portal for.
+cp -r "$repo/desktop/portal/." "$out/usr/share/"
 # The words that the keyboard suggests.
 cp "$repo"/desktop/input/pad/{words-en.txt,word-model-en.bin} "$pond/shell/deck/"
 install -D -m 0644 "$repo/desktop/input/pad/words-en.LICENSE.txt" "$out/usr/share/licenses/thor-input/words-en.txt"
 mkdir -p "$pond/xdg/quickshell"
 ln -s ../../shell "$pond/xdg/quickshell/pond-shell"
 # Also says which terminal Dolphin and other programs open.
-cp "$theme/kdeglobals" "$pond/xdg/"
+python3 -I "$theme/fill.py" "$theme/kdeglobals" >"$pond/xdg/kdeglobals"
 echo kitty.desktop >"$pond/xdg/xdg-terminals.list"
 # Helium opens web pages. One line for each kind keeps Dolphin's choices for the rest.
 printf '[Default Applications]\n' >"$pond/xdg/mimeapps.list"

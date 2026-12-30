@@ -55,6 +55,19 @@ public:
         return (1 - m_OwnWeight) * chance + m_OwnWeight * ownChance;
     }
 
+    // How likely any word with this start is. All shares are sums, so they can be added up group by group.
+    double chanceOfStart(const QByteArray& start) const
+    {
+        const int from = model.placeOf(start), to = model.placeOf(start + '~');
+        const double anywhere = model.shareOfPlaces(from, to);
+        const double chance = model.shareOfPlaces(afterTwo, from, to, model.shareOfPlaces(afterOne, from, to, anywhere));
+        if (m_OwnWeight == 0) {
+            return chance;
+        }
+        const double ownChance = shareOfStart(ownAfterTwo, start, shareOfStart(ownAfterOne, start, shareOfStart(&own, start, anywhere)));
+        return (1 - m_OwnWeight) * chance + m_OwnWeight * ownChance;
+    }
+
     const WordModel& model;
     const LearnedWords::Followers& own;
     int afterOne = WordModel::k_Unknown, afterTwo = WordModel::k_Unknown;
@@ -73,6 +86,21 @@ private:
         }
         const int different = group->counts.size();
         return (group->counts.value(word) + different * otherwise) / (group->total + different);
+    }
+
+    static double shareOfStart(const LearnedWords::Followers* group, const QByteArray& start, double otherwise)
+    {
+        if (group == nullptr || group->counts.isEmpty()) {
+            return otherwise;
+        }
+        int count = 0;
+        for (auto it = group->counts.cbegin(); it != group->counts.cend(); ++it) {
+            if (it.key().startsWith(start)) {
+                count += it.value();
+            }
+        }
+        const int different = group->counts.size();
+        return (count + different * otherwise) / (group->total + different);
     }
 
     double m_OwnWeight;
@@ -152,6 +180,20 @@ std::vector<double> WordPredictor::chances(const std::optional<Words>& before, c
     std::vector<double> result;
     for (const QByteArray& word : words) {
         result.push_back(std::log(place.chance(word, m_Model->find(word))));
+    }
+    return result;
+}
+
+std::vector<double> WordPredictor::nextLetters(const std::optional<Words>& before, const QByteArray& start,
+                                               const QByteArray& letters) const
+{
+    const QByteArray prefix = start.toLower();
+    QMutexLocker lock(m_Learned->mutex());
+    const Place place(*m_Model, *m_Learned, before);
+    const double all = place.chanceOfStart(prefix);
+    std::vector<double> result;
+    for (int i = 0; all > 0 && i < letters.size(); i++) {
+        result.push_back(place.chanceOfStart(prefix + letters.at(i)) / all);
     }
     return result;
 }

@@ -8,8 +8,8 @@ export HOME XDG_RUNTIME_DIR
 HOME=$(mktemp -d)
 XDG_RUNTIME_DIR=$HOME
 
-for file in /usr/bin/{niri,quickshell,xwayland-satellite,wheekboard,fastfetch} \
-    /usr/lib64/qt6/qml/Thor/Input/*.so /usr/lib64/qt6/qml/Pond/System/*.so /usr/lib64/qt6/qml/Pond/Screenshot/Native/*.so; do
+for file in /usr/bin/{niri,quickshell,xwayland-satellite,fastfetch} \
+    /usr/lib64/qt6/qml/Thor/{Input,Files}/*.so /usr/lib64/qt6/qml/Pond/System/*.so /usr/lib64/qt6/qml/Pond/Screenshot/Native/*.so; do
     # A missing library or a newer symbol version than the image has.
     problems=$(ldd -r "$file" 2>&1 | grep -E 'not found|undefined symbol' || true)
     [[ -z "$problems" ]] || { echo "$file: $problems" >&2; broken=1; }

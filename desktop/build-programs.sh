@@ -25,9 +25,6 @@ fetch() { # <url> <commit> <directory>
 # layer. Anything that is already in the image must therefore not appear here.
 unpack_packages() {
     local packages=(niri jemalloc xwayland-satellite fastfetch grim)
-
-    # Only needed by the on-screen keyboard, which newer Armada releases have.
-    [[ -x /usr/bin/wheekboard ]] || packages+=(gnome-desktop3)
     mkdir "$work/rpms"
     dnf5 -yq download --resolve --setopt=install_weak_deps=False --destdir "$work/rpms" \
         --arch=aarch64 --arch=noarch --disable-repo='terra*' \
@@ -62,14 +59,14 @@ qt=$(rpm -q --qf '%{version} ' qt6-qtbase qt6-qtdeclarative)
 mapfile -t qt_packages < <(rpm -qa --qf '%{name}\n' 'qt6-*' | sort -u)
 dnf5 -yq versionlock add "${qt_packages[@]}" >/dev/null
 tools=(
-    cargo clang lld cmake gcc-c++ meson ninja-build git-core patch pkgconf-pkg-config binutils ImageMagick
+    cargo clang lld cmake gcc-c++ ninja-build git-core patch pkgconf-pkg-config binutils ImageMagick
     qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtdeclarative-private-devel
     qt6-qtshadertools-devel qt6-qtsvg-devel qt6-qtwayland-devel spirv-tools kf6-networkmanager-qt-devel
     cli11-devel jemalloc-devel libdrm-devel libxcb-devel pam-devel vulkan-headers
     wayland-devel wayland-protocols-devel
-    libinput-devel libseat-devel mesa-libgbm-devel pango-devel pipewire-devel libdisplay-info-devel
+    libinput-devel libseat-devel mesa-libgbm-devel cairo-gobject-devel pango-devel pipewire-devel libdisplay-info-devel
     systemd-devel libxkbcommon-devel
-    glib2-devel gtk3-devel gnome-desktop3-devel libbsd-devel
+    glib2-devel
 )
 install_tools "${tools[@]}" || install_tools "${tools[@]}" || install_tools "${tools[@]}" ||
     { tail -50 "$work/dnf.log"; die "could not install the build tools"; }
@@ -92,28 +89,10 @@ build_quickshell() {
 build_niri() {
     fetch https://github.com/niri-wm/niri "$NIRI_COMMIT" "$work/niri"
     cd "$work/niri"
-    cat "$repo"/desktop/patches/{niri,niri-glass,niri-android,niri-prompt,niri-cursor,niri-tap,niri-dock,niri-touch,niri-fingers,niri-glass-bars}.patch | patch -sp1
+    cat "$repo"/desktop/patches/{niri,niri-glass,niri-android,niri-prompt,niri-cursor,niri-tap,niri-dock,niri-touch,niri-fingers,niri-slots,niri-glass-bars}.patch | patch -sp1
     NIRI_BUILD_VERSION_STRING="${NIRI_TAG#v} (Thor)" cargo build -q --release --locked
     mkdir -p "$out/usr/bin"
     strip -o "$out/usr/bin/niri" target/release/niri
-}
-
-# --- On-screen keyboard, until Armada ships it ---
-build_wheekboard() {
-    if [[ -x /usr/bin/wheekboard ]]; then
-        echo "Armada has Wheekboard, using it"
-        return
-    fi
-    cd "$work"
-    curl -fsSL --retry 3 -o wheekboard.tar.gz \
-        "https://gitlab.com/CalcProgrammer1/wheekboard/-/archive/$WHEEKBOARD_COMMIT/wheekboard-$WHEEKBOARD_COMMIT.tar.gz"
-    echo "$WHEEKBOARD_SHA256  wheekboard.tar.gz" | sha256sum -c -
-    tar -xf wheekboard.tar.gz
-    meson setup --prefix=/usr --libdir=lib64 --buildtype=release wheekboard "wheekboard-$WHEEKBOARD_COMMIT" >/dev/null
-    # Meson leaves this out, and then newer versions of its libraries are picked, or none if one was withdrawn.
-    cp "wheekboard-$WHEEKBOARD_COMMIT/Cargo.lock" wheekboard/
-    ninja -C wheekboard >/dev/null
-    DESTDIR=$out meson install -C wheekboard --no-rebuild >/dev/null
 }
 
 # --- kitty, Pond's terminal ---
@@ -171,12 +150,24 @@ build_input() {
     cmake -S "$repo/desktop/input" -B "$work/input" -DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON >/dev/null
     cmake --build "$work/input" -j"$(nproc)" >/dev/null
     local test
-    for test in pad_test area_test gamepad_test; do
+    for test in pad_test area_test gamepad_test touches_test; do
         QT_QPA_PLATFORM=offscreen "$work/input/$test" >"$work/pad.log" 2>&1 || { cat "$work/pad.log"; die "the keyboard's tests failed"; }
     done
     mkdir -p "$qml"
     cp -r "$work/input/Thor/Input" "$qml/Input"
     find "$work/input" -maxdepth 1 -name 'libthor_input.so*' -exec cp -a -t "$qml/Input" {} +
+}
+
+# --- The file picker's list of files, and its place in the desktop portal ---
+build_files() {
+    local qml=$out/usr/lib64/qt6/qml/Thor
+
+    cmake -S "$repo/desktop/files" -B "$work/files" -DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON >/dev/null
+    cmake --build "$work/files" -j"$(nproc)" >/dev/null
+    QT_QPA_PLATFORM=offscreen "$work/files/files_test" >"$work/files.log" 2>&1 || { cat "$work/files.log"; die "the file picker's tests failed"; }
+    mkdir -p "$qml"
+    cp -r "$work/files/Thor/Files" "$qml/Files"
+    find "$work/files" -maxdepth 1 -name 'libthor_files.so*' -exec cp -a -t "$qml/Files" {} +
 }
 
 # --- Android's own prompts ---
@@ -209,9 +200,9 @@ fetch_fonts() {
 
 fetch_fonts
 add_kitty
-build_wheekboard
 build_pond
 build_input
+build_files
 build_android
 build_quickshell
 build_niri

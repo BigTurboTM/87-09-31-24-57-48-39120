@@ -37,8 +37,6 @@ PanelWindow {
   // What is below gets the taps while this fades out.
   mask: account.shown ? null : nothing
   Region { id: nothing }
-  // Otherwise it would take the taps on the on-screen keyboard.
-  margins.bottom: Deck.Keyboard.height
 
   onStepChanged: Qt.callLater(focusStep)
   onNetworkChanged: Qt.callLater(focusStep)
@@ -52,8 +50,7 @@ PanelWindow {
   Deck.Ribbon {
     id: ribbon
     width: parent.width
-    // It stays as it is beside the on-screen keyboard.
-    height: root.screen?.height ?? parent.height
+    height: parent.height
     opacity: 0
     readonly property bool wanted: root.account.shown
     onWantedChanged: show()
@@ -91,9 +88,9 @@ PanelWindow {
       id: title
       objectName: "setupTitle"
       anchors.horizontalCenter: parent.horizontalCenter
-      // Higher up where the on-screen keyboard leaves less room.
-      y: root.padHere ? 36 : root.lists ? sheet.height < 400 ? 16 : note.visible ? 36 : 54
-          : root.step === "network" && !root.network ? 178 : Math.max(16, Math.min(112, sheet.height - 214))
+      // Higher up while the keyboard is on this screen.
+      y: root.padHere ? 36 : root.lists ? note.visible ? 36 : 54
+          : root.step === "network" && !root.network ? 178 : Deck.Keyboard.shown ? 64 : 112
       width: Math.min(720, sheet.width - 48); height: 34
       horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
       text: root.title; textFormat: Text.PlainText; elide: Text.ElideRight
@@ -111,7 +108,7 @@ PanelWindow {
       visible: text !== ""
       text: error || (root.step === "pin" ? `${root.account.least} to ${root.account.most} digits` : "")
       color: error ? Shell.Theme.colors.errorText : Qt.rgba(1, 1, 1, 0.86)
-      font.family: Shell.Theme.fontFamily; font.weight: error ? Font.Medium : Font.Normal; font.pixelSize: 15
+      font.family: Shell.Theme.fontFamily; font.weight: error ? Font.Medium : Font.Normal; font.pixelSize: Shell.Look.textSize
     }
 
     Loader {
@@ -325,7 +322,7 @@ PanelWindow {
           activeFocusOnTab: true
           color: "white"
           selectionColor: Shell.PanelStyle.accentText
-          font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 15
+          font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: Shell.Look.textSize
           inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
           onAccepted: if (parent.parent.query && parent.parent.rows.length) root.account.setZone(parent.parent.rows[0].id)
         }
@@ -363,8 +360,8 @@ PanelWindow {
       x: 18; y: 6; height: 42; verticalAlignment: Text.AlignVCenter
       visible: !list.count && !card.head
       text: card.hint
-      color: "#E0E2E6"
-      font.family: Shell.Theme.fontFamily; font.pixelSize: 15
+      color: Shell.Look.secondOnGlass
+      font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.textSize
     }
   }
   component Line: Rectangle {
@@ -387,14 +384,14 @@ PanelWindow {
       width: note.x - x - 8; anchors.verticalCenter: parent.verticalCenter
       text: line.label; textFormat: Text.PlainText; elide: Text.ElideRight
       color: "white"
-      font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: 15
+      font.family: Shell.Theme.fontFamily; font.weight: Font.Medium; font.pixelSize: Shell.Look.textSize
     }
     Text {
       id: note
       x: parent.width - width - 12; anchors.verticalCenter: parent.verticalCenter
       text: line.note
-      color: "#E0E2E6"
-      font.family: Shell.Theme.fontFamily; font.pixelSize: 13
+      color: Shell.Look.secondOnGlass
+      font.family: Shell.Theme.fontFamily; font.pixelSize: Shell.Look.secondSize
     }
     MouseArea { id: press; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: line.tap() }
   }

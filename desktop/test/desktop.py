@@ -314,6 +314,42 @@ def screenshots():
     wait("the bottom screen is back", lambda: layers(BOTTOM).get("pond-deck") == "Top", 10)
 
 
+def login():
+    """The login screen, as SDDM's own test mode shows it, and the startup picture."""
+    greeter = subprocess.Popen(["sddm-greeter-qt6", "--test-mode", "--theme", "/usr/share/sddm/themes/thor"],
+                               env=os.environ | {"LIBGL_ALWAYS_SOFTWARE": "1"},
+                               stdout=open(RESULTS / "login.log", "w", encoding="utf-8"), stderr=subprocess.STDOUT)
+    window = lambda: [w for w in windows() if w["pid"] == greeter.pid]
+    if wait("the login screen opens", window, 30):
+        # It opens one for each screen, in any order. Only the one in use is on top.
+        login = str(window()[0]["id"])
+        for action in ("focus-window", "fullscreen-window"):
+            subprocess.run(["niri", "msg", "action", action, "--id", login], check=False)
+        time.sleep(3)
+        # 1, 2, delete, 0
+        for x, y in ((342, 159), (427, 159), (511, 321), (427, 321)):
+            touch("top", x / 853, y / 480)
+
+        def dots():
+            shot = subprocess.run(["grim", "-t", "png", "-o", TOP, "-"], capture_output=True, check=True).stdout
+            image = QImage.fromData(shot)
+            return [image.pixelColor(round((387.7 + 26 * n) * 2.25), round(111 * 2.25)).lightness() > 200 for n in range(4)]
+
+        wait("its digits work by touch", lambda: dots() == [True, True, False, False], 5)
+        picture("9-login")
+    greeter.terminate()
+    wait("the login screen closes", lambda: not window(), 10)
+    status = RESULTS / "splash-status"
+    status.write_text("Installing the update. Leave the Thor on.\n", encoding="utf-8")
+    out = RESULTS / "startup.ppm"
+    subprocess.run(["/usr/libexec/armada/armada-splash", "--backend", "ppm", "--width", "1920", "--height", "1080",
+                    "--status", status, "--font", "/usr/share/armada/splash/font.ttf", "--out", out], check=False)
+    startup = QImage(str(out))
+    startup.save(str(RESULTS / "9-startup.jpg"))
+    out.unlink(missing_ok=True)
+    wait("the startup picture has the ribbon", lambda: startup.width() == 1920 and startup.pixelColor(1900, 1060).lightness() > 50, 1)
+
+
 def updates():
     """An update is announced, and Settings leads to it."""
     root, tools = HOME / "update-root", HOME / "update-tools"
@@ -350,6 +386,80 @@ def open_files():
         subprocess.run(["niri", "msg", "action", "spawn", "--", "kde-open", str(HOME / name)],
                        check=False, stdout=subprocess.DEVNULL)
         wait(f"{name} opens in {app}", lambda a=app: a in [w["app_id"] for w in windows()], 40)
+
+
+def choose_files():
+    """Programs ask for files in our own window, whichever toolkit they use."""
+    fruit = HOME / "Fruit"
+    fruit.mkdir()
+    (fruit / "Basket").mkdir()
+    for age, name in enumerate(("Apple.txt", "Pear.txt", "Plum.txt")):
+        (fruit / name).write_text("x\n")
+        os.utime(fruit / name, (time.time() - 60 * (age + 1),) * 2)
+    out = RESULTS / "chosen"
+    key = lambda code: pad(1, code, 1)
+    enter, escape, up, down, back = 0x130, 0x131, 0x220, 0x221, 0x116
+
+    def ask(*command):
+        out.unlink(missing_ok=True)
+        subprocess.run(["niri", "msg", "action", "spawn", "--", "sh", "-c", f'"$@" >{out}.new; echo "exit $?" >>{out}.new; mv {out}.new {out}', "ask", *command],
+                       check=False, stdout=subprocess.DEVNULL)
+        shown = wait(f"{command[0]} asks in our window", lambda: "pond-files" in layers(TOP), 20)
+        time.sleep(1)
+        return shown
+
+    def answer(what, *lines):
+        wait(what, lambda: out.exists() and out.read_text().split("\n")[:-1] == list(lines), 10)
+        if out.exists():
+            print("      it got", out.read_text().split("\n"), flush=True)
+        wait("the window closes", lambda: "pond-files" not in layers(TOP), 5)
+        time.sleep(0.5)
+
+    # In units of the top screen. Rows are 44 apart, folders first.
+    tap = lambda x, y: touch("top", x / 853, y / 480)
+    row = lambda n: (560, 122 + 44 * n)
+
+    # By touch, also with a thumb on the trackpad.
+    ask("kdialog", "--getopenfilename", str(fruit))
+    picture("9-choose")
+    rest(3)
+    tap(*row(2))
+    answer("a tap chooses a file", str(fruit / "Pear.txt"), "exit 0")
+    time.sleep(2)
+
+    # Several, with the controller: the first press only shows where it is.
+    ask("kdialog", "--getopenfilename", str(fruit), "--multiple", "--separate-output")
+    for code in (down, down, enter, down, down, enter):
+        key(code)
+    picture("9-several")
+    for code in (up, up, up, up, enter):
+        key(code)
+    answer("the controller chooses several files", str(fruit / "Apple.txt"), str(fruit / "Plum.txt"), "exit 0")
+
+    # Another name from our keyboard, in a folder below.
+    ask("kdialog", "--getsavefilename", str(fruit / "Fig.txt"))
+    tap(560, 122 + 48)
+    tap(560, 122)
+    type_fast("kiwi", 160, 60)
+    picture("9-save")
+    tap(700, 72)
+    answer("a file can be saved", str(fruit / "Basket/kiwi.txt"), "exit 0")
+
+    # A name that is taken.
+    ask("kdialog", "--getsavefilename", str(fruit / "Plum.txt"))
+    tap(700, 72)
+    picture("9-replace")
+    key(back)
+    key(escape)
+    answer("Back and B leave without an answer", "exit 1")
+    ask("kdialog", "--getexistingdirectory", str(fruit))
+    tap(*row(0))
+    tap(700, 72)
+    answer("a folder can be chosen", str(fruit / "Basket"), "exit 0")
+    # GTK 4.
+    ask("zenity", "--file-selection")
+    key(back)
+    answer("zenity hears that nothing was chosen", "exit 1")
 
 
 def game_keyboard():
@@ -871,11 +981,11 @@ def main():
     wait("an app can start there", lambda: len(on_bottom()) == 5, 30)
     time.sleep(3)
     touch("bottom", 0.6, 0.3)
-    wait("it gets a keyboard that opens for text", lambda: "osk" in layers(BOTTOM))
+    wait("it gets a keyboard that opens for text", lambda: "pond-top-keyboard" in layers(BOTTOM))
     picture("4-one-screen")
     subprocess.run(["niri", "msg", "output", TOP, "on"], check=False)
     wait("once the top screen is back, all windows go there", lambda: len(windows()) == 5 and not on_bottom())
-    wait("and the keyboard is back", lambda: layers(BOTTOM).get("pond-deck") == "Top" and "osk" not in layers(BOTTOM))
+    wait("and the keyboard is back", lambda: layers(BOTTOM).get("pond-deck") == "Top" and "pond-top-keyboard" not in layers(BOTTOM))
     wait("the sidebar is back on top", lambda: "pond-sidebar" in layers(TOP) and "pond-sidebar" not in layers(BOTTOM))
     picture("4-both-again")
     subprocess.run(["niri", "msg", "action", "spawn", "--", "kitty"], check=False)
@@ -932,26 +1042,38 @@ def main():
     wait("touching the one that is off wakes nothing", lambda: not lit(TOP) and not lit(BOTTOM), 1)
     touch("top", 0.6, 0.5)
     wait("only the other one comes back", lambda: lit(TOP) and not lit(BOTTOM), 3)
-    # Wheekboard, which stands in for our keyboard. A terminal always has a text field in use.
+    # The small keyboard on the top screen. A terminal always has a text field in use.
+    def small(x, y, left=453, top=220):
+        """A place on it, at the lower right of the top screen, which is 853 x 480."""
+        return (left + x) / 853, (top + y) / 480
+
+    def on_top():
+        return "pond-top-keyboard" in layers(TOP)
+
     subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
     time.sleep(3)
-    wait("no keyboard covers the top screen by itself", lambda: "osk" not in layers(TOP), 1)
+    wait("no keyboard covers the top screen by itself", lambda: not on_top(), 1)
     touch("top", 0.6, 0.2, 0.6, 0.4)
     time.sleep(1)
-    wait("nor after a swipe", lambda: "osk" not in layers(TOP), 1)
+    wait("nor after a swipe", lambda: not on_top(), 1)
     touch("top", 0.6, 0.3)
-    wait("a tap in a text field brings it", lambda: "osk" in layers(TOP), 5)
+    wait("a tap in a text field brings it", on_top, 5)
     time.sleep(2)
-    wait("and it stays", lambda: "osk" in layers(TOP), 1)
+    wait("and it stays", on_top, 1)
     picture("4-top-keyboard")
-    before = len(log.read_bytes())
-    touch("top", 0.5, 0.8)
-    wait("its keys type", lambda: len(log.read_bytes()) > before, 5)
-    # It takes 30 percent of the screen, and the button is right above it.
-    touch("top", 1 - 28 / 853, 0.7 - 28 / 480)
-    wait("its button puts it away", lambda: "osk" not in layers(TOP), 5)
+    small_t, small_h, small_e, small_g = (small(*at) for at in ((171, 70), (228, 121), (95, 70), (190, 121)))
+    reported("its keys type", lambda got: got == "the", *(lambda at=at: touch("top", *at) for at in (small_t, small_h, small_e)))
+    reported("a swipe down types a symbol there too", lambda got: got == "*",
+             lambda: touch("top", *small_g, small_g[0], small_g[1] + 24 / 480, 0.1))
+    touch("top", *small(196, 6), *small(-220, 6), 0.4)
+    time.sleep(1)
+    moved = {"left": 8}
+    reported("its handle moves it to the other side", lambda got: got == "t", lambda: touch("top", *small(171, 70, **moved)))
+    picture("4-top-keyboard-left")
+    touch("top", *small(372, 26, **moved))
+    wait("its button puts it away", lambda: not on_top(), 5)
     time.sleep(2)
-    wait("and it stays away", lambda: "osk" not in layers(TOP), 1)
+    wait("and it stays away", lambda: not on_top(), 1)
     # The last row below the open apps, in the sidebar.
     touch("top", 0.09, 0.285)
     wait("apps open over the top screen without the bottom one", lambda: "pond-palette" in layers(TOP), 5)
@@ -1028,8 +1150,10 @@ def main():
     shell("settings", "close")
     wait("the settings close", lambda: f"pond-settings-{TOP}" not in layers(TOP), 10)
 
+    login()
     reflection()
     open_files()
+    choose_files()
     game_keyboard()
 
     # steamos-manager leaves a desktop by stopping this target.
