@@ -1,0 +1,20 @@
+<resources>
+    <!-- What a password manager adds to the prompt goes by this theme. On our dark glass it has
+         to be the dark one, also while Android's apps are light. -->
+    <style name="Theme.DeviceDefault.Light.Autofill.Save" parent="@*android:style/Theme.DeviceDefault.Panel"/>
+
+    <style name="ThorButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:minWidth">72dp</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:fontFamily">@font/thor_inter</item>
+        <item name="android:textFontWeight">500</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:maxLines">1</item>
+    </style>
+</resources>
