@@ -495,6 +495,12 @@ def open_files():
     picture("8-files")
     # The blur needs this desktop, so its look can't be checked before.
     log_picture(TOP)
+    # The places at its side, near the edge of a row too: Files once crashed there.
+    shown = lambda: next((w["title"] for w in windows() if w["app_id"] == "org.kde.dolphin"), "")
+    for place, spot in (("Downloads", 0.278), ("Trash", 0.716), ("Home", 0.162), ("Pictures", 0.35)):
+        touch("top", 0.288, spot)
+        wait(f"a tap on {place} opens it", lambda p=place: shown().startswith(p), 5)
+    picture("8-files-place")
 
 
 def choose_files():
@@ -719,7 +725,7 @@ def main():
     wait("a touch puts the mouse away", lambda: niri("output-under-cursor") is None, 1)
     time.sleep(1)
 
-    # Dolphin, the first one.
+    # Files, the first one.
     touch("bottom", *apps)
     picture("2-apps")
     wait("the Apps key opens them on its own screen", lambda: not palette(), 1)

@@ -454,9 +454,7 @@ private:
     void polishFiles(QWidget *widget) {
         if (widget->inherits("KFilePlacesView")) {
             widget->setMinimumWidth(156);
-            // It sets its own after this.
-            auto *view = static_cast<QAbstractItemView *>(widget);
-            QTimer::singleShot(0, view, [view] { view->setItemDelegate(new Places(view)); });
+            Places::draw(static_cast<QListView *>(widget));
         } else if (widget->inherits("Gwenview::ThumbnailBarView")) {
             // Not twice, as its own colors come and go.
             widget->removeEventFilter(this);

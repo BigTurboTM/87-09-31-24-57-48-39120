@@ -104,6 +104,8 @@ END
 sed -i 's/^Name=kitty$/Name=Terminal/' "$out/usr/share/applications/kitty.desktop"
 rm "$out/usr/share/icons/hicolor/256x256/apps/kitty.png"
 cp "$theme/terminal.svg" "$out/usr/share/icons/hicolor/scalable/apps/kitty.svg"
+# Dolphin gets its name in customize.sh, as Armada brings it.
+install -D -m 0644 "$theme/files.svg" "$out/usr/share/icons/hicolor/scalable/apps/org.kde.dolphin.svg"
 cat >>"$pond/config/kitty/etc/kitty.conf" <<'END'
 # Its letters are wide and low: this size and height fit the picture and its frame on the top screen.
 font_family Libertinus Mono
