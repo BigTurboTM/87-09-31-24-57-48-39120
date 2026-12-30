@@ -226,8 +226,9 @@ chmod 0644 /usr/share/applications/helium.desktop
 grep -qx 'Exec=helium %U' /usr/share/applications/helium.desktop || die "Helium starts differently now"
 grep -q '^Categories=.*WebBrowser' /usr/share/applications/helium.desktop || die "the gamepad would not know Helium as a browser"
 install -D -m 0644 /usr/lib/helium/product_logo_256.png /usr/share/icons/hicolor/256x256/apps/helium.png
-# Wherever Armada names Firefox, which is deleted below.
-grep -rlF org.mozilla.firefox.desktop /usr/share /etc/xdg --include='*.list' --include='*rc' --include='*.js' --include='*.conf' 2>/dev/null |
+# Wherever Armada names Firefox, which is deleted below. /etc belongs to the user;
+# programs skip its missing Firefox and find these.
+grep -rlF org.mozilla.firefox.desktop /usr/share --include='*.list' --include='*rc' --include='*.js' --include='*.conf' 2>/dev/null |
     while read -r file; do
         echo "Helium takes Firefox's place in $file"
         sed -i 's/org\.mozilla\.firefox\.desktop/helium.desktop/g' "$file"
