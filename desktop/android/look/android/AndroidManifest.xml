@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="thor.look.android">
-    <overlay android:targetPackage="android" android:isStatic="true" android:priority="1"/>
+    <!-- Only for Android 13, as a later one can have other layouts. -->
+    <overlay android:targetPackage="android" android:isStatic="true" android:priority="1"
+        android:requiredSystemPropertyName="ro.build.version.sdk" android:requiredSystemPropertyValue="33"/>
     <application android:hasCode="false"/>
 </manifest>

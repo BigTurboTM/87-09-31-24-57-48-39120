@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="thor.look.systemui">
+    <!-- Only for Android 13, as a later one can have other layouts. -->
     <overlay android:targetPackage="com.android.systemui" android:isStatic="true" android:priority="1"
+        android:requiredSystemPropertyName="ro.build.version.sdk" android:requiredSystemPropertyValue="33"
         android:resourcesMap="@xml/overlays"/>
     <application android:hasCode="false"/>
 </manifest>
