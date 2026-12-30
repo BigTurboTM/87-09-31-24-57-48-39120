@@ -320,8 +320,11 @@ def login():
                                env=os.environ | {"LIBGL_ALWAYS_SOFTWARE": "1"},
                                stdout=open(RESULTS / "login.log", "w", encoding="utf-8"), stderr=subprocess.STDOUT)
     window = lambda: [w for w in windows() if w["pid"] == greeter.pid]
-    if wait("the login screen opens", window, 30):
-        subprocess.run(["niri", "msg", "action", "fullscreen-window", "--id", str(window()[0]["id"])], check=False)
+    # One window for each screen. Here both are on the top one, in any order, and only the one in front can be used.
+    if wait("the login screen opens", lambda: len(window()) == 2, 30):
+        chosen = str(window()[0]["id"])
+        for action in ("focus-window", "fullscreen-window"):
+            subprocess.run(["niri", "msg", "action", action, "--id", chosen], check=False)
         time.sleep(3)
         # 1, 2, delete, 0
         for x, y in ((342, 159), (427, 159), (511, 321), (427, 321)):
