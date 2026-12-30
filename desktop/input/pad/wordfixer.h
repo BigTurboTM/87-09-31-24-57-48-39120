@@ -25,6 +25,9 @@ public:
     // Whether the dictionary has this word, in lower case
     bool isInDictionary(const QByteArray& word) const { return m_Ranks.contains(word); }
 
+    // Whether it is a word, in lower case, that this or its user knows
+    bool isKnown(const QByteArray& word) const;
+
     // Takes the words before it in this sentence, oldest first, or nothing if they aren't known, and
     // letters and apostrophes. Returns the most likely words first, or nothing if the word is fine or too
     // unusual to guess.
@@ -39,7 +42,6 @@ public:
 private:
     static constexpr int k_MaxLength = 20;
 
-    bool isKnown(const QByteArray& word) const;
     // The word with the apostrophe that it lacks, or nothing
     QByteArray withApostrophe(const QByteArray& word) const;
 

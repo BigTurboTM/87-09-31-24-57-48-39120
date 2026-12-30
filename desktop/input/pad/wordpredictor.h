@@ -26,6 +26,10 @@ public:
     // How likely words are after these ones, as natural logarithms
     std::vector<double> chances(const std::optional<Words>& before, const Words& words) const;
 
+    // How likely each of these letters comes next in a word that starts like this, as shares of 1, or
+    // nothing if no word does. Quick enough for every touch.
+    std::vector<double> nextLetters(const std::optional<Words>& before, const QByteArray& start, const QByteArray& letters) const;
+
 private:
     class Place;
 

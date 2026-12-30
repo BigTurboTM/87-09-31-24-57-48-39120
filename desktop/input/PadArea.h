@@ -32,6 +32,11 @@ class PadArea : public QQuickItem, private PadOutput {
     Q_PROPERTY(bool readsText MEMBER m_readsText WRITE setReadsText)
     // Something else is shown in place of the letters.
     Q_PROPERTY(bool lettersHidden MEMBER m_lettersHidden WRITE setLettersHidden NOTIFY arranged)
+    // Only the letters with the bar, for one thumb, in the size of the bottom screen's keys
+    // if it is smallWidth of the bottom screen's units wide. Has room at the top for a handle.
+    Q_PROPERTY(bool small MEMBER m_small WRITE setSmall NOTIFY arranged)
+    // Thumbs land elsewhere on every keyboard, so that is learned for each name.
+    Q_PROPERTY(QString name MEMBER m_name)
     // Digits in place of the letters, for a PIN. They have no symbols.
     Q_PROPERTY(bool digits MEMBER m_digits WRITE setDigits NOTIFY arranged)
     // False leaves out the keys that do something here instead of typing.
@@ -48,7 +53,7 @@ class PadArea : public QQuickItem, private PadOutput {
     Q_PROPERTY(QRectF letters READ letters NOTIFY arranged)
     // The bar with suggestions, or empty.
     Q_PROPERTY(QRectF bar READ bar NOTIFY arranged)
-    // A hundredth of the narrow side.
+    // A hundredth of the bottom screen's narrow side.
     Q_PROPERTY(qreal unit READ unit NOTIFY arranged)
     // See GlassShape.
     Q_PROPERTY(QImage shape READ shape NOTIFY shaped)
@@ -78,6 +83,7 @@ public:
     void setPixelScale(qreal scale);
     void setReadsText(bool reads);
     void setLettersHidden(bool hidden);
+    void setSmall(bool small);
     void setDigits(bool digits);
     void setHasActions(bool has);
     void setPanes(const QList<QRectF> &panes);
@@ -85,7 +91,8 @@ public:
     QRectF trackpad() const { return m_trackpadBounds; }
     QRectF letters() const { return m_lettersBounds; }
     QRectF bar() const { return m_barBounds; }
-    qreal unit() const { return qMin(width(), height()) / 100; }
+    static constexpr qreal smallWidth = 94;
+    qreal unit() const { return m_small ? width() / smallWidth : qMin(width(), height()) / 100; }
     QImage shape() const { return m_shape; }
     QImage bend() const { return m_bend; }
     // They are 133 and 75 mm wide.
@@ -136,6 +143,8 @@ private:
     };
     struct Finger {
         const PadKey *key = nullptr;
+        // The key under it, which can be next to the letter that is probably meant.
+        const PadKey *nearest = nullptr;
         QPointF landed;
         // Nothing is typed yet, because this can become a swipe.
         bool waiting = false;
@@ -160,12 +169,18 @@ private:
     void scrollSideways(int amount) override;
 
     void arrange();
+    void finishArranging();
+    void arrangeRows(const QList<QList<PadLayout::Cell>> &rows, QRectF area, qreal gap);
     void arrangeRow(const QList<PadLayout::Cell> &row, QRectF area, qreal gap);
     // Returns how much of the area the columns take.
     qreal arrangeColumns(const QList<QList<const PadKey *>> &columns, QRectF area, qreal gap);
     void arrangeSuggestions();
     int suggestionAt(qreal x) const;
     const PadKey *keyAt(QPointF at) const;
+    // The letter that a touch near the edge of another one is probably for.
+    const PadKey *aim(const PadKey *nearest, QPointF at) const;
+    // What the program says, if that is for this keyboard.
+    void readField();
     QPoint toTrackpad(QPointF at) const;
     void fingerDown(int id, QPointF at, qint64 time);
     void fingerMoved(int id, QPointF at, qint64 time);
@@ -185,8 +200,8 @@ private:
 
     QPointer<InputSink> m_output;
     qreal m_scale = 1, m_topScale = 1;
-    QString m_words;
-    bool m_corrects = true, m_readsText = false, m_lettersHidden = false, m_digits = false, m_hasActions = true, m_symbols = false, m_typing = false;
+    QString m_words, m_name = "main";
+    bool m_corrects = true, m_readsText = false, m_lettersHidden = false, m_small = false, m_digits = false, m_hasActions = true, m_symbols = false, m_typing = false;
     QTimer m_typingEnds;
 
     QList<Slot> m_slots;
@@ -199,8 +214,8 @@ private:
 
     PadKeyboard m_keyboard;
     Trackpad m_trackpad;
-    TextField m_field;
-    std::unique_ptr<TypingMemory> m_memory;
+    std::shared_ptr<TextField> m_field;
+    std::shared_ptr<TypingMemory> m_memory;
     std::unique_ptr<Corrections> m_corrections;
     // All fingers with the time they landed, and those of them on keys.
     QHash<int, qint64> m_down;

@@ -38,7 +38,7 @@ Item {
     corrects: !root.finding && !digits
     topScale: root.topScreen?.devicePixelRatio ?? 1
     words: Quickshell.shellPath("deck/words-en.txt")
-    readsText: Deck.State.hasOwnScreen && !Deck.Keyboard.inTheWay
+    readsText: Deck.State.hasOwnScreen
     digits: Deck.Account.takesPin
     lettersHidden: Deck.State.view !== "" && !root.finding
     paneRadius: Shell.Theme.sidebarCardRadius

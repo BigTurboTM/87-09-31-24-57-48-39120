@@ -7,6 +7,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
+#include <QJsonDocument>
 #include <QMutexLocker>
 #include <QSaveFile>
 
@@ -16,14 +18,28 @@ TypingMemory::TypingMemory(const QString& words, const QString& model, const QSt
     : QObject(parent),
       m_WordsFile(words),
       m_ModelFile(model),
-      m_File(file)
+      m_File(file),
+      m_LandingsFile(QFileInfo(file).path() + "/thumbs.json")
 {
+    QFile landings(m_LandingsFile);
+    if (landings.open(QIODevice::ReadOnly)) {
+        m_Landings = QJsonDocument::fromJson(landings.readAll()).object();
+    }
     m_Worker.setMaxThreadCount(1);
     m_SaveTimer.setSingleShot(true);
     m_SaveTimer.setInterval(k_SaveDelayMs);
-    connect(&m_SaveTimer, &QTimer::timeout, this, [this]() {
-        m_Worker.start([this]() { save(); });
-    });
+    connect(&m_SaveTimer, &QTimer::timeout, this, &TypingMemory::startSaving);
+}
+
+std::shared_ptr<TypingMemory> TypingMemory::shared(const QString& words, const QString& model, const QString& file)
+{
+    static QHash<QString, std::weak_ptr<TypingMemory>> s_Memories;
+    std::shared_ptr<TypingMemory> memory = s_Memories.value(file).lock();
+    if (!memory) {
+        memory = std::make_shared<TypingMemory>(words, model, file);
+        s_Memories.insert(file, memory);
+    }
+    return memory;
 }
 
 TypingMemory::~TypingMemory()
@@ -80,6 +96,17 @@ void TypingMemory::undone(const QByteArray& word)
     }
 }
 
+bool TypingMemory::isKnown(const QByteArray& word) const
+{
+    return m_Loaded && m_Fixer->isKnown(word.toLower());
+}
+
+void TypingMemory::keepLandings(const QString& name, const QJsonObject& landings)
+{
+    m_Landings[name] = landings;
+    saveSoon();
+}
+
 void TypingMemory::saveSoon()
 {
     if (!m_SaveTimer.isActive()) {
@@ -91,27 +118,38 @@ void TypingMemory::saveChanges()
 {
     if (m_SaveTimer.isActive()) {
         m_SaveTimer.stop();
-        m_Worker.start([this]() { save(); });
+        startSaving();
     }
     m_Worker.waitForDone();
 }
 
-void TypingMemory::save()
+void TypingMemory::startSaving()
 {
-    if (m_HasFile && !QFile::exists(m_File)) {
-        m_Learned->forget();
-    }
-    QDir().mkpath(QFileInfo(m_File).path());
-    QSaveFile file(m_File);
+    m_Worker.start([this, landings = m_Landings]() { save(landings); });
+}
+
+static bool write(const QString& path, const QByteArray& data)
+{
+    QDir().mkpath(QFileInfo(path).path());
+    QSaveFile file(path);
     bool saved = file.open(QIODevice::WriteOnly);
     if (saved) {
         // Nobody else on this device needs to know what was typed
         file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
-        file.write(m_Learned->save());
+        file.write(data);
         saved = file.commit();
-        m_HasFile = m_HasFile || saved;
     }
     if (!saved) {
-        qWarning() << "The learned words can't be saved:" << file.errorString();
+        qWarning() << "What was learned can't be saved:" << file.errorString();
     }
+    return saved;
+}
+
+void TypingMemory::save(const QJsonObject& landings)
+{
+    if (m_HasFile && !QFile::exists(m_File)) {
+        m_Learned->forget();
+    }
+    m_HasFile = write(m_File, m_Learned->save()) || m_HasFile;
+    write(m_LandingsFile, QJsonDocument(landings).toJson(QJsonDocument::Compact));
 }
