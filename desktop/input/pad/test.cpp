@@ -1,3 +1,4 @@
+#include "aim.h"
 #include "corrections.h"
 #include "padkeyboard.h"
 #include "reflection.h"
@@ -9,6 +10,8 @@
 #include "wordpredictor.h"
 
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -62,6 +65,53 @@ public:
     QByteArray text;
     int cursor = 0;
     bool shift = false;
+};
+
+// The letters of a phone's keyboard, in units
+class Thumbs
+{
+public:
+    Thumbs()
+    {
+        const QByteArray rows[] { "qwertyuiop", "asdfghjkl", "zxcvbnm" };
+        const qreal starts[] { 0, .5, 1.5 };
+        for (int row = 0; row < 3; row++) {
+            for (int i = 0; i < rows[row].size(); i++) {
+                places.insert(rows[row].at(i), QRectF(1.8 + (i + starts[row]) * 9.74, row * 14.36, 8.74, 13.36));
+            }
+        }
+        aim.place(places);
+    }
+
+    // What a touch this far from the middle of a letter types
+    char touch(char near, qreal x, qreal y) const { return aim.choose(near, places[near].center() + QPointF(x, y)); }
+    Aim::Taps type(const QByteArray& word, qreal x, qreal y)
+    {
+        for (char c : word) {
+            aim.typed(c, places[c].center() + QPointF(x, y));
+        }
+        return aim.takeWord();
+    }
+    void learn(int times, const QByteArray& word, qreal x, qreal y)
+    {
+        for (int i = 0; i < times; i++) {
+            aim.learn(type(word, x, y), word);
+        }
+    }
+    // Only this letter can come next
+    void expect(char expected)
+    {
+        aim.setLanguage([expected](const QByteArray& letters) {
+            std::vector<double> chances;
+            for (char c : letters) {
+                chances.push_back(c == expected ? 1 : 0);
+            }
+            return chances;
+        });
+    }
+
+    QHash<char, QRectF> places;
+    Aim aim;
 };
 
 class LearnedList : public TextLearner::Memory
@@ -702,6 +752,157 @@ private slots:
         QCOMPARE(QString(editor.text), fixed);
         QCOMPARE(editor.cursor, editor.text.size());
         QCOMPARE(corrections.wasRefused(), known == 2);
+    }
+
+    // Taps between letters
+
+    void theNearestLetterIsTypedAtFirst()
+    {
+        Thumbs thumbs;
+        for (qreal x : { -4.3, 0., 4.3 }) {
+            for (qreal y : { -6.2, 0., 6.2 }) {
+                QCOMPARE(thumbs.touch('g', x, y), 'g');
+            }
+        }
+        // Anything can come next
+        thumbs.aim.setLanguage([](const QByteArray&) { return std::vector<double>(); });
+        QCOMPARE(thumbs.touch('e', 4, 0), 'e');
+    }
+
+    void theLikelierLetterIsTypedBetweenTwo()
+    {
+        Thumbs thumbs;
+        thumbs.expect('r');
+        QCOMPARE(thumbs.touch('e', 4, 0), 'r');
+        QCOMPARE(thumbs.touch('e', -4, 0), 'e');
+        thumbs.expect('d');
+        QCOMPARE(thumbs.touch('e', 3, 6.5), 'd');
+    }
+
+    void theMiddleOfAKeyIsOnlyForItsLetter()
+    {
+        Thumbs thumbs;
+        thumbs.learn(300, "r", -8, 0);
+        thumbs.expect('r');
+        QCOMPARE(thumbs.touch('e', 2.1, 0), 'e');
+        QCOMPARE(thumbs.touch('e', 2.1, 3.2), 'e');
+    }
+
+    void itLearnsWhereTheThumbsLand()
+    {
+        Thumbs thumbs;
+        thumbs.learn(3, "e", 4, 0);
+        QCOMPARE(thumbs.touch('r', -4.2, 0), 'r');
+        // This thumb lands far to the right on E, and in the middle of R
+        thumbs.learn(60, "e", 4, 0);
+        thumbs.learn(60, "r", 0, 0);
+        QCOMPARE(thumbs.touch('r', -4.2, 0), 'e');
+        QCOMPARE(thumbs.touch('r', -2, 0), 'r');
+        QCOMPARE(thumbs.touch('t', -4.2, 0), 't');
+
+        Thumbs again;
+        QVERIFY(again.aim.read(thumbs.aim.toJson()));
+        QCOMPARE(again.touch('r', -4.2, 0), 'e');
+        QVERIFY(!again.aim.read(QJsonObject { { "a", QJsonArray { 9 } } }));
+        QCOMPARE(again.touch('r', -4.2, 0), 'e');
+        again.aim.forget();
+        QCOMPARE(again.touch('r', -4.2, 0), 'r');
+    }
+
+    void itOnlyLearnsFromTouchesWithAClearLetter()
+    {
+        Thumbs thumbs;
+        for (int i = 0; i < 60; i++) {
+            thumbs.aim.learn(thumbs.type("ee", 4, 0), "wee");
+            thumbs.type("e", 4, 0);
+            thumbs.aim.typed('e', thumbs.places['e'].center() + QPointF(4, 0));
+            thumbs.aim.deleted();
+            thumbs.aim.learn(thumbs.aim.takeWord(), "e");
+        }
+        QCOMPARE(thumbs.aim.toJson(), QJsonObject());
+        // The thumb wanted E and landed on the edge of W
+        for (int i = 0; i < 60; i++) {
+            thumbs.aim.learn(thumbs.type("w", 4, 0), "e");
+        }
+        QCOMPARE(thumbs.touch('w', 4, 0), 'e');
+    }
+
+    void theNextLettersAddUpToTheWords()
+    {
+        m_Memory->load();
+        for (int i = 0; i < 3; i++) {
+            learn(*m_Memory, "see Zorblax now");
+        }
+        const WordPredictor* predictor = m_Memory->predictor();
+        const QByteArray letters = "abcdefghijklmnopqrstuvwxyz'";
+        const std::optional<QList<QByteArray>> befores[] { std::nullopt, QList<QByteArray>(), QList<QByteArray> { "in", "the" }, QList<QByteArray> { "see" } };
+        for (const auto& before : befores) {
+            double sum = 0;
+            for (double chance : predictor->nextLetters(before, "", letters)) {
+                sum += chance;
+            }
+            QVERIFY2(std::abs(sum - 1) < .01, QByteArray::number(sum));
+        }
+        const std::vector<double> afterT = predictor->nextLetters(std::nullopt, "t", "hj");
+        QVERIFY(afterT[0] > .3 && afterT[1] < .001);
+        QVERIFY(predictor->nextLetters(QList<QByteArray> { "see" }, "zo", "r")[0] > .5);
+        QVERIFY(predictor->nextLetters(std::nullopt, "xqz", letters).empty());
+    }
+
+    // Each keyboard learns on its own
+    void touchesOfWordsAndFixesAreLearned()
+    {
+        Editor editor;
+        PadKeyboard keyboard(&editor);
+        const Thumbs thumbs;
+        {
+            Corrections corrections(&keyboard, m_Memory.get(), "small");
+            corrections.setTextCheck(checkOf(editor));
+            corrections.aim().place(thumbs.places);
+            const auto write = [&](const QByteArray& text, qreal x) {
+                for (char c : text) {
+                    if (c != ' ') {
+                        corrections.touched(c, thumbs.places[c].center() + QPointF(x, 0));
+                    }
+                    typeInto(keyboard, corrections, QString(QLatin1Char(c)));
+                }
+            };
+            const auto learned = [&]() { return m_Memory->landings("small").keys(); };
+            write("we ", 1);
+            QCOMPARE(learned(), QStringList({ "e", "w" }));
+            // Nobody knows what this was for, until it is fixed
+            write("tgis ", 1);
+            QCOMPARE(learned(), QStringList({ "e", "w" }));
+            const QString fix = QString("tgis ") + QChar(0x2192) + " this";
+            QTRY_VERIFY(corrections.labels().contains(fix));
+            corrections.choose(fix);
+            QTRY_COMPARE(editor.text, QByteArray("we this "));
+            QCOMPARE(learned(), QStringList({ "e", "h", "i", "s", "t", "w" }));
+            // As in a password box
+            corrections.setEnabled(false);
+            write("dog ", 1);
+            corrections.setEnabled(true);
+            QCOMPARE(learned().size(), 6);
+            // The cursor went elsewhere in the middle of a word
+            write("do", 1);
+            corrections.forget();
+            write("g ", 1);
+            write("a", 1);
+            QCOMPARE(learned().size(), 6);
+        }
+        QCOMPARE(m_Memory->landings("main"), QJsonObject());
+        m_Memory->saveChanges();
+        QCOMPARE(makeMemory()->landings("small"), m_Memory->landings("small"));
+        QVERIFY(!(QFile::permissions(m_Folder->filePath("thumbs.json")) & (QFile::ReadGroup | QFile::ReadOther)));
+    }
+
+    void keyboardsShareTheirWords()
+    {
+        const auto open = [this]() {
+            return TypingMemory::shared(WORDS "/words-en.txt", WORDS "/word-model-en.bin", m_Folder->filePath("shared"));
+        };
+        const auto one = open();
+        QCOMPARE(open(), one);
     }
 
     // Trackpad
