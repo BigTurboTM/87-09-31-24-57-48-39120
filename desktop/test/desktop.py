@@ -59,9 +59,13 @@ def explain(seconds):
             print(f"      {float(when) - time.time():.2f} {event[:260]}", flush=True)
     subprocess.run(["journalctl", "--user", "-t", "pond-shell", "--since", f"@{since:.0f}", "--no-pager", "-o", "cat"], check=False)
     for output in SCREENS:
-        shot = subprocess.run(["grim", "-c", "-s", "0.6", "-t", "jpeg", "-q", "40", "-o", output, "-"], capture_output=True, check=False)
-        # Nothing once the desktop is gone.
-        print(f"PICTURE {output} {base64.b64encode(shot.stdout).decode()}", flush=True)
+        log_picture(output)
+
+
+def log_picture(output):
+    shot = subprocess.run(["grim", "-c", "-s", "0.6", "-t", "jpeg", "-q", "40", "-o", output, "-"], capture_output=True, check=False)
+    # Nothing once the desktop is gone.
+    print(f"PICTURE {output} {base64.b64encode(shot.stdout).decode()}", flush=True)
 
 
 def picture(name):
@@ -484,6 +488,13 @@ def open_files():
         subprocess.run(["niri", "msg", "action", "spawn", "--", "kde-open", str(HOME / name)],
                        check=False, stdout=subprocess.DEVNULL)
         wait(f"{name} opens in {app}", lambda a=app: a in [w["app_id"] for w in windows()], 40)
+        picture(f"8-{app.rsplit('.', 1)[1]}")
+    subprocess.run(["niri", "msg", "action", "spawn", "--", "dolphin", str(HOME)], check=False)
+    wait("a folder opens in the file manager", lambda: "org.kde.dolphin" in [w["app_id"] for w in windows()], 40)
+    time.sleep(3)
+    picture("8-files")
+    # The blur needs this desktop, so its look can't be checked before.
+    log_picture(TOP)
 
 
 def choose_files():

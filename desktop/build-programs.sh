@@ -61,7 +61,7 @@ dnf5 -yq versionlock add "${qt_packages[@]}" >/dev/null
 tools=(
     cargo clang lld cmake gcc-c++ ninja-build git-core patch pkgconf-pkg-config binutils ImageMagick
     qt6-qtbase-devel qt6-qtbase-private-devel qt6-qtdeclarative-devel qt6-qtdeclarative-private-devel
-    qt6-qtshadertools-devel qt6-qtsvg-devel qt6-qtwayland-devel spirv-tools kf6-networkmanager-qt-devel
+    qt6-qtshadertools-devel qt6-qtsvg-devel qt6-qtwayland-devel spirv-tools kf6-networkmanager-qt-devel kf6-kio-devel
     cli11-devel jemalloc-devel libdrm-devel libxcb-devel pam-devel vulkan-headers
     wayland-devel wayland-protocols-devel
     libinput-devel libseat-devel mesa-libgbm-devel cairo-gobject-devel pango-devel pipewire-devel libdisplay-info-devel
@@ -158,6 +158,15 @@ build_input() {
     find "$work/input" -maxdepth 1 -name 'libthor_input.so*' -exec cp -a -t "$qml/Input" {} +
 }
 
+# --- How KDE's programs look, and the files in the file manager ---
+build_look() {
+    cmake -S "$repo/desktop/theme/qt" -B "$work/look" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr >"$work/look.log" 2>&1 &&
+        cmake --build "$work/look" -j"$(nproc)" >>"$work/look.log" 2>&1 || { tail -50 "$work/look.log"; die "the look of KDE's programs did not build"; }
+    DESTDIR=$out cmake --install "$work/look" --strip >/dev/null
+    mkdir -p "$out/usr/share/icons/ThorGlass"
+    python3 -I "$repo/desktop/theme/icons.py" /usr/share/icons/breeze-dark "$out/usr/share/icons/ThorGlass"
+}
+
 # --- The file picker's list of files, and its place in the desktop portal ---
 build_files() {
     local qml=$out/usr/lib64/qt6/qml/Thor
@@ -203,6 +212,7 @@ fetch_fonts
 add_kitty
 build_pond
 build_input
+build_look
 build_files
 build_android
 build_quickshell

@@ -13,10 +13,14 @@ smallestReadableFont=@font@,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 toolBarFont=@font@,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 
 [Icons]
-Theme[$i]=breeze-dark
+Theme[$i]=ThorGlass
 
 [KDE]
-widgetStyle=Breeze
+ShowIconsOnPushButtons=false
+widgetStyle[$i]=ThorGlass
+
+[Toolbar style]
+ToolButtonStyle=NoText
 
 [ColorEffects:Disabled][$i]
 Color=56,56,56
@@ -116,7 +120,7 @@ ForegroundPositive=150,215,150
 ForegroundVisited=205,180,235
 
 [Colors:View][$i]
-BackgroundAlternate=42,42,44
+BackgroundAlternate=255,255,255,0
 BackgroundNormal=@view:rgb@
 DecorationFocus=185,187,191
 DecorationHover=140,142,146

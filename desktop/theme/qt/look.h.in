@@ -1,0 +1,14 @@
+// Filled from Look.qml by fill.py.
+#pragma once
+#include <QColor>
+
+namespace Look {
+inline constexpr int panelRadius = @panelRadius@, menuRadius = @menuRadius@, rowRadius = @rowRadius@;
+inline constexpr int rowHeight = @rowHeight@, buttonHeight = @buttonHeight@, gap = @gap@;
+inline constexpr int titleSize = @titleSize@, textSize = @textSize@, secondSize = @secondSize@;
+inline constexpr int titleWeight = @titleWeight@, textWeight = @textWeight@, chosenWeight = @chosenWeight@;
+inline constexpr qreal acrylicOpacity = @acrylicOpacity@;
+inline const QColor text("@text@"), second("@secondOnGlass@"), acrylic("@acrylic@"), view("@view@");
+inline const QColor low("@low:argb@"), middle("@middle:argb@"), high("@high:argb@");
+inline const QColor mainFill("@main@"), mainText("@mainText@");
+}

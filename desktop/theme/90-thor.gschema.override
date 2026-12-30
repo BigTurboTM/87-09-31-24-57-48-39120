@@ -2,3 +2,7 @@
 [org.gnome.desktop.interface:niri]
 color-scheme='prefer-dark'
 font-name='Inter 11'
+# GTK 3's follow the theme, GTK 4's only this color.
+gtk-theme='Glass'
+accent-color='slate'
+icon-theme='ThorGlass'

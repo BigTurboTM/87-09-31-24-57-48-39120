@@ -9,7 +9,7 @@ HOME=$(mktemp -d)
 XDG_RUNTIME_DIR=$HOME
 
 for file in /usr/bin/{niri,quickshell,xwayland-satellite,fastfetch} \
-    /usr/lib64/qt6/qml/Thor/{Input,Files}/*.so /usr/lib64/qt6/qml/Pond/System/*.so /usr/lib64/qt6/qml/Pond/Screenshot/Native/*.so; do
+    /usr/lib64/qt6/plugins/{styles/thorglass,kf6/thumbcreator/thorpictures}.so /usr/lib64/qt6/qml/Thor/{Input,Files}/*.so /usr/lib64/qt6/qml/Pond/System/*.so /usr/lib64/qt6/qml/Pond/Screenshot/Native/*.so; do
     # A missing library or a newer symbol version than the image has.
     problems=$(ldd -r "$file" 2>&1 | grep -E 'not found|undefined symbol' || true)
     [[ -z "$problems" ]] || { echo "$file: $problems" >&2; broken=1; }
@@ -52,6 +52,20 @@ mkdir -p "$HOME/.config"
 printf '[Colors:View]\nBackgroundNormal=255,255,255\n' >"$HOME/.config/kdeglobals"
 [[ $(XDG_CONFIG_DIRS=/usr/share/pond-interface/xdg kreadconfig6 --file kdeglobals --group Colors:View --key BackgroundNormal) == 38,38,40 ]] ||
     die "KDE's apps would not be dark"
+# A style that doesn't load would leave them in Qt's own, without a word.
+[[ -f /usr/share/union/styles/breeze/metadata.json ]] || die "Plasma's Union style, which ours needs, is gone"
+timeout 60 python3 -I - <<'PY' || die "the style of KDE's apps doesn't load"
+import os
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+from PyQt6.QtWidgets import QApplication, QPushButton, QStyleFactory
+app = QApplication([])
+app.setStyle(QStyleFactory.create("ThorGlass"))
+assert app.style().metaObject().className() == "GlassStyle"
+button = QPushButton("OK")
+button.show()
+assert button.sizeHint().height() == 36, button.sizeHint().height()
+PY
+[[ -f /usr/share/icons/ThorGlass/places/64/folder.svg ]] || die "the icons are missing"
 [[ $(XDG_CURRENT_DESKTOP=niri GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.interface color-scheme) == "'prefer-dark'" ]] ||
     die "GTK's apps would not be dark"
 # Not grep -q: fc-list fails when nobody reads the rest of its list.
