@@ -92,7 +92,7 @@ build_quickshell() {
 build_niri() {
     fetch https://github.com/niri-wm/niri "$NIRI_COMMIT" "$work/niri"
     cd "$work/niri"
-    cat "$repo"/desktop/patches/{niri,niri-glass,niri-android,niri-prompt,niri-cursor,niri-tap,niri-dock,niri-touch,niri-fingers}.patch | patch -sp1
+    cat "$repo"/desktop/patches/{niri,niri-glass,niri-android,niri-prompt,niri-cursor,niri-tap,niri-dock,niri-touch,niri-fingers,niri-slots}.patch | patch -sp1
     NIRI_BUILD_VERSION_STRING="${NIRI_TAG#v} (Thor)" cargo build -q --release --locked
     mkdir -p "$out/usr/bin"
     strip -o "$out/usr/bin/niri" target/release/niri
@@ -171,7 +171,7 @@ build_input() {
     cmake -S "$repo/desktop/input" -B "$work/input" -DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON >/dev/null
     cmake --build "$work/input" -j"$(nproc)" >/dev/null
     local test
-    for test in pad_test area_test gamepad_test; do
+    for test in pad_test area_test gamepad_test touches_test; do
         QT_QPA_PLATFORM=offscreen "$work/input/$test" >"$work/pad.log" 2>&1 || { cat "$work/pad.log"; die "the keyboard's tests failed"; }
     done
     mkdir -p "$qml"
