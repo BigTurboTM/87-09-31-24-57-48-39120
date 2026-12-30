@@ -179,6 +179,18 @@ build_input() {
     find "$work/input" -maxdepth 1 -name 'libthor_input.so*' -exec cp -a -t "$qml/Input" {} +
 }
 
+# --- The file picker's list of files, and its place in the desktop portal ---
+build_files() {
+    local qml=$out/usr/lib64/qt6/qml/Thor
+
+    cmake -S "$repo/desktop/files" -B "$work/files" -DCMAKE_BUILD_TYPE=Release -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON >/dev/null
+    cmake --build "$work/files" -j"$(nproc)" >/dev/null
+    QT_QPA_PLATFORM=offscreen "$work/files/files_test" >"$work/files.log" 2>&1 || { cat "$work/files.log"; die "the file picker's tests failed"; }
+    mkdir -p "$qml"
+    cp -r "$work/files/Thor/Files" "$qml/Files"
+    find "$work/files" -maxdepth 1 -name 'libthor_files.so*' -exec cp -a -t "$qml/Files" {} +
+}
+
 # --- Android's own prompts ---
 build_android() {
     mkdir -p "$out/usr/share/thor"
@@ -212,6 +224,7 @@ add_kitty
 build_wheekboard
 build_pond
 build_input
+build_files
 build_android
 build_quickshell
 build_niri

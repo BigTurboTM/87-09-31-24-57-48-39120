@@ -1,0 +1,31 @@
+diff --git a/config/niri/shell/config.kdl b/config/niri/shell/config.kdl
+index 41321b1..8cb5394 100644
+--- a/config/niri/shell/config.kdl
++++ b/config/niri/shell/config.kdl
+@@ -68,7 +68,7 @@ layer-rule {
+ 
+ // These are over windows, and not for long.
+ layer-rule {
+-    match namespace="^pond-((palette|screenshot)$|calendar-|battery-|notification-|settings-)"
++    match namespace="^pond-((palette|screenshot|files)$|calendar-|battery-|notification-|settings-)"
+     background-effect {
+         xray false
+         saturation 1.9
+diff --git a/shell/shell.qml b/shell/shell.qml
+index 7a77c4f..f4f0c4d 100644
+--- a/shell/shell.qml
++++ b/shell/shell.qml
+@@ -90,6 +90,13 @@ ShellRoot {
+       screen: modelData
+     }
+   }
++  Variants {
++    model: Quickshell.screens.filter(screen => screen.name === Deck.FilePicker.outputName)
++    delegate: Deck.Files {
++      required property var modelData
++      screen: modelData
++    }
++  }
+   Variants {
+     model: Quickshell.screens.filter(screen => screen.name === Deck.State.targetName)
+     delegate: Deck.Setup {

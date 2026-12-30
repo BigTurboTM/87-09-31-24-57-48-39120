@@ -52,7 +52,7 @@ Singleton {
   }
 
   // The tap that closes one of our own panels isn't for the window below it.
-  readonly property bool panelOpen: Deck.State.paletteShown || Settings.State.opened
+  readonly property bool panelOpen: Deck.State.paletteShown || Settings.State.opened || Deck.FilePicker.opened
   onPanelOpenChanged: {
     putAway();
     if (!panelOpen) closing.restart();
