@@ -12,8 +12,7 @@ LOOK = REPO / "desktop/android/look"
 
 def built_from(part):
     """As build.sh works it out."""
-    files = sorted(str(path.relative_to(LOOK)) for folder in (part, "shared")
-                   for path in (LOOK / folder).rglob("*") if path.is_file())
+    files = sorted(str(path.relative_to(LOOK)) for path in (LOOK / part).rglob("*") if path.is_file())
     lines = "".join(f"{hashlib.sha256((LOOK / name).read_bytes()).hexdigest()}  {name}\n" for name in files)
     return hashlib.sha256(lines.encode()).hexdigest()
 

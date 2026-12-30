@@ -40,7 +40,7 @@
                 android:gravity="center"
                 android:text="@*android:string/autofill_save_title"
                 android:fontFamily="@font/thor_inter"
-                android:textFontWeight="600"
+                android:fontVariationSettings="'wght' 600"
                 android:textColor="#FFFFFFFF"
                 android:textSize="20sp"/>
 

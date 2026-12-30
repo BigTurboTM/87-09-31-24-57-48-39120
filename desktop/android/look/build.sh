@@ -19,9 +19,9 @@ keytool -genkeypair -keystore "$work/key" -storepass android -alias key -keyalg 
 
 for part in android systemui; do
     mkdir -p "$work/$part"
-    cp -r "$part/res" shared/font "$work/$part"
-    mv "$work/$part/font" "$work/$part/res/font"
-    cp "$work/inter.ttf" "$work/$part/res/font/thor_inter_file.ttf"
+    cp -r "$part/res" "$work/$part"
+    mkdir "$work/$part/res/font"
+    cp "$work/inter.ttf" "$work/$part/res/font/thor_inter.ttf"
     # Android has a layout of its own for wide screens, which would win.
     if [[ $part == systemui ]]; then
         mkdir "$work/$part/res/layout-land"
@@ -33,7 +33,7 @@ for part in android systemui; do
         --auto-add-overlay --min-sdk-version 28 --target-sdk-version 28 --version-code 1 --version-name 1 \
         -o "$work/$part.apk" "$work/$part.zip"
     # The hash of what it was made from, for tests/test_android_look.py.
-    find "$part" shared -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -d' ' -f1 >"$work/sources"
+    find "$part" -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -d' ' -f1 >"$work/sources"
     (cd "$work" && zip -qX "$part.apk" sources)
     "$tools/zipalign" -f 4 "$work/$part.apk" "$work/aligned.apk"
     "$tools/apksigner" sign --min-sdk-version 28 --ks "$work/key" --ks-pass pass:android --out "thor-look-$part.apk" "$work/aligned.apk"
@@ -44,6 +44,6 @@ for part in android systemui; do
     [[ $part == android ]] || target=$systemui
     "$tools/aapt2" dump resources "$target" | sed -n 's/^    resource 0x[0-9a-f]* \([^ ]*\).*/\1/p' | sort >"$work/names"
     "$tools/aapt2" dump resources "thor-look-$part.apk" | sed -n 's/^    resource 0x[0-9a-f]* \([^ ]*\).*/\1/p' |
-        grep -vi '/thor' | sort | comm -23 - "$work/names" >"$work/unknown"
+        grep -vi '/thor\|^xml/overlays$' | sort | comm -23 - "$work/names" >"$work/unknown"
     [[ ! -s $work/unknown ]] || { echo "Android has no:"; cat "$work/unknown"; exit 1; }
 done

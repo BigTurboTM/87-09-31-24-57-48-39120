@@ -71,7 +71,8 @@ def said(mark, what, most=30):
     with NIRI.open("rb") as f:
         f.seek(mark); lines = f.read().decode(errors="replace").splitlines()
     lines = [l[:220] for l in lines if __import__("re").search(what, l)]
-    print("\n".join(lines[:most]), flush=True)
+    lines = [l for l in lines if not __import__("re").search("699, 471|1571.0000", l)]
+    print("\n".join(lines[:most] + ["..."] + lines[-most:]), flush=True)
 
 
 def prompts():
@@ -87,8 +88,8 @@ def save(name, answer):
     mark = NIRI.stat().st_size
     d.touch("top", 0.6, 0.62)
     quick(f"{name}-in", 7); time.sleep(3); picture(name)
-    print(quiet("dumpsys window windows | grep -A12 -E 'Window #.*android}' | grep -E 'Window #|frame|Frame' | cut -c1-240; dumpsys SurfaceFlinger --list | grep '^#'"), flush=True)
-    said(mark, "wl_subsurface.*set_position|wp_viewport.*set_(source|destination)|set_app_id|set_title")
+    print(quiet("dumpsys window windows | grep -A12 -E 'Window #.*android}' | cut -c1-240; dumpsys window windows | grep -iE 'frames?:|Window #' | cut -c1-200; dumpsys SurfaceFlinger --list | grep '^#'"), flush=True)
+    said(mark, "wl_subsurface.*set_position|wp_viewport.*set_(source|destination)|set_app_id|set_window_geometry|create_buffer|create_immed|wl_surface.*attach")
     d.touch("top", *answer); quick(f"{name}-out", 4); time.sleep(1.5)
     print(f"RESULT {name}: prompts left {len(prompts())}, {log()}", flush=True)
 
@@ -97,8 +98,8 @@ def pin(screen):
     mark = start(screen)
     d.touch("top", 0.6, 0.62)
     quick(f"{screen}-in", 6); time.sleep(3); picture(screen)
-    said(mark, "wl_subsurface.*set_position|wp_viewport.*set_(source|destination)", 12)
-    print(quiet("dumpsys window windows | grep -A12 -E 'BiometricPrompt' | grep -iE 'Window #|frame' | cut -c1-240"), flush=True)
+    said(mark, "wl_subsurface.*set_position|wp_viewport.*set_(source|destination)|set_app_id|set_window_geometry", 20)
+    print(quiet("dumpsys window windows | grep -A12 -E 'BiometricPrompt' | cut -c1-240"), flush=True)
     quiet("input text 99"); time.sleep(1); picture(f"{screen}-typed")
     quiet("input text 99; input keyevent 66"); time.sleep(1); picture(f"{screen}-wrong")
     time.sleep(3); quiet("input text 1205; input keyevent 66"); quick(f"{screen}-out", 5); time.sleep(2)

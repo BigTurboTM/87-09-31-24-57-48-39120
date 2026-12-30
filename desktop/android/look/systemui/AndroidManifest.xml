@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="thor.look.systemui">
-    <overlay android:targetPackage="com.android.systemui" android:isStatic="true" android:priority="1"/>
+    <overlay android:targetPackage="com.android.systemui" android:isStatic="true" android:priority="1"
+        android:resourcesMap="@xml/overlays"/>
     <application android:hasCode="false"/>
 </manifest>

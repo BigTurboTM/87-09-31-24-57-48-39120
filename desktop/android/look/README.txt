@@ -6,7 +6,7 @@ desktop/patches/niri-prompt-glass.patch.
 thor-look-android.apk    for Android itself: "Save password?"
 thor-look-systemui.apk   for its SystemUI: the PIN
 
-After a change in android/, systemui/ or shared/, run build.sh and add both apps to the commit.
+After a change in android/ or systemui/, run build.sh and add both apps to the commit.
 It needs two apps out of Waydroid's Android (lineage-20.0, from https://ota.waydro.id/system):
 
   debugfs -R "dump /system/framework/framework-res.apk framework-res.apk" system.img
