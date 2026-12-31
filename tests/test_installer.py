@@ -1,5 +1,6 @@
 """Tests the installer's check: the partition table reader on made-up disks, and what the app concludes from it."""
 import os
+import re
 import struct
 import subprocess
 import tempfile
@@ -93,18 +94,21 @@ class Report(unittest.TestCase):
     def setUpClass(cls):
         cls.dir = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.dir.cleanup)
-        subprocess.run(["javac", "-d", cls.dir.name, "-sourcepath", INSTALLER / "app/src", INSTALLER / "test/PrintReport.java"], check=True, capture_output=True)
+        subprocess.run(["javac", "-d", cls.dir.name, "-sourcepath", INSTALLER / "app/src", INSTALLER / "test/PrintReport.java", INSTALLER / "test/PrintWords.java"],
+                       check=True, capture_output=True)
 
     def report(self, model="AYN Thor", chip="QCS8550", answer=None, **changes):
         if answer is None:
             answer = "|".join(f"{key}={value}" for key, value in (self.STOCK | changes).items() if value is not None) + "\n"
         out = subprocess.run(["java", "-cp", self.dir.name, "io.github.bigturbotm.installer.PrintReport", model, chip,
                               answer, *sorted((INSTALLER / "handhelds").glob("*.json"))], check=True, capture_output=True, text=True).stdout.splitlines()
-        rows = {title: (state, text) for state, title, text in (line.split("|", 2) for line in out[:-1])}
+        rows = {title: (state, text) for state, title, text in (line.split("|", 2) for line in out[:-2])}
+        self.advice = out[-2] if rows else None
         return rows, out[-1]
 
-    def refuses(self, row, **changes):
+    def refuses(self, row, advice, **changes):
         rows, verdict = self.report(**changes)
+        self.assertEqual(self.advice, advice)
         self.assertEqual((rows[row][0], verdict), ("BAD", "NOT READY"), rows)
 
     def test_stock(self):
@@ -134,20 +138,52 @@ class Report(unittest.TestCase):
         self.assertEqual(rows["Space"], ("GOOD", "972 GB"))
 
     def test_refusals(self):
-        self.refuses("Handheld", model="AYN Thor Lite", chip="SM8250")
-        self.refuses("Root", uid=2000)
-        self.refuses("Boot menu", write_abl_b="Permission denied")
-        self.refuses("Partitions", table="copies differ")
-        self.refuses("Partitions", free_slots=2)
-        self.refuses("Partitions", write_disk=None)
-        self.refuses("Installed system", after_userdata="something", after_size=GB)
-        self.refuses("Installed system", after_userdata=None)
-        self.refuses("Android storage", data_type="ext4")
-        self.refuses("Android storage", data_map="partial")
-        self.refuses("Android storage", f2fs_blocks=0)
-        self.refuses("Shrinking", shrink="Inappropriate ioctl for device")
-        self.refuses("Space", data_used=183 * GB)
+        firmware = "This firmware doesn't let the app install."
+        table = "The partition table can't be used."
+        storage = "Android's storage has a format that this app can't change."
+        self.refuses("Device", "This device isn't supported yet.", model="AYN Thor Lite", chip="SM8250")
+        self.refuses("Root", firmware, uid=2000)
+        self.refuses("Boot menu", firmware, write_abl_b="Permission denied")
+        self.refuses("Partitions", table, table="copies differ")
+        self.refuses("Partitions", "The partition table is full.", free_slots=2)
+        self.refuses("Partitions", firmware, write_disk=None)
+        self.refuses("Installed system", "Remove the other installed system first.", after_userdata="something", after_size=GB)
+        self.refuses("Installed system", "The storage can't be read.", after_userdata=None)
+        self.refuses("Android storage", storage, data_type="ext4")
+        self.refuses("Android storage", storage, data_map="partial")
+        self.refuses("Android storage", storage, f2fs_blocks=0)
+        self.refuses("Shrinking", "Android can't make room.", shrink="Inappropriate ioctl for device")
+        self.refuses("Space", "Free up 1 GB in Android.", data_used=183 * GB)
+        # Half a gigabyte more would not do.
+        self.refuses("Space", "Free up 9 GB in Android.", data_used=190 * GB + GB // 2)
+        self.refuses("Space", "The space of the installed system is 12 GB too small.",
+                     after_userdata="ARMADA,ARMADA_BOOT,ARMADA_ROOT", after_size=20 * GB)
         self.assertEqual(self.report(data_used=182 * GB)[1], "READY")
+        self.assertEqual(self.advice, "null")
+
+    def words(self, *problems):
+        return subprocess.run(["java", "-cp", self.dir.name, "io.github.bigturbotm.installer.PrintWords",
+                               *(part for problem in problems for part in problem)],
+                              check=True, capture_output=True, text=True).stdout.splitlines()
+
+    def test_every_problem_has_words(self):
+        source = (INSTALLER / "helper/install.c").read_text()
+        codes = set(re.findall(r'\bfail\((?:[^";]*\? )?"(\w+)"', source)) | {"full", "check", "shrink", "small", "layout"}
+        for file in (INSTALLER / "app/src").rglob("*.java"):
+            codes |= set(re.findall(r'new Problem\("(\w+)"', file.read_text()))
+        self.assertGreater(len(codes), 20)
+        codes = sorted(codes)
+        words = dict(zip(codes, self.words(*((code, "detail") for code in codes)), strict=True))
+        self.assertEqual(words.pop("stopped"), "null")
+        # Faults of the app itself.
+        self.assertEqual({code for code, said in words.items() if said == "Something in this app went wrong."}, {"app", "usage", "range"})
+        for said in words.values():
+            self.assertRegex(said, r"^[A-Z][^.]*\.$")
+
+    def test_missing_space(self):
+        self.assertEqual(self.words(("full", f"shrink: bytes missing: {5 * GB + 1}"), ("small", f"plan: bytes missing: {3 * GB}"),
+                                    ("full", "shrink: No space left on device")),
+                         ["Free up 6 GB in Android.", "Free up 3 GB in Android.", "Free up 1 GB in Android."])
 
     def test_cut_off_answer(self):
         for answer in "", "uid=0|table=go", "sh: not found\n":

@@ -114,6 +114,7 @@ final class GlassButton extends TextView {
     @Override
     protected void drawableStateChanged() {
         super.drawableStateChanged();
+        setAlpha(isEnabled() ? 1 : .45f);
         invalidate();
     }
 

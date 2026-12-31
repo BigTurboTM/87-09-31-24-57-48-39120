@@ -574,7 +574,7 @@ static void shrink(const struct layout *l, int test)
 	if (l->replaces)
 		fail("layout", "there is a Linux to replace");
 	if (room <= rest + fs.section)
-		fail("full", "nothing would be left");
+		fail("layout", "nothing would be left of Android");
 	snprintf(path, sizeof(path), "%s/userdata", by_name);
 	if (kernel_name(fs.node, name) || kernel_name(path, userdata) || sectors_of(name) != sectors_of(userdata) ||
 	    (strcmp(name, userdata) && (only_slave(name, below) || strcmp(below, userdata))))
@@ -585,9 +585,9 @@ static void shrink(const struct layout *l, int test)
 		// The kernel refuses too if it doesn't fit. This keeps some room for Android to go on working.
 		if (fstatvfs(data, &space))
 			fail("io", "%s", strerror(errno));
-		if (((uint64_t)space.f_blocks - space.f_bfree) * space.f_frsize + (before - rest - target) * 4096 + 1024 * MIB >
-		    (uint64_t)space.f_blocks * space.f_frsize)
-			fail("full", "Android needs its space");
+		uint64_t needs = (before - rest - target) * 4096 + 1024 * MIB, unused = (uint64_t)space.f_bfree * space.f_frsize;
+		if (needs > unused)
+			fail("full", "bytes missing: %" PRIu64, needs - unused);
 		pause_others(data);
 		syncfs(data);
 		// Busy only means that Android is cleaning up there right now.
@@ -1043,7 +1043,7 @@ int main(int argc, char **argv)
 				l = make_layout(&t, free_at, 0, number(argv[1]), number(argv[2]));
 		}
 		if (l.size[ROOT] < root)
-			fail("small", "%" PRIu64, l.size[ROOT]);
+			fail(l.replaces ? "layout" : "small", "bytes missing: %" PRIu64, root - l.size[ROOT]);
 		put("mode", "%s", l.replaces ? "replace" : "new");
 		put("start", "%" PRIu64, l.at[ESP]);
 		put("linux", "%" PRIu64, l.at[ROOT] + l.size[ROOT] - l.at[ESP]);
