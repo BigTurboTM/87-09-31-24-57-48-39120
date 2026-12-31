@@ -1,0 +1,58 @@
+#!/usr/bin/python3 -I
+"""Bring back Helium's layout: few buttons, and no row of tabs. One tap in its settings
+changes that, and nothing there leads back.
+
+Usage: helium-layout <profile>
+
+Runs before each start of Helium. All its other settings stay as the user left them.
+"""
+import json
+import os
+import pathlib
+import sys
+
+OURS = pathlib.Path("/usr/share/thor/helium")
+
+
+def merge(settings, ours):
+    for key, value in ours.items():
+        if isinstance(value, dict):
+            merge(settings.setdefault(key, {}), value)
+        else:
+            settings[key] = value
+
+
+def bring(path, layout):
+    text = path.read_text()
+    settings = json.loads(text)
+    merge(settings, layout)
+    if settings == json.loads(text):
+        return
+    new = path.with_name(f"{path.name}.thor")
+    with open(new, "w", opener=lambda name, flags: os.open(name, flags, 0o600)) as file:
+        json.dump(settings, file)
+    new.replace(path)
+
+
+def main(profile):
+    # Another window of a Helium that is running would write its own settings over these.
+    try:
+        os.kill(int(os.readlink(profile / "SingletonLock").rpartition("-")[2]), 0)
+        return
+    except (OSError, ValueError):
+        pass
+    try:
+        ours = json.loads((OURS / "preferences.json").read_text())
+        bring(profile / "Default/Preferences", {
+            # The tab button takes the place of the home button, and there is no other way to the tabs.
+            "homepage": ours["homepage"], "homepage_is_newtabpage": ours["homepage_is_newtabpage"],
+            "browser": ours["browser"], "helium": {"browser": ours["helium"]["browser"]},
+            "extensions": {"theme": ours["extensions"]["theme"]},
+        })
+        bring(profile / "Local State", json.loads((OURS / "local-state.json").read_text()))
+    except (OSError, ValueError, AttributeError, TypeError) as error:
+        sys.exit(f"Helium keeps its layout: {error}")
+
+
+if __name__ == "__main__":
+    main(pathlib.Path(sys.argv[1]))

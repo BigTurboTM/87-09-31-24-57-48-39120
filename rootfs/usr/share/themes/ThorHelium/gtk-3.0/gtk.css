@@ -10,3 +10,8 @@ menu, .menu, .popup { background:#2e2e30; color:#fff; border:none; }
 menuitem:hover { background:#4a4a4c; }
 separator, box.frame, .frame { background:rgb(26,29,28); border-color:rgb(26,29,28); color:rgb(26,29,28); }
 button.suggested-action, button.default { background:#fff; background-image:none; color:#1c1d1f; }
+/* The mark on what is chosen in Helium's settings, and its main buttons. */
+treeview.view:selected, treeview.view:selected:focus, treeview.view:selected:focus label { background:#e4e5e8; color:#1c1d1f; }
+*:link, button:link, label link, label.link:link { color:#f2f2f4; }
+menu menuitem:hover, .menu menuitem:hover { background:#4a4a4c; }
+textview text selection, textview text selection:focus { background:#747579; color:#fff; }

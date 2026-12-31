@@ -1,6 +1,7 @@
 """Tests for the scripts that run on the Thor: python3 -m unittest discover tests"""
 
 import base64
+import gzip
 import hashlib
 import json
 import os
@@ -488,12 +489,13 @@ def confirm(message, yes):
 
 
 class HeliumTest(Case):
-    def test_only_the_first_start_brings_our_settings(self):
+    def test_the_first_start_brings_our_settings(self):
         """The rest of the command needs Helium itself, so it fails after that."""
         command = REPO / "rootfs/usr/bin/helium"
         ours = REPO / "rootfs/usr/share/thor/helium"
         text = command.read_text()
         self.assertIn("ours=/usr/share/thor/helium", text)
+        self.assertIn('/usr/libexec/thor/helium-layout "$profile"', text)
         local = self.put("helium", text.replace("/usr/share/thor/helium", str(ours)), 0o755)
         profile = self.root / "config/net.imput.helium"
         self.run_tool(local, XDG_CONFIG_HOME=str(self.root / "config"))
@@ -515,22 +517,28 @@ class HeliumTest(Case):
 
         self.assertEqual(json.loads((ours / "preferences.json").read_text())["homepage"], f"chrome-extension://{name}/button")
 
-    def test_an_older_profile_gets_the_buttons(self):
+    def test_each_start_brings_the_layout_back(self):
         ours = json.loads((REPO / "rootfs/usr/share/thor/helium/preferences.json").read_text())
-        text = (REPO / "rootfs/usr/libexec/thor/helium-buttons").read_text()
-        tool = self.put("helium-buttons", text.replace("/usr/share/thor/helium", str(REPO / "rootfs/usr/share/thor/helium")), 0o755)
+        text = (REPO / "rootfs/usr/libexec/thor/helium-layout").read_text()
+        tool = self.put("helium-layout", text.replace("/usr/share/thor/helium", str(REPO / "rootfs/usr/share/thor/helium")), 0o755)
 
         def bring(settings, name):
             path = self.put(f"{name}/Default/Preferences", json.dumps(settings))
             self.assertEqual(self.run_tool(tool, str(self.root / name)).returncode, 0)
-            self.assertTrue((self.root / name / "Thor buttons").exists())
             return json.loads(path.read_text())
 
-        old = {"browser": {"show_home_button": False}, "helium": {"browser": {"show_menu_button": False, "layout": 2}}}
+        self.put("old/Local State", json.dumps({"helium": {"browser": {"ui_density": 0}}, "kept": 1}))
+        old = {"browser": {"show_home_button": False, "own": 1}, "bookmark_bar": {"show_on_all_tabs": True},
+               "helium": {"browser": {"show_menu_button": False, "layout": 0}, "completed_onboarding": True}}
         new = bring(old, "old")
         self.assertEqual(new["homepage"], ours["homepage"])
-        self.assertTrue(new["browser"]["show_home_button"])
-        self.assertEqual(new["helium"]["browser"], {"show_menu_button": True, "layout": 2})
+        self.assertEqual(new["browser"], ours["browser"] | {"own": 1})
+        self.assertEqual(new["helium"], {"browser": ours["helium"]["browser"], "completed_onboarding": True})
+        self.assertEqual(new["bookmark_bar"], {"show_on_all_tabs": True})
+        self.assertEqual(json.loads((self.root / "old/Local State").read_text()), {"helium": {"browser": {"ui_density": 1}}, "kept": 1})
+        # While Helium runs, its own program has the settings.
+        (self.root / "old/SingletonLock").symlink_to(f"thor-{os.getpid()}")
+        self.assertEqual(bring(old, "old"), old)
 
     def test_extensions_open_by_shortcut(self):
         tool = REPO / "rootfs/usr/libexec/thor/helium-extensions"
@@ -538,6 +546,8 @@ class HeliumTest(Case):
         blocker = next(iter(own["commands"].values()))["extension"]
         profile = "config/net.imput.helium/Default"
         self.put(f"{profile}/Extensions/vault/2_0/manifest.json", json.dumps({"action": {"default_popup": "vault.html"}}))
+        self.put(f"{profile}/Extensions/vault/2_0/vault.html", '<link rel="stylesheet" href="look.css"><body>')
+        self.put(f"{profile}/Extensions/vault/2_0/look.css", "html { min-height: 600px } html.small { min-height: 300px }")
         self.put(f"{profile}/Extensions/plain/1_0/manifest.json", "{}")
         extensions = {
             blocker: {"location": 5, "path": "/nowhere", "manifest": {"browser_action": {"default_popup": "blocker.html"}}},
@@ -559,8 +569,8 @@ class HeliumTest(Case):
             self.assertEqual(struct.unpack("=I", result[:4])[0], len(result) - 4)
             return json.loads(result[4:])
 
-        blockers = {"id": blocker, "incognito": True, "key": True, "page": "blocker.html"}
-        vaults = {"id": "vault", "incognito": False, "key": False, "page": "vault.html"}
+        blockers = {"id": blocker, "incognito": True, "key": True, "page": "blocker.html", "tall": False}
+        vaults = {"id": "vault", "incognito": False, "key": False, "page": "vault.html", "tall": True}
         self.assertEqual(ask({}), [blockers, vaults])
         self.assertEqual(self.run_tool(tool, "keys", str(self.root / "config/net.imput.helium")).returncode, 0)
         self.assertEqual(ask({}), [blockers, vaults | {"key": True}])
@@ -584,6 +594,68 @@ class HeliumTest(Case):
         # Another house stays, and only a warning says so.
         self.assertIn("::warning::", self.run_tool(tool, str(program)).stdout)
         self.assertEqual(program.read_bytes(), changed)
+
+    def test_the_menu_is_shorter_and_taller(self):
+        """On the shape of the two functions, as the program itself is too large for here."""
+        tool = REPO / "build/helium-menu.py"
+        menu = runpy.run_path(str(tool))
+        pack, put, jump = menu["pack"], menu["put"], menu["jump"]
+        nothing, this, zero = pack(0xD503201F), pack(0xAA1303E0), pack(0x2A1F03E1)
+        program = bytearray(nothing * 4)
+
+        def call(function):
+            program.extend(pack(0b100101 << 26 | (function - len(program)) // 4 & 0x3FFFFFF))
+
+        def line(number):
+            starts.append(len(program))
+            call(0)
+            program.extend(nothing * 3 + this + nothing + pack(put(number), put(7, 2)))
+            call(4)
+
+        starts = []
+        for number in (34014, 34000, 40012, 40013, 35003):
+            line(number)
+        separator = len(program)
+        program.extend(this + zero)
+        call(8)
+        for number in (40018, 40015):
+            line(number)
+        end = len(program)
+        store = pack(0xB9002668)
+        program.extend(pack(put(6, 8)) + nothing + store + b"".join(pack(put(number, 8)) + store for number in (12, 16, 17)))
+
+        path = self.root / "program"
+        path.write_bytes(program)
+        self.assertNotIn("::warning::", self.run_tool(tool, str(path)).stdout)
+        changed = bytearray(program)
+        changed[starts[0]:starts[0] + 4] = jump(starts[0], starts[3])
+        changed[separator:separator + 4] = jump(separator, end)
+        changed[end:end + 4] = pack(put(11, 8))
+        self.assertEqual(path.read_bytes(), changed)
+        # Anything else stays, and only warnings say so.
+        path.write_bytes(b"another program!")
+        self.assertEqual(self.run_tool(tool, str(path)).stdout.count("::warning::"), 2)
+        self.assertEqual(path.read_bytes(), b"another program!")
+
+    def test_the_pages_are_grey(self):
+        tool = REPO / "build/helium-pages.py"
+        pages = runpy.run_path(str(tool))
+        colors = "html { --md-background-color: blue; --md-toolbar-height: 1px; --md-toolbar-border: 0 }"
+        first = "@font-face {} :root { --helium-blue-press: blue; --bg-gradient-start: blue }"
+        parts = [[1, gzip.compress(colors.encode())], [2, b"a picture"], [5, gzip.compress(first.encode())]]
+        aliases = struct.pack("<HH", 9, 1)
+        pack = pages["write"](struct.pack("<IIHH", 5, 1, 3, 1), parts, aliases)
+        path = self.root / "resources.pak"
+        path.write_bytes(pack)
+        self.assertNotIn("::warning::", self.run_tool(tool, str(path)).stdout)
+        _, changed, same = pages["read"](path.read_bytes())
+        self.assertEqual(([name for name, _ in changed], changed[1][1], same), ([1, 2, 5], b"a picture", aliases))
+        self.assertIn("--color-sys-surface:#1c1c1e!important", gzip.decompress(changed[0][1]).decode())
+        self.assertIn("#welcome-buttons", gzip.decompress(changed[2][1]).decode())
+        for other in (b"no pack", pages["write"](struct.pack("<IIHH", 5, 1, 1, 0), parts[1:2], b"")):
+            path.write_bytes(other)
+            self.assertIn("::warning::", self.run_tool(tool, str(path)).stdout)
+            self.assertEqual(path.read_bytes(), other)
 
     def test_one_grey(self):
         """niri only makes the exact color of Helium's theme see-through."""

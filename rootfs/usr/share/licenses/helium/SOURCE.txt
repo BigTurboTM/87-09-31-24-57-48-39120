@@ -1,5 +1,7 @@
-Helium is included as its authors built it, but for one icon: build/helium-icon.py in
-https://github.com/BigTurboTM/87-09-31-24-57-48-39120 draws its home button as tabs. Its source code:
+Helium is included as its authors built it, but for these changes, whose code is in build/ of
+https://github.com/BigTurboTM/87-09-31-24-57-48-39120 : helium-icon.py draws its home button as tabs,
+helium-menu.py makes its menus taller and the main one shorter, and helium-pages.py makes its own
+pages grey and leaves the first page of its setup. Its source code:
 https://github.com/imputnet/helium
 https://github.com/imputnet/helium-linux
 Helium shows the licenses of everything it is made of at helium://credits

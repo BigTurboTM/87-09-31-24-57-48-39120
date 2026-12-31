@@ -1,6 +1,6 @@
 #!/bin/bash
-# Start Helium. The first time, with few buttons and sizes for fingers; after
-# that its settings belong to the user.
+# Start Helium, with few buttons and sizes for fingers. Only the layout comes back
+# at each start; its other settings belong to the user.
 profile=${XDG_CONFIG_HOME:-$HOME/.config}/net.imput.helium
 if [[ ! -e $profile ]]; then
     ours=/usr/share/thor/helium
@@ -8,9 +8,9 @@ if [[ ! -e $profile ]]; then
     cp "$ours/local-state.json" "$profile/Local State"
     cp "$ours/preferences.json" "$profile/Default/Preferences"
     chmod -R u+rwX,go= "$profile"
-    touch "$profile/First Run" "$profile/Thor buttons"
+    touch "$profile/First Run"
 fi
-[[ -e "$profile/Thor buttons" ]] || /usr/libexec/thor/helium-buttons "$profile"
+/usr/libexec/thor/helium-layout "$profile"
 /usr/libexec/thor/helium-extensions keys "$profile"
 mkdir -p "$profile/NativeMessagingHosts"
 ln -sf /usr/share/thor/helium/thor.extensions.json "$profile/NativeMessagingHosts/"

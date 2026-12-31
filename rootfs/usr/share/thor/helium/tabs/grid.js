@@ -8,9 +8,22 @@ const add = (parent, tag, name, more = {}) =>
 // The worker closes this tab as soon as another one is in front.
 const back = () => grid.querySelector(".current .open")?.click();
 
+// The worker closes these in a few seconds. Until then "Undo" is in their place, so that
+// the others stay where they are.
+const closing = new Set();
+function setClosed(tab, really) {
+    really ? closing.add(tab.id) : closing.delete(tab.id);
+    chrome.runtime.sendMessage({[really ? "close" : "keep"]: tab.id});
+    draw();
+}
+
 async function show(tab, picture) {
     const card = add(grid, "div", "card");
     card.dataset.tab = tab.id;
+    if (closing.has(tab.id)) {
+        card.classList.add("closed");
+        return add(card, "button", "undo", {textContent: "Undo", onclick: () => setClosed(tab, false)});
+    }
     const open = add(card, "button", "open", {onclick: () => goTo(tab)});
     const title = add(open, "div", "title");
     const icon = new URL(chrome.runtime.getURL("/_favicon/"));
@@ -21,7 +34,7 @@ async function show(tab, picture) {
     const place = add(open, "div", "picture");
     if (picture) place.style.backgroundImage = `url(${picture})`;
     else add(place, "img", "", {src: icon, alt: ""});
-    const close = add(card, "button", "close", {ariaLabel: "Close", tabIndex: -1, onclick: () => chrome.tabs.remove(tab.id)});
+    const close = add(card, "button", "close", {ariaLabel: "Close", tabIndex: -1, onclick: () => setClosed(tab, true)});
     close.innerHTML = '<svg viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8"/></svg>';
 }
 
@@ -36,14 +49,14 @@ async function draw() {
     const first = !cards.length, {scrollTop} = grid;
     grid.replaceChildren();
     tabs.forEach((tab, index) => show(tab, pictures[index]));
-    const last = tabs.reduce((one, two) => one?.lastAccessed > two.lastAccessed ? one : two, undefined);
+    const last = tabs.filter(tab => !closing.has(tab.id)).reduce((one, two) => one?.lastAccessed > two.lastAccessed ? one : two, undefined);
     const find = id => grid.querySelector(`[data-tab="${id}"]`);
     const current = last && find(last.id);
     current?.classList.add("current");
     grid.scrollTop = scrollTop;
     if (first) current?.scrollIntoView({block: "center"});
     const next = first ? current : at < 0 ? undefined : focus.map(find).find(Boolean);
-    next?.querySelector(".open").focus({focusVisible: false, preventScroll: true});
+    next?.querySelector(".open, .undo").focus({focusVisible: false, preventScroll: true});
 }
 let waiting;
 const drawSoon = () => {
@@ -74,11 +87,11 @@ more.onclick = async () => {
         if (here === "incognito" && !extension.incognito || !names[extension.id]) continue;
         const button = add(extensions, "button", "", {
             ariaLabel: names[extension.id],
-            onclick: () => chrome.runtime.sendMessage(extension),
-            // Held, it opens as a page: some are taller than the Thor's screen.
+            // Those that are taller than the Thor's screen open as a page. Held, it is the other way round.
+            onclick: () => chrome.runtime.sendMessage({...extension, key: extension.key && !extension.tall}),
             oncontextmenu: event => {
                 event.preventDefault();
-                chrome.runtime.sendMessage({...extension, key: false});
+                chrome.runtime.sendMessage({...extension, key: extension.key && extension.tall});
             },
         });
         add(button, "img", "", {src: `chrome://extension-icon/${extension.id}/48/1`, alt: ""});
@@ -127,7 +140,7 @@ addEventListener("keydown", event => {
     };
     const from = middle(document.activeElement);
     let best, least = Infinity;
-    for (const item of document.querySelectorAll(".open, nav :not([hidden]) > button")) {
+    for (const item of document.querySelectorAll(".open, .undo, nav :not([hidden]) > button")) {
         const to = middle(item);
         const along = (to[0] - from[0]) * way[0] + (to[1] - from[1]) * way[1];
         const aside = Math.abs((to[0] - from[0]) * way[1]) + Math.abs((to[1] - from[1]) * way[0]);

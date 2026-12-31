@@ -18,7 +18,7 @@
   },
   "homepage": "chrome-extension://hanaofaffnipoajfciilmcfepjfimech/button",
   "homepage_is_newtabpage": false,
-  "browser": {"custom_chrome_frame": true, "show_home_button": true, "show_forward_button": false},
+  "browser": {"theme": {"color_variant2": 2}, "custom_chrome_frame": true, "show_home_button": true, "show_forward_button": false},
   "bookmark_bar": {"show_on_all_tabs": false},
   "helium": {
     "browser": {
@@ -26,6 +26,7 @@
       "rounded_frame": false,
       "zen_mode": true,
       "zen_mode_top_chrome_pinned": true,
+      "zen_mode_sidebar_pinned": false,
       "minimal_location_bar": true,
       "show_avatar_button": false,
       "show_back_button": false,

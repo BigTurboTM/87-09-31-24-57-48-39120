@@ -14,7 +14,18 @@ async function openGrid(tab) {
     await chrome.tabs.create({url: here === "normal" ? "open.html" : "grid.html", index: tab.index + 1, windowId: tab.windowId});
 }
 
-const lastTabs = async () => (await allTabs()).filter(tab => !isGrid(tab)).sort((one, two) => two.lastAccessed - one.lastAccessed);
+// Tabs that were closed in the grid, which can still take that back. They close for real a
+// few seconds after the last one, or as soon as the grid is gone.
+const closing = new Set();
+let closingSoon;
+async function closeThem() {
+    clearTimeout(closingSoon);
+    const ids = [...closing];
+    closing.clear();
+    await Promise.all(ids.map(id => chrome.tabs.remove(id).catch(() => {})));
+}
+
+const lastTabs = async () => (await allTabs()).filter(tab => !isGrid(tab) && !closing.has(tab.id)).sort((one, two) => two.lastAccessed - one.lastAccessed);
 
 // The button opens the grid, and goes back to the last tab from there.
 async function press() {
@@ -49,14 +60,21 @@ onAsk({
     },
     // Without tabs, an incognito window is only there while the grid is open.
     async tidy() {
-        if ((await allTabs()).every(isGrid)) await closeAll();
+        if ((await allTabs()).every(tab => isGrid(tab) || closing.has(tab.id))) await closeAll();
     },
     quit: closeAll,
 });
 
 // Another extension only opens what its button would show for its shortcut, which our
 // program presses. It is about the page in front, so that has to be back first.
-chrome.runtime.onMessage.addListener(({id, key, page}) => {
+chrome.runtime.onMessage.addListener(({id, key, page, close, keep}) => {
+    if (close || keep) {
+        if (close) closing.add(close);
+        else closing.delete(keep);
+        clearTimeout(closingSoon);
+        closingSoon = setTimeout(closeThem, 4000);
+        return;
+    }
     (async () => {
         if (!key) return chrome.tabs.create({url: page ? `chrome-extension://${id}/${page.replace(/^\//, "")}` : `chrome://extensions/?id=${id}`});
         const [last] = await lastTabs();
@@ -72,6 +90,7 @@ chrome.tabs.onActivated.addListener(async ({tabId, windowId}) => {
     const tabs = await chrome.tabs.query({windowId});
     const front = tabs.find(tab => tab.id === tabId);
     await chrome.tabs.remove(tabs.filter(tab => tab !== front && isGrid(tab)).map(tab => tab.id));
+    await closeThem();
     if (here === "normal" && front && !isGrid(front)) await askIncognito("tidy");
 });
 chrome.windows.onRemoved.addListener(async () => {

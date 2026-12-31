@@ -16,6 +16,8 @@ import sys
 
 OURS = "hanaofaffnipoajfciilmcfepjfimech"
 BUILT_IN = 5
+# As high as a pop-up can be on the top screen, below Helium's bar. Its lower end would be cut off.
+ROOM = 440
 # Linux key codes.
 CODES = {"Ctrl": 29, "Shift": 42, "Alt": 56, "0": 11} | {str(n): n + 1 for n in range(1, 10)}
 for first, row in (16, "QWERTYUIOP"), (30, "ASDFGHJKL"), (44, "ZXCVBNM"):
@@ -33,6 +35,25 @@ def with_button(profile, settings):
                 yield id, own, manifest[kind], kind
         except (KeyError, OSError, ValueError, TypeError, AttributeError):
             continue
+
+
+def is_tall(folder, page):
+    """Whether what opens under the button says that it is higher than the screen has room for."""
+    try:
+        file = folder / page.partition("?")[0].partition("#")[0].lstrip("/")
+        html = file.read_text(errors="replace")
+        styles = re.findall(r"<style[^>]*>(.*?)</style>", html, re.DOTALL)
+        for link in re.findall(r"""<link[^>]+?href=["']?([^"' >]+\.css)""", html):
+            style = folder / link.lstrip("/") if link.startswith("/") else file.parent / link
+            if style.is_file():
+                styles.append(style.read_text(errors="replace"))
+    except (OSError, ValueError):
+        return False
+    rules = re.findall(r"([^{}]*){([^{}]*)}", re.sub(r"/\*.*?\*/", "", "\n".join(styles), flags=re.DOTALL))
+    # Only what is about the page as a whole. Some first put the number in a variable.
+    return any(float(height) > ROOM for names, rule in rules
+               if any(re.fullmatch(r"(html|body|:root)[.\w-]*", name.strip()) for name in names.split(","))
+               for height in re.findall(r"(?:^|[\s;])(?:min-height|height|--[\w-]*height)\s*:\s*([\d.]+)px", rule))
 
 
 def shortcuts(settings):
@@ -75,6 +96,7 @@ def answer(profile, press=None):
             # One that is new since Helium started has no shortcut yet. Its page opens as a tab.
             "key": id in have,
             "page": button.get("default_popup", ""),
+            "tall": is_tall(profile / "Default/Extensions" / own.get("path", ""), button.get("default_popup", "")),
         } for id, own, button, _ in with_button(profile, settings)]
     codes = " ".join(str(CODES[key]) for key in have[press].split("+"))
     subprocess.run(["qs", "-c", "pond-shell", "ipc", "call", "deck", "keys", codes],
