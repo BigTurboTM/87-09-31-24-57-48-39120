@@ -28,7 +28,8 @@ loads = []
 PROFILE = HOME / ".config/net.imput.helium/Default/Preferences"
 # On the page, as parts of the top screen.
 TABS, FIRST_TAB, SECOND_TAB = (0.206, 0.063), (0.324, 0.3), (0.584, 0.3)
-CLOSE_FIRST = (0.422, 0.17)
+CLOSE_FIRST, CLOSE_SECOND = (0.422, 0.17), (0.682, 0.17)
+USE_DEFAULTS, SETTINGS, MENU = (0.375, 0.619), (0.442, 0.904), (0.961, 0.067)
 # The switch between the kinds of tabs. The chosen one is wider.
 SHOW_NORMAL, SHOW_INCOGNITO, NEW_INCOGNITO = (0.852, 0.904), (0.938, 0.904), (0.926, 0.904)
 EXTENSIONS, FIRST_EXTENSION = (0.51, 0.904), (0.302, 0.904)
@@ -110,9 +111,23 @@ def main():
     wait(f"which is see-through ({empty})", lambda: max(empty) < 120 and empty != (26, 29, 28), 1)
     touch("top", *SECOND_TAB, pause=2)
     wait("the grid of tabs goes to another tab", lambda: "Setup" in title(), 5)
+    picture("browser-12-setup")
+    wait("Helium's setup is grey", lambda: color(700, 420) == (28, 28, 30), 2)
+    touch("top", *USE_DEFAULTS, pause=2)
+    wait("and done after its first page", lambda: title().startswith("Tabs"), 5)
+    touch("top", *SETTINGS, pause=3)
+    picture("browser-13-settings")
+    wait("its settings are grey too", lambda: "Settings" in title() and color(165, 420) == (28, 28, 30), 5)
     touch("top", *TABS, pause=2)
     touch("top", *FIRST_TAB, pause=2)
     wait("and back", lambda: "/ up" in title(), 5)
+
+    # The menu used to be cut off at the screen's end.
+    touch("top", *MENU, pause=1.5)
+    picture("browser-14-menu")
+    wait("the three dots open a menu that fits", lambda: max(color(760, 250)) < 120 and min(color(760, 450)) > 200, 3)
+    touch("top", 0.3, 0.9, pause=1)
+    wait("and a tap beside it closes it", lambda: min(color(760, 250)) > 200, 5)
 
     # Helium's own ad blocker is the first.
     touch("top", *TABS, pause=2)
@@ -143,7 +158,15 @@ def main():
     touch("top", *TABS, pause=2)
     touch("top", *SHOW_INCOGNITO, pause=2)
     touch("top", *CLOSE_FIRST, pause=1)
-    touch("top", *CLOSE_FIRST, pause=1)
+    picture("browser-15-undo")
+    # "Undo" is in the middle of where the tab was.
+    touch("top", *FIRST_TAB, pause=1)
+    wait("a closed tab leaves an Undo", lambda: title().startswith("Tabs"), 1)
+    touch("top", *FIRST_TAB, pause=2)
+    wait("which brings it back", lambda: "Incognito" in title(), 5)
+    touch("top", *TABS, pause=2)
+    touch("top", *CLOSE_FIRST, pause=0.5)
+    touch("top", *CLOSE_SECOND, pause=0.5)
     picture("browser-9-no-incognito")
     touch("top", *SHOW_NORMAL, pause=2)
     touch("top", *FIRST_TAB, pause=2)
