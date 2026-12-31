@@ -177,10 +177,10 @@ def shell(*args):
 
 def sidebar():
     """A finger slides the sidebar away, and the window in use gets the whole screen."""
-    size = lambda: next(w for w in windows() if w["is_focused"])["layout"]["window_size"]
+    size = lambda: next(w for w in windows() if w["is_focused"])["layout"]["tile_size"]
     slide = lambda x0, x1, y=240, seconds=0.25: touch("top", x0 / 853, y / 480, x1 / 853, y / 480, seconds)
     beside, whole = [687, 456], [853, 480]
-    # Terminals only take whole letters, so a rounded pixel is fine.
+    # With the thin edge around a window, and rounded to pixels.
     is_size = lambda want: all(abs(a - b) <= 1 for a, b in zip(size(), want))
     wait("a window has the place beside the sidebar", lambda: is_size(beside), 5)
     slide(130, 100, 60, 0.5)
