@@ -1,0 +1,540 @@
+diff --git a/shell/Displays.qml b/shell/Displays.qml
+index 4eaf4b5..f493867 100644
+--- a/shell/Displays.qml
++++ b/shell/Displays.qml
+@@ -20,6 +20,10 @@ Singleton {
+     return enabled.length ? enabled : (possible.length ? possible : order).slice(0, 1);
+   }
+ 
++  // One of the Thor's own screens.
++  function isBottom(name) { return !!name && name === Quickshell.env("ARMADA_SECONDARY_CONNECTOR"); }
++  function isBuiltIn(name) { return isBottom(name) || (!!name && name === Quickshell.env("ARMADA_PRIMARY_CONNECTOR")); }
++  readonly property bool docked: names.some(name => !isBuiltIn(name))
+   function label(name) {
+     if (name === Quickshell.env("ARMADA_SECONDARY_CONNECTOR")) return "Bottom screen";
+     if (name === Quickshell.env("ARMADA_PRIMARY_CONNECTOR")) return "Top screen";
+diff --git a/shell/NiriMsg.qml b/shell/NiriMsg.qml
+index 9d707aa..c6cfb53 100644
+--- a/shell/NiriMsg.qml
++++ b/shell/NiriMsg.qml
+@@ -75,6 +75,7 @@ Singleton {
+     return actions;
+   }
+ 
++  function hasWindows() { return Object.keys(_windows).length > 0; }
+   function windowExists(id) { return _windows[id] !== undefined; }
+ 
+   function showWindowOverview(id, done) {
+diff --git a/shell/Toggle.qml b/shell/Toggle.qml
+index bdeb0db..b37cb53 100644
+--- a/shell/Toggle.qml
++++ b/shell/Toggle.qml
+@@ -88,7 +88,8 @@ Rectangle {
+ 
+   MouseArea {
+     id: toggleMouse
+-    anchors.fill: parent
++    // 40 high for a finger.
++    anchors { fill: parent; topMargin: (root.height - 40) / 2; bottomMargin: anchors.topMargin }
+     hoverEnabled: true
+     cursorShape: Qt.PointingHandCursor
+     onClicked: if (!root.busy) root.toggled(!root.checked)
+diff --git a/shell/bluetooth/State.qml b/shell/bluetooth/State.qml
+index 1f3fa42..5cd1c3c 100644
+--- a/shell/bluetooth/State.qml
++++ b/shell/bluetooth/State.qml
+@@ -107,7 +107,7 @@ Singleton {
+   function receive(message) {
+     if (message.event === "ready") { transportReady = true; return; }
+     if (message.event === "prompt") { prompt = message; return; }
+-    if (message.event === "error") { errorText = message.error; return; }
++    if (message.event === "error") { console.warn("Bluetooth:", message.error); return; }
+     if (message.event !== "result") return;
+     const job = pending[message.id];
+     if (!job) return;
+diff --git a/shell/calendar/Card.qml b/shell/calendar/Card.qml
+index d6379c6..f83c5fa 100644
+--- a/shell/calendar/Card.qml
++++ b/shell/calendar/Card.qml
+@@ -55,8 +55,8 @@ Shell.PanelBackground {
+   }
+ 
+   NavigationButton {
+-    x: root.width - 84
+-    y: 13
++    x: root.width - 124
++    y: 5
+     visible: !root.isCurrentMonth
+     iconSource: Qt.resolvedUrl("../assets/navigation/return.svg")
+     iconWidth: 14
+@@ -65,15 +65,15 @@ Shell.PanelBackground {
+     onClicked: root.goToday()
+   }
+   NavigationButton {
+-    x: root.width - 60
+-    y: 13
++    x: root.width - 84
++    y: 5
+     iconSource: Qt.resolvedUrl("../assets/navigation/chevron-up.svg")
+     accessibleName: "Previous month"
+     onClicked: root.moveMonth(-1)
+   }
+   NavigationButton {
+-    x: root.width - 36
+-    y: 13
++    x: root.width - 44
++    y: 5
+     iconSource: Qt.resolvedUrl("../assets/navigation/chevron-down.svg")
+     accessibleName: "Next month"
+     onClicked: root.moveMonth(1)
+@@ -169,6 +169,8 @@ Shell.PanelBackground {
+ 
+   component NavigationButton: Shell.IconButton {
+     id: root
++    width: 40
++    height: 40
+     restingOpacity: 1
+     iconWidth: 24
+     iconHeight: 24
+@@ -181,6 +183,7 @@ Shell.PanelBackground {
+ 
+     Rectangle {
+       anchors.fill: parent
++      anchors.margins: 4
+       z: -1
+       radius: width / 2
+       color: root.hovered || root.activeFocus ? Shell.Look.high : "transparent"
+diff --git a/shell/settings/Field.qml b/shell/settings/Field.qml
+index 5d36ca9..c088e45 100644
+--- a/shell/settings/Field.qml
++++ b/shell/settings/Field.qml
+@@ -48,11 +48,11 @@ Rectangle {
+     rotation: -90
+   }
+   HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+-  TapHandler { id: tap; enabled: !root.toggle; onTapped: root.clicked() }
++  TapHandler { id: tap; onTapped: root.activate() }
+   Shell.Toggle {
+     objectName: "fieldToggle"
+     anchors.right: parent.right; anchors.rightMargin: Settings.Style.rowInset; anchors.verticalCenter: parent.verticalCenter
+-    visible: root.toggle; checked: root.checked
+-    onToggled: checked => root.toggled(checked)
++    // The whole row is the switch.
++    visible: root.toggle; checked: root.checked; enabled: false
+   }
+ }
+diff --git a/shell/settings/State.qml b/shell/settings/State.qml
+index 14a287e..3089caa 100644
+--- a/shell/settings/State.qml
++++ b/shell/settings/State.qml
+@@ -3,6 +3,7 @@ pragma Singleton
+ import QtQuick
+ import "." as Settings
+ import "../bluetooth" as Bluetooth
++import "../deck" as Deck
+ import ".." as Shell
+ import Quickshell
+ 
+@@ -88,9 +89,26 @@ Singleton {
+       open(targetOutput);
+   }
+ 
++  // What closes all apps asks first, if any is open.
++  readonly property var questions: ({
++    gamemode: {title: "Switch to Game Mode?", button: "Switch"},
++    reboot: {title: "Restart?", button: "Restart"},
++    shutdown: {title: "Shut down?", button: "Shut down"}
++  })
++
+   function requestSessionAction(action) {
+     if (sessionActions.indexOf(action) < 0)
+       return;
++    const question = questions[action];
++    if (!question || !Shell.NiriMsg.hasWindows()) { runSessionAction(action); return; }
++    Deck.Ask.ask({
++      title: question.title, text: "This closes your open apps.",
++      buttons: ["Cancel", question.button], main: 1, cancel: 0,
++      reply: button => { if (button === 1) runSessionAction(action); }
++    });
++  }
++
++  function runSessionAction(action) {
+     pendingSessionAction = action;
+     opened = false;
+     sessionActionDelay.restart();
+diff --git a/shell/settings/appearance/State.qml b/shell/settings/appearance/State.qml
+index 174f136..7fe5fb5 100644
+--- a/shell/settings/appearance/State.qml
++++ b/shell/settings/appearance/State.qml
+@@ -64,18 +64,19 @@ Singleton {
+         try {
+           const result = JSON.parse(text);
+           if (query.outputName !== Settings.State.outputName) return;
++          if (result.detail) console.warn("Appearance:", result.detail);
+           if (result.error) { root.error = result.error; return; }
+           root.display = result;
+           if (!root.draggingBrightness && root.pendingBrightness < 0 && !brightnessWriter.running && result.brightness !== null)
+             root.brightness = result.brightness;
+-        } catch(e) { root.error = "Could not read display settings"; }
++        } catch(e) { root.error = "Couldn’t read the display"; }
+       }
+     }
+   }
+   Process {
+     id: action
+     stdout: StdioCollector {
+-      onStreamFinished: root.receive(text, "Could not apply appearance settings")
++      onStreamFinished: root.receive(text, "Couldn’t change the wallpaper. Try again.")
+     }
+     onExited: {
+       if (root.wallpaperRefreshPending) root.loadWallpapers();
+@@ -93,7 +94,7 @@ Singleton {
+     id: picker
+     command: ["python3", Quickshell.shellDir + "/../wallpaper/control.py", "pick"]
+     stdout: StdioCollector {
+-      onStreamFinished: root.receive(text, "Could not open the image picker")
++      onStreamFinished: root.receive(text, "Couldn’t open your pictures. Try again.")
+     }
+     onExited: if (root.wallpaperRefreshPending) root.loadWallpapers()
+   }
+@@ -101,7 +102,7 @@ Singleton {
+     id: brightnessWriter
+     property string outputName
+     stdout: StdioCollector {
+-      onStreamFinished: root.receive(text, "Could not change brightness")
++      onStreamFinished: root.receive(text, "Couldn’t change the brightness. Try again.")
+     }
+     onExited: (exitCode, exitStatus) => {
+       if (exitCode !== 0 && outputName === root.display.output)
+@@ -115,6 +116,7 @@ Singleton {
+   function receive(text, failure) {
+     try {
+       const result = JSON.parse(text);
++      if (result.detail) console.warn("Appearance:", result.detail);
+       if (result.error) error = result.error;
+       if (result.mode) wallpaperFile.reload();
+       if (result.wallpapers && JSON.stringify(result.wallpapers) !== JSON.stringify(wallpapers))
+diff --git a/shell/settings/appearance/control.py b/shell/settings/appearance/control.py
+index c4b0781..ca5ed83 100755
+--- a/shell/settings/appearance/control.py
++++ b/shell/settings/appearance/control.py
+@@ -8,6 +8,9 @@ import socket
+ import subprocess
+ import sys
+ 
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++from kdl import explained
++
+ 
+ def run(*args, timeout=12):
+     result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+@@ -113,7 +116,7 @@ def main():
+         commands = {"status": status, "brightness": set_brightness, "brightness-step": step_brightness}
+         print(json.dumps(commands[action](*args)))
+     except Exception as error:
+-        print(json.dumps({"error": str(error)}))
++        print(json.dumps(explained(error, "Couldn’t change the brightness. Try again.")))
+         sys.exit(1)
+ 
+ 
+diff --git a/shell/settings/display/Panel.qml b/shell/settings/display/Panel.qml
+index 212cbeb..6d022e9 100644
+--- a/shell/settings/display/Panel.qml
++++ b/shell/settings/display/Panel.qml
+@@ -24,7 +24,8 @@ Settings.Modal {
+     if (m.resolutions.some(r=>r.value!==m.width+"x"+m.height)) result.push({key:"resolution",title:"Resolution",value:m.width+" x "+m.height,current:m.width+"x"+m.height,options:m.resolutions});
+     if (m.rates.some(r=>r.value!==String(m.refresh))) result.push({key:"refresh",title:"Refresh rate",value:(m.refresh/1000).toFixed(3).replace(/\.?0+$/, "")+" Hz",current:String(m.refresh),options:m.rates});
+     if (m.vrrSupported) result.push({key:"vrr",title:"Adaptive sync",value:m.vrrEnabled?"On":"Off",current:"",options:[],toggle:true,checked:m.vrrEnabled});
+-    if (multiple) result.push({key:"sidebar",title:"Sidebar",value:"",current:"",options:[],toggle:true,checked:Shell.Displays.hasSidebar(m.name)});
++    // The bottom screen never has one, and the top screen alone always does.
++    if (multiple && Shell.Displays.docked && !Shell.Displays.isBottom(m.name)) result.push({key:"sidebar",title:"Sidebar",value:"",current:"",options:[],toggle:true,checked:Shell.Displays.hasSidebar(m.name)});
+     return result;
+   }
+   readonly property var dropdownRow: rows.find(r=>r.key===dropdownField) || null
+@@ -49,9 +50,11 @@ Settings.Modal {
+     color: Shell.Theme.colors.settingsRow
+     opacity: root.dropdownField ? 0.3 : 1
+     enabled: !root.dropdownField && !Display.State.busy
++    // The Thor's own screens stay as they are built, and its top screen is the main one.
++    readonly property bool tools: Shell.Displays.docked || makePrimary.visible
+     Item {
+       id: previewArea
+-      width: parent.width; height: parent.height - 48
++      width: parent.width; height: parent.height - (preview.tools ? 48 : 0)
+       readonly property var layout: Geometry.fit(Display.State.geometry,width,height,Shell.Theme.glass ? 20 : 48,286)
+       readonly property real inset: Display.State.monitors.length > 1 ? 4 : 0
+       Repeater {
+@@ -66,9 +69,8 @@ Settings.Modal {
+           height: Math.max(20,modelData.logical.height * previewArea.layout.scale - 2 * previewArea.inset)
+           // "Top" and "Bottom" for the built-in screens, as they are drawn small.
+           readonly property string place: Shell.Displays.label(modelData.name)
+-          readonly property bool builtIn: place.endsWith(" screen")
+           title: root.multiple ? place.replace(" screen", "") : ""
+-          label: builtIn && root.multiple ? "" : modelData.label
++          label: Shell.Displays.isBuiltIn(modelData.name) && root.multiple ? "" : modelData.label
+           selected: root.multiple && modelData.name === Display.State.selectedName
+           hovered: tileHover.hovered
+           activeFocusOnTab: true
+@@ -90,15 +92,16 @@ Settings.Modal {
+     Shell.ActionButton {
+       objectName: "arrangeDisplays"
+       x: 8; y: parent.height - 48
+-      visible: root.multiple
++      visible: root.multiple && Shell.Displays.docked
+       text: "Arrange"
+       Accessible.name: "Arrange displays"
+       onClicked: Settings.State.openPage("arrange")
+     }
+     Shell.ActionButton {
++      id: makePrimary
+       objectName: "makePrimaryDisplay"
+       anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 48
+-      visible: root.multiple && !!root.monitor && root.monitor.name !== Shell.Displays.primary
++      visible: root.multiple && !!root.monitor && root.monitor.name !== Shell.Displays.primary && !Shell.Displays.isBottom(root.monitor.name)
+       text: "Make primary"
+       Accessible.name: "Make primary display"
+       onClicked: Display.State.change("primary", "")
+@@ -106,7 +109,7 @@ Settings.Modal {
+     Row {
+       anchors.right: parent.right; anchors.rightMargin: 8
+       y: parent.height - 48
+-      visible: !!root.monitor
++      visible: !!root.monitor && !Shell.Displays.isBuiltIn(root.monitor.name)
+       Repeater {
+         model: ["counterclockwise", "clockwise"]
+         delegate: Shell.IconButton {
+diff --git a/shell/settings/display/State.qml b/shell/settings/display/State.qml
+index 83ac5b5..65cc77f 100644
+--- a/shell/settings/display/State.qml
++++ b/shell/settings/display/State.qml
+@@ -37,7 +37,7 @@ Singleton {
+       onStreamFinished: {
+         if (root.busy || query.revision !== root.revision) return;
+         try { root.accept(JSON.parse(text), true); }
+-        catch(e) { root.error = "Could not read connected displays"; root.queryFailed = true; }
++        catch(e) { root.error = "Couldn’t read the displays"; root.queryFailed = true; }
+       }
+     }
+     onExited: if (root.pendingRefresh) { root.pendingRefresh = false; Qt.callLater(root.refresh); }
+@@ -52,7 +52,7 @@ Singleton {
+           const result = JSON.parse(text);
+           root.accept(result);
+           action.succeeded = !result.error;
+-        } catch(e) { root.error = "Could not apply display settings"; root.queryFailed = false; }
++        } catch(e) { root.error = "Couldn’t change the display. Try again."; root.queryFailed = false; }
+       }
+     }
+     onExited: {
+@@ -62,6 +62,7 @@ Singleton {
+   }
+   Timer { interval: 1500; running: root.active; repeat: true; onTriggered: root.refresh() }
+   function accept(result, fromQuery = false) {
++    if (result.detail && result.error !== error) console.warn("Display:", result.detail);
+     if (result.error) { error = result.error; queryFailed = fromQuery; return; }
+     if (!result.monitors) return;
+     if (!fromQuery || queryFailed) error = "";
+diff --git a/shell/settings/display/control.py b/shell/settings/display/control.py
+index 9905c71..7de5737 100644
+--- a/shell/settings/display/control.py
++++ b/shell/settings/display/control.py
+@@ -17,7 +17,7 @@ import tempfile
+ import time
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+-from kdl import atomic_write, nodes, tokens
++from kdl import Plain, atomic_write, explained, nodes, tokens
+ 
+ CONFIG = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'niri'
+ GREETER = Path('/var/lib/pond-greeter/outputs.kdl')
+@@ -156,7 +156,7 @@ def validate_layout(rects):
+         if a['width'] <= 0 or a['height'] <= 0:
+             raise ValueError('Invalid display size')
+         if any(overlaps(a, b) for b in rects[i + 1:]):
+-            raise ValueError('Displays cannot overlap')
++            raise Plain('Displays can’t overlap')
+     reached = {0}
+     while True:
+         more = {i for i, a in enumerate(rects) if any(adjacent(a, rects[j]) for j in reached)} - reached
+@@ -164,7 +164,7 @@ def validate_layout(rects):
+             break
+         reached |= more
+     if len(reached) != len(rects):
+-        raise ValueError('Display edges must touch so the cursor can move between them')
++        raise Plain('Displays must touch, so that the mouse can move between them')
+ 
+ 
+ def normalize(rects):
+@@ -318,15 +318,15 @@ def apply(action, name='', value='', expected_identity=''):
+         changes = {}
+         if action == 'arrange':
+             request = json.loads(name)
+-            if request['baseline'] != geometry(before): raise ValueError('Displays changed. Reopen Arrange and try again.')
++            if request['baseline'] != geometry(before): raise Plain('Displays changed. Reopen Arrange and try again.')
+             positions = request['positions']
+-            if len(positions) != len(before) or {p['name'] for p in positions} != set(before): raise ValueError('Displays changed. Reopen Arrange and try again.')
++            if len(positions) != len(before) or {p['name'] for p in positions} != set(before): raise Plain('Displays changed. Reopen Arrange and try again.')
+             rects = [dict(r, x=next(p['x'] for p in positions if p['name'] == r['name']),
+                           y=next(p['y'] for p in positions if p['name'] == r['name'])) for r in geometry(before)]
+             rects = normalize(rects)
+         else:
+-            if name not in before: raise ValueError('Display is no longer connected')
+-            if expected_identity and identity(before[name]) != expected_identity: raise ValueError('The selected display changed. Please select it again.')
++            if name not in before: raise Plain('This display is no longer connected')
++            if expected_identity and identity(before[name]) != expected_identity: raise Plain('This display changed. Select it again.')
+             m = wanted[name]
+             if action == 'scale':
+                 scale = float(value)
+@@ -365,10 +365,10 @@ def apply(action, name='', value='', expected_identity=''):
+         for output, props in changes.items(): updated = patch_output(updated, [output, identity(before[output])], props)
+         validate_config(updated)
+         # Validation and EDID discovery precede every live mutation.
+-        if geometry(outputs()) != geometry(before): raise ValueError('Displays changed. Please try again.')
++        if geometry(outputs()) != geometry(before): raise Plain('Displays changed. Try again.')
+         saved = False
+         try:
+-            if path.read_text() != previous: raise RuntimeError('Display configuration changed elsewhere. Please try again.')
++            if path.read_text() != previous: raise Plain('Displays changed. Try again.')
+             atomic_write(path, updated); saved = True
+             # Niri's explicit reload applies the whole layout together. Saving
+             # before reload also prevents a delayed watcher event from reverting
+@@ -397,7 +397,7 @@ def main():
+         result = status() if action == 'status' else publish() if action == 'publish' else apply(action, *args)
+         print(json.dumps(result))
+     except Exception as error:
+-        print(json.dumps({'error': str(error)})); sys.exit(1)
++        print(json.dumps(explained(error, 'Couldn’t change the display. Try again.' if action != 'status' else 'Couldn’t read the displays'))); sys.exit(1)
+ 
+ 
+ if __name__ == '__main__': main()
+diff --git a/shell/settings/kdl.py b/shell/settings/kdl.py
+index 86fa3c5..06c21ec 100644
+--- a/shell/settings/kdl.py
++++ b/shell/settings/kdl.py
+@@ -59,6 +59,16 @@ def nodes(ts, start=0, end=None, skipped=False):
+         if i < end and ts[i][0] in ('\n', ';'): i += 1
+ 
+ 
++class Plain(ValueError):
++    """An error in words for the person."""
++
++
++def explained(error, otherwise):
++    """What a page shows, and what only the log gets."""
++    if isinstance(error, Plain): return {'error': str(error)}
++    return {'error': otherwise, 'detail': f'{type(error).__name__}: {error}'}
++
++
+ def atomic_write(path, text):
+     with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as f:
+         temporary = Path(f.name); f.write(text); f.flush(); os.fsync(f.fileno())
+diff --git a/shell/settings/system/Password.qml b/shell/settings/system/Password.qml
+index 97306ae..55332f2 100644
+--- a/shell/settings/system/Password.qml
++++ b/shell/settings/system/Password.qml
+@@ -42,7 +42,8 @@ Settings.Modal {
+         return;
+       }
+       const rejected = output.text.split("Retype new password: ")[1];
+-      root.failedText = rejected ? rejected.split("\n")[0] : "Incorrect password";
++      root.failedText = !rejected ? "Incorrect password" : /short/.test(rejected) ? "Too short"
++          : /same|similar|unchanged|too many/.test(rejected) ? "Too much like the current one" : "Too easy to guess";
+       root.failed = rejected ? next : current;
+     }
+   }
+diff --git a/shell/settings/system/State.qml b/shell/settings/system/State.qml
+index 7982a0d..32aaa5c 100644
+--- a/shell/settings/system/State.qml
++++ b/shell/settings/system/State.qml
+@@ -40,6 +40,7 @@ Singleton {
+   function accept(text) {
+     try {
+       const result = JSON.parse(text);
++      if (result.detail) console.warn("System:", result.detail);
+       if (result.error) { error = result.error; return; }
+       if (result.languages) languages = result.languages;
+       if (result.timezones) timezones = result.timezones;
+@@ -51,7 +52,7 @@ Singleton {
+       if (!mouseCommit.running) pointers = result.pointers;
+       pointerDevice = result.pointerDevice;
+       error = "";
+-    } catch (e) { error = "Could not read system settings"; }
++    } catch (e) { error = "Couldn’t read the settings"; }
+   }
+   function apply(args) {
+     if (busy) return;
+diff --git a/shell/settings/system/control.py b/shell/settings/system/control.py
+index adba90c..07b0f42 100644
+--- a/shell/settings/system/control.py
++++ b/shell/settings/system/control.py
+@@ -10,7 +10,7 @@ from datetime import datetime
+ from zoneinfo import ZoneInfo
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+-from kdl import atomic_write, get_properties, set_properties
++from kdl import Plain, atomic_write, explained, get_properties, set_properties
+ 
+ INPUT = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'niri/cfg/input.kdl'
+ 
+@@ -108,7 +108,7 @@ def toggle_language(identifier):
+     chosen = [ids[name] for name in current['names']]
+     if identifier in chosen: chosen.remove(identifier)
+     else: chosen.append(identifier)
+-    if not chosen: raise ValueError('Keep at least one keyboard language')
++    if not chosen: raise Plain('Keep at least one keyboard language')
+     names = [labels[value] for value in chosen]
+     layout, variant = zip(*(value.rstrip(')').partition('(')[::2] for value in chosen))
+     previous = INPUT.read_text()
+@@ -146,5 +146,5 @@ if __name__ == '__main__':
+         action, *args = sys.argv[1:]
+         print(json.dumps({'load': load, 'keyboard': toggle_language, 'timezone': set_timezone, 'mouse': set_mouse}[action](*args)))
+     except Exception as error:
+-        print(json.dumps({'error': str(error)}))
++        print(json.dumps(explained(error, 'Couldn’t save this. Try again.' if action != 'load' else 'Couldn’t read the settings')))
+         sys.exit(1)
+diff --git a/shell/wifi/State.qml b/shell/wifi/State.qml
+index efcef7d..24f68b4 100644
+--- a/shell/wifi/State.qml
++++ b/shell/wifi/State.qml
+@@ -379,7 +379,8 @@ Singleton {
+         else
+           root.statusText = "Connection failed";
+       } else {
+-        root.statusText = root._actionError || "Unable to update Wi-Fi";
++        console.warn("Wi-Fi:", root._actionError);
++        root.statusText = "Couldn’t change the Wi-Fi. Try again.";
+       }
+       root.actionFinished(root._actionKind, succeeded, root.statusText);
+       root.refreshDetails();
+diff --git a/wallpaper/control.py b/wallpaper/control.py
+index dc2fb9a..7c5c06a 100755
+--- a/wallpaper/control.py
++++ b/wallpaper/control.py
+@@ -134,7 +134,7 @@ def wallpaper(mode, path=""):
+     if mode == "custom":
+         selected = wallpaper_entry(path)
+         if not selected:
+-            raise ValueError("Choose a readable image file")
++            raise Plain("This picture can’t be opened. Choose another.")
+         state.update(mode=mode, path=selected["path"], url=selected["url"])
+         if selected["path"] not in state["imports"]:
+             state["imports"].insert(0, selected["path"])
+@@ -158,13 +158,18 @@ def pick_wallpaper():
+     return wallpaper("custom", result.stdout.rstrip("\n"))
+ 
+ 
++class Plain(ValueError):
++    """An error in words for the person. The page shows no others."""
++
++
+ def main():
+     try:
+         action, *args = sys.argv[1:]
+         commands = {"list": wallpapers, "set": wallpaper, "pick": pick_wallpaper}
+         print(json.dumps(commands[action](*args)))
+     except Exception as error:
+-        print(json.dumps({"error": str(error)}))
++        plain = str(error) if isinstance(error, Plain) else "Couldn’t change the wallpaper. Try again."
++        print(json.dumps({"error": plain, "detail": f"{type(error).__name__}: {error}"}))
+         sys.exit(1)
+ 
+ 

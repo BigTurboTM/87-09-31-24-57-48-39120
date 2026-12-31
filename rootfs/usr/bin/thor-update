@@ -58,12 +58,16 @@ def ours(deployment):
 
 def latest():
     """Version of the newest published image."""
-    result = subprocess.run(["skopeo", "inspect", "--no-tags", "--format", VERSION_LABEL,
-                             f"docker://{IMAGE}:stable"],
-                            capture_output=True, text=True, timeout=60, check=False)
+    offline = "Could not look for updates. Is the Thor online?"
+    try:
+        result = subprocess.run(["skopeo", "inspect", "--no-tags", "--format", VERSION_LABEL,
+                                 f"docker://{IMAGE}:stable"],
+                                capture_output=True, text=True, timeout=60, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(offline) from error
     version = result.stdout.strip()
     if result.returncode or not version:
-        raise RuntimeError("Could not look for updates. Is the Thor online?")
+        raise RuntimeError(offline)
     return version
 
 
