@@ -54,6 +54,16 @@ def folder(name, kind):
     return HOME / name if path.rstrip("/") in ("", str(HOME)) else pathlib.Path(path)
 
 
+def clean():
+    """Armada puts one link on a new user's desktop, for Plasma. Ours shows no desktop files."""
+    desktop = HOME / "Desktop"
+    try:
+        if [path.name for path in desktop.iterdir()] == ["armada-return-to-gamemode.desktop"]:
+            shutil.rmtree(desktop)
+    except OSError:
+        pass  # there is none
+
+
 def place(number, title, address, icon):
     entry = ET.Element("bookmark", href=address)
     ET.SubElement(entry, "title").text = title
@@ -112,6 +122,7 @@ if __name__ == "__main__" and not DONE.exists():
         # The same list as in xdg-user-dirs.service.d.
         env = os.environ | {"XDG_CONFIG_DIRS": "/usr/share/thor/new-home:/etc/xdg"}
         subprocess.run(["xdg-user-dirs-update"], env=env, check=False)
+    clean()
     write()
     every = FILE.parent / "dolphin/view_properties/global"
     every.mkdir(parents=True, exist_ok=True)

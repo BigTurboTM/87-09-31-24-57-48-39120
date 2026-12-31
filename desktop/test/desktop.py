@@ -578,7 +578,7 @@ def open_files():
     touch("top", *in_window(569, 30))
     picture("8-files-select")
     touch("top", *in_window(569, 30))
-    unused = [name for name in ("Public", "Templates") if (HOME / name).exists()]
+    unused = [name for name in ("Desktop", "Public", "Templates") if (HOME / name).exists()]
     wait(f"a new home has no folders that nothing uses: {unused}", lambda: not unused, 1)
 
 
@@ -748,9 +748,10 @@ def strip(focused):
     with open("/pipes/touch", "w", encoding="ascii") as pipe:
         pipe.write(f"bottom {x} {y} {x + 0.7 * (after - x)} {y} 4 1\n")
     time.sleep(3)
+    # The pictures can take longer than the finger stays down.
+    wait("the focus stays while a finger slides on it", lambda: in_use() == ids[0], 1)
     for screen, output in (("top", TOP), ("bottom", BOTTOM)):
         snap(f"4-sliding-{screen}", output)
-    wait("the focus stays while a finger slides on it", lambda: in_use() == ids[0], 1)
     wait("and goes to the nearest window as it lifts", lambda: in_use() == ids[1], 8)
     time.sleep(1)
     touch("bottom", x, y, x + 0.2 * (after - x), y, 1.5)
