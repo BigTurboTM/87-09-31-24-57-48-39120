@@ -158,7 +158,7 @@ picture stopped
 # There is a way out now.
 home
 adb shell am start -W -n $app/.MainActivity
-press "Try again"
+press "Continue"
 shown "Ready to continue"
 picture go-on
 press "Hold to continue" 2500
@@ -191,6 +191,13 @@ timeout 30 bash -c "$(declare -f covered); app=$app; until covered; do sleep 1; 
 picture both
 adb shell cmd uimode night no >/dev/null
 adb shell settings delete global overlay_display_devices
+# Nothing restarts here, so what to do by hand has to follow.
+press "Restart"
+shown "Restarting…"
+picture restarting
+shown "Hold Volume Down while it starts"
+shown "Go back up and use the power button to select Start"
+picture by-hand
 adb shell cat /data/local/tmp/root.log | cut -c1-200
 adb logcat -d | grep -E "AndroidRuntime|$app.*(rror|xception)" | tail -20 || true
 

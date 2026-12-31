@@ -542,6 +542,39 @@ def extract(app):
     wait("and closes", lambda: count() == 1, 5)
 
 
+def own_panels():
+    """Settings ask before they close all apps, and what a finger taps is large enough."""
+    tap = lambda x, y: touch("top", x / 853, y / 480)
+    asking = lambda: "pond-ask" in layers(TOP)
+    settings = lambda: f"pond-settings-{TOP}" in layers(TOP)
+    shell("settings", "open", "mouse")
+    time.sleep(1)
+    file = CONFIG / "cfg/input.kdl"
+    before = file.read_text().count("natural-scroll")
+    # On its name, not on the switch.
+    tap(441, 333)
+    wait("a tap on a row changes its switch", lambda: file.read_text().count("natural-scroll") != before, 5)
+    tap(441, 333)
+    wait("and once more changes it back", lambda: file.read_text().count("natural-scroll") == before, 5)
+    picture("8-mouse")
+    for name, x in (("Restart", 293), ("Shut down", 341)):
+        tap(x, 387)
+        wait(f"{name} asks first, as apps are open", asking, 5)
+        time.sleep(0.6)
+        picture(f"8-{name.split()[0].lower()}")
+        # Cancel.
+        tap(354, 272)
+        wait("and Cancel goes back to the settings", lambda: not asking() and settings(), 5)
+    shell("settings", "close")
+    wait("the settings close", lambda: not settings(), 10)
+    tap(60, 35)
+    wait("the clock opens the calendar", lambda: f"pond-calendar-{TOP}" in layers(TOP), 5)
+    tap(354, 33)
+    picture("8-calendar-month-before")
+    tap(600, 400)
+    wait("a tap beside it closes it", lambda: f"pond-calendar-{TOP}" not in layers(TOP), 5)
+
+
 def open_files():
     """Apps without an icon still open their files."""
     (HOME / "note.txt").write_text("hello\n")
@@ -1364,6 +1397,8 @@ def main():
     wait("the shell is still running", lambda: "pond-sidebar" in layers(TOP), 1)
     shell("settings", "close")
     wait("the settings close", lambda: f"pond-settings-{TOP}" not in layers(TOP), 10)
+
+    own_panels()
 
     login()
     reflection()

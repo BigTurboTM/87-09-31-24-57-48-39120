@@ -44,7 +44,12 @@ Singleton {
     id: check
     command: ["thor-update", "status"]
     stderr: StdioCollector { id: complaint }
-    onExited: code => root.problem = code === 0 ? "" : complaint.text.trim().replace(/^thor-update: /, "") || "Could not look for updates."
+    onExited: code => {
+      // Its own words are one line. Anything else is for the log.
+      const said = complaint.text.trim().match(/^thor-update: (.+)$/);
+      if (code !== 0 && !said) console.warn("Updates:", complaint.text);
+      root.problem = code === 0 ? "" : said ? said[1] : "Could not look for updates.";
+    }
   }
 
   // Forgets what a restart changed, and makes sure that there is a file to watch.

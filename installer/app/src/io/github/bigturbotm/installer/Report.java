@@ -13,17 +13,28 @@ final class Report {
     static final class Row {
         final State state;
         final String title, text;
+        /** One plain sentence for the person if this is bad, or null. */
+        final String advice;
 
-        Row(State state, String title, String text) {
+        Row(State state, String title, String text, String advice) {
             this.state = state;
             this.title = title;
             this.text = text;
+            this.advice = advice;
         }
     }
 
     private static final long GB = 1000L * 1000 * 1000;
     /** What Android keeps on top of what it uses now, and the least that Linux needs. */
     static final long ANDROID_SPARE = 16 * GB, LINUX_LEAST = 32 * GB;
+
+    /** What is said here and by an install that stops for the same reason. */
+    static final String UNSUPPORTED = "This device isn't supported yet.", OTHER_SYSTEM = "Remove the other installed system first.",
+        TABLE = "The partition table can't be used.", STORAGE = "Android's storage has a format that this app can't change.",
+        NO_ROOM = "Android can't make room.";
+    /** For anything that this firmware keeps from the app. */
+    static final String FIRMWARE = "This firmware doesn't let the app install.";
+    private static final String UNREADABLE = "The storage can't be read.";
 
     final List<Row> rows = new ArrayList<>();
     final Map<String, String> found;
@@ -44,11 +55,11 @@ final class Report {
     Report(List<Handheld> known, String model, String chip, Map<String, String> found) {
         this.found = found;
         handheld = Handheld.find(known, model, chip);
-        add(handheld != null ? State.GOOD : State.BAD, "Handheld",
-            handheld != null ? handheld.name : model + ", " + chip + ", unknown");
+        add(handheld != null ? State.GOOD : State.BAD, "Device",
+            handheld != null ? handheld.name : model + ", " + chip + ", unknown", UNSUPPORTED);
 
         boolean root = is("uid", "0");
-        add(root ? State.GOOD : State.BAD, "Root", root ? "Available" : "Not available");
+        add(root ? State.GOOD : State.BAD, "Root", root ? "Available" : "Not available", FIRMWARE);
 
         bootMenu();
         table();
@@ -63,11 +74,11 @@ final class Report {
         return true;
     }
 
-    /** What the person can do if this isn't ready. */
+    /** What to tell the person if this isn't ready, or null if it is. */
     String advice() {
-        if (handheld == null) return "This handheld isn't supported yet.";
-        for (Row row : rows) if (row.state == State.BAD && !row.title.equals("Space")) return "Open Debug to see why.";
-        return "Free up " + gb(LINUX_LEAST - most()) + " in Android.";
+        // The first one, as the others may only follow from it.
+        for (Row row : rows) if (row.state == State.BAD) return row.advice;
+        return null;
     }
 
     /** Whether there is a Linux that would be replaced. */
@@ -98,7 +109,7 @@ final class Report {
     private void bootMenu() {
         String a = get("write_abl_a"), b = get("write_abl_b"), settings = get("write_misc");
         if (!a.equals("yes") || !b.equals("yes") || !settings.equals("yes")) {
-            add(State.BAD, "Boot menu", "Can't be written: " + a + ", " + b + ", " + settings);
+            add(State.BAD, "Boot menu", "Can't be written: " + a + ", " + b + ", " + settings, FIRMWARE);
             return;
         }
         boolean there = is("abl_a", "OpenABL") && is("abl_b", "OpenABL");
@@ -106,10 +117,10 @@ final class Report {
     }
 
     private void table() {
-        if (!is("table", "good")) add(State.BAD, "Partitions", get("table"));
-        else if (!is("userdatas", "1")) add(State.BAD, "Partitions", "Android storage not found");
-        else if (!is("write_disk", "yes")) add(State.BAD, "Partitions", "Can't be written: " + get("write_disk"));
-        else if (number("free_slots") + after().size() < 3) add(State.BAD, "Partitions", "Full");
+        if (!is("table", "good")) add(State.BAD, "Partitions", get("table"), found.containsKey("table") ? TABLE : UNREADABLE);
+        else if (!is("userdatas", "1")) add(State.BAD, "Partitions", "Android storage not found", TABLE);
+        else if (!is("write_disk", "yes")) add(State.BAD, "Partitions", "Can't be written: " + get("write_disk"), FIRMWARE);
+        else if (number("free_slots") + after().size() < 3) add(State.BAD, "Partitions", "Full", "The partition table is full.");
         else add(State.GOOD, "Partitions", "Good");
     }
 
@@ -123,14 +134,14 @@ final class Report {
         List<String> after = after();
         if (after.isEmpty()) {
             boolean known = found.containsKey("after_userdata");
-            add(known ? State.GOOD : State.BAD, "Installed system", known ? "None" : "Unknown");
+            add(known ? State.GOOD : State.BAD, "Installed system", known ? "None" : "Unknown", UNREADABLE);
             return false;
         }
         if (hasLinux(after)) {
             add(State.NOTE, "Installed system", gb(number("after_size")) + ", gets erased");
             return true;
         }
-        add(State.BAD, "Installed system", "Unknown partitions: " + String.join(", ", after));
+        add(State.BAD, "Installed system", "Unknown partitions: " + String.join(", ", after), OTHER_SYSTEM);
         return false;
     }
 
@@ -139,10 +150,10 @@ final class Report {
         State bad = linux ? State.NOTE : State.BAD;
         String map = get("data_map");
         long section = number("f2fs_section"), blocks = number("f2fs_blocks");
-        if (!is("data_type", "f2fs")) add(bad, "Android storage", "Is " + get("data_type") + ", not F2FS");
-        else if (!map.equals("encrypted") && !map.equals("direct")) add(bad, "Android storage", "Unknown layout: " + map);
+        if (!is("data_type", "f2fs")) add(bad, "Android storage", "Is " + get("data_type") + ", not F2FS", STORAGE);
+        else if (!map.equals("encrypted") && !map.equals("direct")) add(bad, "Android storage", "Unknown layout: " + map, STORAGE);
         else if (!is("f2fs_copies", "same") || section <= 0 || blocks <= 0)
-            add(bad, "Android storage", "Damaged or unknown");
+            add(bad, "Android storage", "Damaged or unknown", STORAGE);
         else add(State.GOOD, "Android storage", Math.round((double) number("data_used") / GB) + " of " + gb(number("data_size")) + " used");
     }
 
@@ -150,18 +161,25 @@ final class Report {
         boolean works = is("shrink", "yes");
         // Replacing a Linux doesn't need it.
         add(works ? State.GOOD : linux ? State.NOTE : State.BAD, "Shrinking",
-            works ? "Supported" : "Refused: " + get("shrink"));
+            works ? "Supported" : "Refused: " + get("shrink"), NO_ROOM);
     }
 
     private void room(boolean linux) {
         long size = most();
         boolean enough = size >= LINUX_LEAST;
         add(enough ? State.GOOD : State.BAD, "Space",
-            enough ? gb(size) : gb(LINUX_LEAST - size) + " too little");
+            enough ? gb(size) : more(LINUX_LEAST - size) + " too little",
+            // Android's space is no help to a system that is replaced in its place.
+            linux ? "The space of the installed system is " + more(LINUX_LEAST - size) + " too small."
+                : "Free up " + more(LINUX_LEAST - size) + " in Android.");
     }
 
     private void add(State state, String title, String text) {
-        rows.add(new Row(state, title, text));
+        add(state, title, text, null);
+    }
+
+    private void add(State state, String title, String text, String advice) {
+        rows.add(new Row(state, title, text, state == State.BAD ? advice : null));
     }
 
     private boolean is(String key, String value) {
@@ -179,6 +197,11 @@ final class Report {
         } catch (NumberFormatException e) {
             return 0;
         }
+    }
+
+    /** A size that is missing. Rounded up, as a little less would not do. */
+    static String more(long bytes) {
+        return Math.max(1, (bytes + GB - 1) / GB) + " GB";
     }
 
     static String gb(long bytes) {
