@@ -134,8 +134,8 @@ def type_taps(fd, size, interval, taps):
 
 
 def rest(fd, size, seconds):
-    """Rest a finger in the upper middle of the lower screen."""
-    emit(fd, (EV_ABS, SLOT, 0), (EV_ABS, TRACKING, 60000), (EV_ABS, MT_X, int(0.9 * size[0])),
+    """Rest a finger on the trackpad of the lower screen."""
+    emit(fd, (EV_ABS, SLOT, 0), (EV_ABS, TRACKING, 60000), (EV_ABS, MT_X, int(0.78 * size[0])),
          (EV_ABS, MT_Y, size[1] // 2), (EV_KEY, BTN_TOUCH, 1))
     time.sleep(seconds)
     emit(fd, (EV_ABS, SLOT, 0), (EV_ABS, TRACKING, -1), (EV_KEY, BTN_TOUCH, 0))

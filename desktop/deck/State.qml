@@ -96,6 +96,11 @@ Singleton {
       if (root.paletteShown && Shell.NiriMsg.focusedOutputName !== root.paletteName) root.close();
     }
   }
+  // For an empty workspace on that screen: the list on the bottom screen, if it is on.
+  function openList(name) {
+    if (hasOwnScreen) show("apps");
+    else openOn(name);
+  }
   // The keyboard's Apps key.
   function toggleApps() { show(appsOpen ? "" : "apps"); }
   // The AYN button. "woke" says that it just turned the bottom screen on.

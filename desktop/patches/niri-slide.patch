@@ -1,0 +1,371 @@
+diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
+index 1b82974..0197b88 100644
+--- a/niri-ipc/src/lib.rs
++++ b/niri-ipc/src/lib.rs
+@@ -89,6 +89,21 @@ pub enum Request {
+     PickColor,
+     /// Perform an action.
+     Action(Action),
++    /// Move the row of windows on an output, for a panel that a finger slides over.
++    SlideWindows {
++        /// Output name. An unknown one, or one without windows, is ignored.
++        output: String,
++        /// Where the view is, in columns of the active workspace: 0 is the first one, and 1.35 is
++        /// 35 % of the way from the second one to the third.
++        ///
++        /// Before the first and after the last column, this is a share of the view's width.
++        position: f64,
++        /// `None` while the finger is down. The view is there at once, and the focus stays.
++        ///
++        /// Otherwise the finger let go at this speed, in columns per second. The column at the
++        /// position gets the focus, and the view moves on to it.
++        speed: Option<f64>,
++    },
+     /// Change output configuration temporarily.
+     ///
+     /// The configuration is changed temporarily and not saved into the config file. If the output
+diff --git a/src/ipc/server.rs b/src/ipc/server.rs
+index 326fada..d9c9e25 100644
+--- a/src/ipc/server.rs
++++ b/src/ipc/server.rs
+@@ -400,6 +400,33 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
+             let _ = rx.recv().await;
+             Response::Handled
+         }
++        Request::SlideWindows {
++            output,
++            position,
++            speed,
++        } => {
++            if !position.is_finite() || !speed.unwrap_or(0.).is_finite() {
++                return Err(String::from("position and speed must be finite"));
++            }
++
++            let (tx, rx) = async_channel::bounded(1);
++            ctx.event_loop.insert_idle(move |state| {
++                if let Some(output) = state.niri.output_by_name_match(&output).cloned() {
++                    // Take animations that started since the last frame as they are now.
++                    state.niri.advance_animations();
++                    state.niri.layout.slide_windows(&output, position, speed);
++                    if speed.is_some() {
++                        state.niri.layer_shell_on_demand_focus = None;
++                        state.niri.queue_redraw_all();
++                    } else {
++                        state.niri.queue_redraw(&output);
++                    }
++                }
++                let _ = tx.send_blocking(());
++            });
++            let _ = rx.recv().await;
++            Response::Handled
++        }
+         Request::Output { output, action } => {
+             action.validate()?;
+ 
+diff --git a/src/layout/mod.rs b/src/layout/mod.rs
+index 40e341f..e97b77c 100644
+--- a/src/layout/mod.rs
++++ b/src/layout/mod.rs
+@@ -2035,6 +2035,17 @@ impl<W: LayoutElement> Layout<W> {
+         workspace.focus_column_left_or_last();
+     }
+ 
++    /// Moves the windows of an output's active workspace, see [`niri_ipc::Request::SlideWindows`].
++    pub fn slide_windows(&mut self, output: &Output, position: f64, speed: Option<f64>) {
++        let Some(mon) = self.monitor_for_output_mut(output) else {
++            return;
++        };
++        if !mon.active_workspace().slide_windows(position, speed) || speed.is_none() {
++            return;
++        }
++        self.focus_output(output);
++    }
++
+     pub fn focus_column(&mut self, index: usize) {
+         let Some(workspace) = self.active_workspace_mut() else {
+             return;
+diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
+index 7acc50c..a9ecab8 100644
+--- a/src/layout/scrolling.rs
++++ b/src/layout/scrolling.rs
+@@ -68,6 +68,9 @@ pub struct ScrollingSpace<W: LayoutElement> {
+     /// View offset to restore after unfullscreening or unmaximizing.
+     view_offset_to_restore: Option<f64>,
+ 
++    /// Where the view of the active column was before [`Self::slide_windows()`] took it.
++    slide_from: Option<f64>,
++
+     /// Windows in the closing animation.
+     closing_windows: Vec<ClosingWindow>,
+ 
+@@ -304,6 +307,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+             view_offset: ViewOffset::Static(0.),
+             activate_prev_column_on_removal: None,
+             view_offset_to_restore: None,
++            slide_from: None,
+             closing_windows: Vec::new(),
+             view_size,
+             working_area,
+@@ -397,6 +401,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+ 
+     pub fn are_transitions_ongoing(&self) -> bool {
+         !self.view_offset.is_static()
++            || self.slide_from.is_some()
+             || self.columns.iter().any(Column::are_transitions_ongoing)
+             || !self.closing_windows.is_empty()
+     }
+@@ -696,6 +701,8 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         new_view_offset: f64,
+         config: niri_config::Animation,
+     ) {
++        self.slide_from = None;
++
+         let new_col_x = self.column_x(idx);
+         let old_col_x = self.column_x(self.active_column_idx);
+         let offset_delta = old_col_x - new_col_x;
+@@ -1590,6 +1597,79 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         self.activate_column(self.columns.len() - 1);
+     }
+ 
++    /// Moves the view to a position in columns, see [`niri_ipc::Request::SlideWindows`].
++    pub fn slide_windows(&mut self, position: f64, speed: Option<f64>) -> bool {
++        if self.columns.is_empty() {
++            return false;
++        }
++
++        let last = self.columns.len() - 1;
++        let from = self
++            .slide_from
++            .unwrap_or_else(|| self.view_offset.stationary());
++
++        if let Some(speed) = speed {
++            let idx = position.round().clamp(0., last as f64) as usize;
++            let views = self.column_view_positions(from);
++            let step = match idx {
++                0 if last == 0 => self.view_size.w,
++                0 => views[1] - views[0],
++                idx => views[idx] - views[idx - 1],
++            };
++
++            let col_x = self.column_x(idx);
++            self.view_offset = ViewOffset::Animation(Animation::new(
++                self.clock.clone(),
++                self.view_pos() - col_x,
++                views[idx] - col_x,
++                speed * step,
++                self.options.animations.horizontal_view_movement.0,
++            ));
++            self.slide_from = None;
++
++            if self.active_column_idx != idx {
++                self.active_column_idx = idx;
++                self.activate_prev_column_on_removal = None;
++                self.view_offset_to_restore = None;
++                self.interactive_resize = None;
++            }
++            return true;
++        }
++
++        let views = self.column_view_positions(from);
++        let view_pos = if position < 0. {
++            views[0] + position * self.view_size.w
++        } else if position > last as f64 {
++            views[last] + (position - last as f64) * self.view_size.w
++        } else {
++            let idx = position as usize;
++            let next = min(idx + 1, last);
++            views[idx] + (views[next] - views[idx]) * position.fract()
++        };
++        self.view_offset = ViewOffset::Static(view_pos - self.column_x(self.active_column_idx));
++        self.slide_from = Some(from);
++        true
++    }
++
++    /// Where the view is when each column is active, stepping there from the active one, whose
++    /// view offset is given.
++    fn column_view_positions(&self, view_offset: f64) -> Vec<f64> {
++        let active = self.active_column_idx;
++        let mut rv = vec![0.; self.columns.len()];
++        let step = |from: f64, idx: usize| {
++            self.column_x(idx) + self.compute_new_view_offset_for_column(Some(from), idx, None)
++        };
++
++        rv[active] = step(self.column_x(active) + view_offset, active);
++        for idx in active + 1..self.columns.len() {
++            rv[idx] = step(rv[idx - 1], idx);
++        }
++        for idx in (0..active).rev() {
++            rv[idx] = step(rv[idx + 1], idx);
++        }
++        rv
++    }
++
+     pub fn focus_column(&mut self, index: usize) {
+         if self.columns.is_empty() {
+             return;
+@@ -2904,7 +2984,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+             return false;
+         }
+ 
+-        if !self.view_offset.is_static() {
++        if !self.view_offset.is_static() || self.slide_from.is_some() {
+             return false;
+         }
+ 
+@@ -3069,6 +3149,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+             dnd_nonzero_start_time: None,
+         };
+         self.view_offset = ViewOffset::Gesture(gesture);
++        self.slide_from = None;
+     }
+ 
+     pub fn dnd_scroll_gesture_begin(&mut self) {
+diff --git a/src/layout/tests.rs b/src/layout/tests.rs
+index 31265dd..420dbac 100644
+--- a/src/layout/tests.rs
++++ b/src/layout/tests.rs
+@@ -15,6 +15,7 @@ use super::*;
+ 
+ mod animations;
+ mod fullscreen;
++mod slide;
+ 
+ impl<W: LayoutElement> Default for Layout<W> {
+     fn default() -> Self {
+diff --git a/src/layout/tests/slide.rs b/src/layout/tests/slide.rs
+new file mode 100644
+index 0000000..53633de
+--- /dev/null
++++ b/src/layout/tests/slide.rs
+@@ -0,0 +1,110 @@
++use super::*;
++
++/// Two windows on a row, as wide as given, with gaps of 10, and the second one has the focus.
++fn set_up(width: i32) -> (Layout<TestWindow>, Output) {
++    let mut options = Options::default();
++    options.layout.gaps = 10.;
++    options.layout.always_center_single_column = true;
++    let params = |id| TestWindowParams {
++        bbox: Rectangle::from_size(Size::from((width, 700))),
++        ..TestWindowParams::new(id)
++    };
++    let ops = [
++        Op::AddOutput(1),
++        Op::AddWindow {
++            params: params(1),
++        },
++        Op::AddWindow {
++            params: params(2),
++        },
++        Op::Communicate(1),
++        Op::Communicate(2),
++        Op::CompleteAnimations,
++    ];
++    let layout = check_ops_with_options(options, ops);
++    let output = layout.outputs().next().unwrap().clone();
++    (layout, output)
++}
++
++#[track_caller]
++fn check_xs(layout: &Layout<TestWindow>, expected: [f64; 2]) {
++    let ws = layout.active_workspace().unwrap();
++    let mut xs: Vec<_> = ws
++        .tiles_with_render_positions()
++        .map(|(tile, pos, _)| (*tile.window().id(), pos.x))
++        .collect();
++    xs.sort_by_key(|(id, _)| *id);
++    let xs: Vec<_> = xs.into_iter().map(|(_, x)| x.round()).collect();
++    assert_eq!(xs, expected);
++}
++
++fn focused(layout: &Layout<TestWindow>) -> usize {
++    *layout.focus().unwrap().id()
++}
++
++#[test]
++fn windows_follow_the_finger_and_keep_the_focus() {
++    let (mut layout, output) = set_up(1260);
++    check_xs(&layout, [-1260., 10.]);
++
++    layout.slide_windows(&output, 0.5, None);
++    layout.verify_invariants();
++    check_xs(&layout, [-625., 645.]);
++    layout.slide_windows(&output, 0., None);
++    check_xs(&layout, [10., 1280.]);
++    // Past the ends.
++    layout.slide_windows(&output, -0.1, None);
++    check_xs(&layout, [138., 1408.]);
++    layout.slide_windows(&output, 1.1, None);
++    check_xs(&layout, [-1388., -118.]);
++    assert_eq!(focused(&layout), 2);
++    assert!(!layout.are_animations_ongoing(Some(&output)));
++}
++
++#[test]
++fn letting_go_moves_on_to_a_window() {
++    let (mut layout, output) = set_up(1260);
++    layout.slide_windows(&output, 0.5, None);
++    layout.slide_windows(&output, 0., Some(-2.));
++    layout.verify_invariants();
++    // From where it was.
++    check_xs(&layout, [-625., 645.]);
++    assert_eq!(focused(&layout), 1);
++
++    // It keeps the finger's speed of 2 columns, or 2540 pixels, a second.
++    Op::AdvanceAnimations { msec_delta: 1 }.apply(&mut layout);
++    let ws = layout.active_workspace().unwrap();
++    let (_, pos, _) = ws.tiles_with_render_positions().next().unwrap();
++    assert!((-623.5..-620.).contains(&pos.x), "{}", pos.x);
++
++    Op::CompleteAnimations.apply(&mut layout);
++    check_xs(&layout, [10., 1280.]);
++
++    // Tapping a line.
++    layout.slide_windows(&output, 1., Some(0.));
++    Op::CompleteAnimations.apply(&mut layout);
++    layout.verify_invariants();
++    check_xs(&layout, [-1260., 10.]);
++    assert_eq!(focused(&layout), 2);
++}
++
++#[test]
++fn windows_beside_each_other_stay() {
++    let (mut layout, output) = set_up(625);
++    check_xs(&layout, [10., 645.]);
++    layout.slide_windows(&output, 0.4, None);
++    check_xs(&layout, [10., 645.]);
++    layout.slide_windows(&output, 0., Some(0.));
++    Op::CompleteAnimations.apply(&mut layout);
++    check_xs(&layout, [10., 645.]);
++    assert_eq!(focused(&layout), 1);
++}
++
++#[test]
++fn nothing_to_slide() {
++    let mut layout = check_ops([Op::AddOutput(1)]);
++    let output = layout.outputs().next().unwrap().clone();
++    layout.slide_windows(&output, 0.5, None);
++    layout.slide_windows(&output, 1., Some(1.));
++    layout.verify_invariants();
++}
+diff --git a/src/layout/workspace.rs b/src/layout/workspace.rs
+index 954313f..0bd9019 100644
+--- a/src/layout/workspace.rs
++++ b/src/layout/workspace.rs
+@@ -960,6 +960,16 @@ impl<W: LayoutElement> Workspace<W> {
+         }
+     }
+ 
++    pub fn slide_windows(&mut self, position: f64, speed: Option<f64>) -> bool {
++        if !self.scrolling.slide_windows(position, speed) {
++            return false;
++        }
++        if speed.is_some() && self.floating_is_active.get() {
++            self.focus_tiling();
++        }
++        true
++    }
++
+     pub fn focus_column(&mut self, index: usize) {
+         if self.floating_is_active.get() {
+             self.focus_tiling();

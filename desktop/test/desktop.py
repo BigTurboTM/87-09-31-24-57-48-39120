@@ -76,6 +76,11 @@ def picture(name):
         subprocess.run(["grim", "-c", "-t", "jpeg", "-q", "88", "-o", output, RESULTS / f"{name}-{screen}.jpg"], check=False)
 
 
+def snap(name, output):
+    """A picture right now."""
+    subprocess.run(["grim", "-t", "jpeg", "-q", "88", "-o", output, RESULTS / f"{name}.jpg"], check=False)
+
+
 def touch(screen, x0, y0, x1=None, y1=None, seconds=0.08, fingers=1, pause=0.6):
     with open("/pipes/touch", "w", encoding="ascii") as pipe:
         pipe.write(f"{screen} {x0} {y0} {x0 if x1 is None else x1} {y0 if y1 is None else y1} {seconds} {fingers}\n")
@@ -84,8 +89,14 @@ def touch(screen, x0, y0, x1=None, y1=None, seconds=0.08, fingers=1, pause=0.6):
 
 ROWS = ("qwertyuiop", 0.442, 0.06), ("asdfghjkl", 0.598, 0.113), ("zxcvbnm", 0.753, 0.205)
 KEYS = {letter: (x + 0.0978 * i, y) for row, y, x in ROWS for i, letter in enumerate(row)} | {" ": (0.59, 0.909)}
-# The first of the three suggestions above the letters.
-SUGGESTION = (0.18, 0.305)
+# The first of the three suggestions on the strip.
+SUGGESTION = (0.26, 0.055)
+APPS, CLOSE = (0.928, 0.188), (0.928, 0.3)
+
+
+def line(at, count):
+    """The middle of a window's line on the strip, which is 496 wide like the screen."""
+    return (78 + 340 * (at + 0.5) / count) / 496, 0.055
 
 
 def type_fast(text, apart, held, interval=8):
@@ -654,6 +665,35 @@ def game_keyboard():
     wait("nothing was lost", lambda: " dropped " not in seen.read_text(), 1)
 
 
+def strip(focused):
+    """The windows of the current row, on the bottom screen's strip."""
+    row = sorted((w["layout"]["pos_in_scrolling_layout"][0], w["id"]) for w in windows() if not w["is_floating"])
+    ids = [number for _, number in row]
+    in_use = lambda: niri("focused-window")["id"]
+    # The suggestions are gone by then.
+    time.sleep(3)
+    snap("4-strip", BOTTOM)
+    touch("bottom", *line(0, len(ids)))
+    wait("tapping a line on the strip goes to its window", lambda: in_use() == ids[0], 5)
+    time.sleep(1)
+    (x, y), (after, _) = line(0, len(ids)), line(1, len(ids))
+    with open("/pipes/touch", "w", encoding="ascii") as pipe:
+        pipe.write(f"bottom {x} {y} {x + 0.7 * (after - x)} {y} 4 1\n")
+    time.sleep(3)
+    for screen, output in (("top", TOP), ("bottom", BOTTOM)):
+        snap(f"4-sliding-{screen}", output)
+    wait("the focus stays while a finger slides on it", lambda: in_use() == ids[0], 1)
+    wait("and goes to the nearest window as it lifts", lambda: in_use() == ids[1], 8)
+    time.sleep(1)
+    touch("bottom", x, y, x + 0.2 * (after - x), y, 1.5)
+    wait("a short slow slide changes nothing", lambda: in_use() == ids[1], 1)
+    touch("bottom", 0.2, y, 0.8, y, 0.5)
+    wait("a long one goes to the last window and not further", lambda: in_use() == ids[-1], 5)
+    touch("bottom", *line(ids.index(focused), len(ids)))
+    wait("and a tap goes back", lambda: in_use() == focused, 5)
+    time.sleep(1)
+
+
 def connect():
     """Start the desktop, and talk to it from here on."""
     session = start()
@@ -690,7 +730,6 @@ def main():
 
     wait("games get a PlayStation controller", playstation, 10)
 
-    apps, overview, close = (0.806, 0.068), (0.806, 0.18), (0.927, 0.068)
     subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path",
                     "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify",
                     "Steam", "0", "", "Download finished", "Ready to play", "[]", "{'urgency': <byte 0>}", "0"], check=False)
@@ -702,12 +741,6 @@ def main():
                             capture_output=True, text=True, check=False).stdout
     wait("the system settings can be read", lambda: "timezones" in json.loads(helper), 1)
 
-    touch("bottom", *overview)
-    wait("the Overview key opens the overview", lambda: niri("overview-state")["is_open"], 5)
-    time.sleep(0.5)
-    touch("bottom", *overview)
-    wait("and closes it", lambda: not niri("overview-state")["is_open"], 5)
-
     # The mouse goes to the bottom edge of the bottom screen, past the middle of the top one.
     mouse((-5000, -5000), (400, 0), (0, 5000), (0, -50))
     picture("2-mouse")
@@ -718,24 +751,19 @@ def main():
     wait("and leaves the mouse there", lambda: niri("output-under-cursor") == BOTTOM, 1)
     shell("deck", "toggle")
     wait("and closes them", lambda: not palette(), 5)
-    wait("the overview is closed before that tap", lambda: not niri("overview-state")["is_open"], 1)
-    touch("bottom", *overview)
-    wait("the first tap after using a mouse works", lambda: niri("overview-state")["is_open"], 5)
-    subprocess.run(["niri", "msg", "action", "close-overview"], check=False)
-    wait("a touch puts the mouse away", lambda: niri("output-under-cursor") is None, 1)
-    time.sleep(1)
 
-    # Files, the first one.
-    touch("bottom", *apps)
+    # Files, the first one. The first tap after using a mouse has to work.
+    touch("bottom", *APPS)
+    wait("a touch puts the mouse away", lambda: niri("output-under-cursor") is None, 1)
     picture("2-apps")
     wait("the Apps key opens them on its own screen", lambda: not palette(), 1)
-    touch("bottom", 0.13, 0.417)
+    touch("bottom", 0.13, 0.54)
     wait("tapping an app opens it", lambda: len(windows()) == 1, 40)
     wait("it opens on the top screen", lambda: niri("focused-output")["name"] == TOP and windows()[0]["is_focused"])
     picture("2-opened")
 
-    touch("bottom", *apps)
-    touch("bottom", 0.5, 0.312)
+    touch("bottom", *APPS)
+    touch("bottom", 0.5, 0.434)
     for letter in "ter":
         touch("bottom", *KEYS[letter], pause=0.2)
     picture("2-search")
@@ -794,37 +822,37 @@ def main():
              lambda: touch("bottom", *e, seconds=6))
     # "teh" as a new word. It goes back over "eh ".
     reported("a word with a mistake can be fixed", lambda got: got == " teh \x7f\x7f\x7fhe ",
-             tap(*space), tap(*t), tap(*e), tap(*h), tap(*space), lambda: picture("3-suggestion"), tap(*SUGGESTION))
+             tap(*space), tap(*t), tap(*e), tap(*h), tap(*space), tap(*SUGGESTION))
     # Until the next word is finished, the first place is for undoing the fix.
     reported("a word can be finished with a tap", lambda got: got == "keyboard ",
-             *(tap(*KEYS[letter]) for letter in "keyb"), lambda: picture("3-word"), tap(0.5, SUGGESTION[1]))
+             *(tap(*KEYS[letter]) for letter in "keyb"), lambda: snap("3-word", BOTTOM), tap(0.5, SUGGESTION[1]))
     picture("3-keyboard")
 
     # xterm's mouse reports: ESC [ < what ; column ; row, then M for pressed and m for let go.
     move, left, right, drag = "\x1b[<35;", "\x1b[<0;", "\x1b[<2;", "\x1b[<32;"
-    reported("the trackpad moves the mouse on the top screen", lambda got: move in got, swipe(0.5, 0.1, 0.6, 0.12))
-    reported("a tap clicks", lambda got: got.count(left) == 2 and got.endswith("m"), tap(0.5, 0.1))
-    reported("two fingers right-click", lambda got: right in got and left not in got, tap(0.4, 0.1, 2))
-    reported("two fingers scroll", lambda got: "\x1b[<64;" in got or "\x1b[<65;" in got, swipe(0.4, 0.04, 0.4, 0.2, 0.2, 2))
+    reported("the trackpad moves the mouse on the top screen", lambda got: move in got, swipe(0.5, 0.22, 0.6, 0.24))
+    reported("a tap clicks", lambda got: got.count(left) == 2 and got.endswith("m"), tap(0.5, 0.22))
+    reported("two fingers right-click", lambda got: right in got and left not in got, tap(0.4, 0.22, 2))
+    reported("two fingers scroll", lambda got: "\x1b[<64;" in got or "\x1b[<65;" in got, swipe(0.4, 0.16, 0.4, 0.32, 0.2, 2))
     reported("a tap and a hold drag", lambda got: drag in got and got.endswith("m"),
-             lambda: touch("bottom", 0.3, 0.1, pause=0.05), swipe(0.3, 0.1, 0.5, 0.12, 0.4))
+             lambda: touch("bottom", 0.3, 0.22, pause=0.05), swipe(0.3, 0.22, 0.5, 0.24, 0.4))
     reported("a finger on the top screen clicks", lambda got: left in got and got.endswith("m"), lambda: touch("top", 0.6, 0.5))
     reported("also while a thumb rests on the trackpad", lambda got: left in got and got.endswith("m"),
              lambda: rest(2), lambda: touch("top", 0.6, 0.5), lambda: time.sleep(1.5))
     # Far past the bottom edge. How far a swipe goes depends on how fast the runner
     # is, so come back up in small steps until the click lands in the terminal.
     for _ in range(8):
-        touch("bottom", 0.5, 0.03, 0.5, 0.2, 0.08)
+        touch("bottom", 0.5, 0.15, 0.5, 0.32, 0.08)
     before, steps = len(log.read_bytes()), 0
 
     def clicked():
         nonlocal steps
-        touch("bottom", 0.5, 0.1, pause=1.5)
+        touch("bottom", 0.5, 0.22, pause=1.5)
         if left in log.read_bytes()[before:].decode():
             return True
         if steps < 4:
             steps += 1
-            touch("bottom", 0.5, 0.15, 0.5, 0.05, 0.1)
+            touch("bottom", 0.5, 0.27, 0.5, 0.17, 0.1)
         return False
 
     wait("the mouse stays on the top screen", clicked)
@@ -832,6 +860,7 @@ def main():
     picture("4-trackpad")
     wait("the window keeps the focus",
          lambda: niri("focused-window")["id"] == focused["id"] and niri("focused-output")["name"] == TOP)
+    strip(focused["id"])
 
     # InputPlumber gets these from the Thor's own controller, as its driver sends them.
     button, stick = 1, 3
@@ -1014,7 +1043,7 @@ def main():
     time.sleep(1)
     reported("after it, Back is the previous page again", lambda got: got == "\x1b[1;3D", back)
 
-    reported("the Apps key brings the letters back too", lambda got: got == "e", tap(*apps), tap(*apps), tap(*e))
+    reported("the Apps key brings the letters back too", lambda got: got == "e", tap(*APPS), tap(*APPS), tap(*e))
 
     def on_bottom():
         spaces = [w["id"] for w in niri("workspaces") if w["output"] == BOTTOM]
@@ -1040,7 +1069,7 @@ def main():
     wait("and puts it away", lambda: layers(BOTTOM).get("pond-deck") == "Top" and second(), 3)
     swipe_up()
     wait("a swipe up brings the keyboard over it", lambda: layers(BOTTOM).get("pond-deck") == "Overlay", 3)
-    tap(*apps)()
+    tap(*APPS)()
     picture("4-app-keyboard")
     swipe_up()
     wait("another one puts it away", lambda: layers(BOTTOM).get("pond-deck") == "Top" and second(), 3)
@@ -1121,7 +1150,7 @@ def main():
     subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(focused["id"])], check=False)
     time.sleep(1)
     reported("its keys still reach the top screen", lambda got: got == "e", tap(*e))
-    reported("and so does the trackpad", lambda got: got.count(left) == 2, swipe(0.3, 0.1, 0.4, 0.12), tap(0.5, 0.1))
+    reported("and so does the trackpad", lambda got: got.count(left) == 2, swipe(0.3, 0.22, 0.4, 0.24), tap(0.5, 0.22))
 
     # The AYN button, and turning each screen off.
     reported("the AYN button opens the action center in place of the letters", lambda got: got == "", ayn, tap(*e))
@@ -1238,7 +1267,7 @@ def main():
     dolphin = next(w["id"] for w in windows() if w["app_id"] == "org.kde.dolphin")
     subprocess.run(["niri", "msg", "action", "focus-window", "--id", str(dolphin)], check=False)
     time.sleep(2)
-    touch("bottom", *close)
+    touch("bottom", *CLOSE)
     wait("the Close key closes the app on the top screen", lambda: dolphin not in [w["id"] for w in windows()] and len(windows()) == 4, 10)
 
     # The Thor's kernel says how its screens are mounted. Here only pond-start turned them, which

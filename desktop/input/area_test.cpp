@@ -411,6 +411,92 @@ private slots:
         QVERIFY(!pressed().contains(KEY_H) && !pressed().contains(KEY_9));
     }
 
+    // Suggestions are only on the strip while typing, and the letters are where they always are.
+    void strip() {
+        const QRectF t = bounds("t");
+        const qreal padWidth = m_area->trackpad().width();
+        const auto suggesting = [this]() { return m_area->property("suggesting").toBool(); };
+        QVERIFY(suggesting() && m_area->strip().isEmpty());
+        m_area->setProperty("hasStrip", true);
+        QCOMPARE(bounds("t"), t);
+        QCOMPARE(m_area->trackpad().width(), padWidth);
+        QCOMPARE(m_area->strip(), QRectF(0, 0, 496, 48));
+        QVERIFY(m_area->trackpad().top() > 48 && m_area->trackpad().bottom() < m_area->letters().top());
+        QVERIFY(!suggesting());
+
+        QSignalSpy tapped(m_area, &PadArea::stripTapped), slid(m_area, &PadArea::stripSlid), left(m_area, &PadArea::stripLeft);
+        QSignalSpy action(m_area, &PadArea::action);
+        tap(QPoint(300, 30));
+        QCOMPARE(tapped.count(), 1);
+        QCOMPARE(tapped.takeFirst().first().toReal(), 300);
+        // Close is right below.
+        tap(QPoint(460, 54));
+        QCOMPARE(tapped.count(), 1);
+        QCOMPARE(action.count(), 0);
+        tapped.clear();
+
+        slideAlong(QPoint(300, 24), -100);
+        QCOMPARE(slid.last().first().toReal(), -100);
+        QCOMPARE(left.count(), 1);
+        QCOMPARE(tapped.count(), 0);
+
+        tap(key("t"));
+        tap(key("h"));
+        QTRY_COMPARE(typed(), "th");
+        QTRY_VERIFY(suggesting() && m_area->suggestions().first().toMap()["label"] == "the");
+        const QRectF bar = m_area->bar();
+        const QPoint first = (bar.topLeft() + QPointF(bar.width() / 6, bar.height() / 2)).toPoint();
+        // A finger that slides chooses no word.
+        left.clear();
+        slideAlong(first, 60);
+        QCOMPARE(left.count(), 1);
+        QVERIFY(!suggesting());
+        QCOMPARE(typed(), "th");
+        // Nor does one after they are gone.
+        tap(first);
+        QCOMPARE(tapped.count(), 1);
+        QCOMPARE(typed(), "th");
+        tapped.clear();
+        tap(key("e"));
+        QTRY_COMPARE(typed(), "the");
+        QTRY_VERIFY(suggesting() && !m_area->suggestions().isEmpty());
+        sent.clear();
+        tap(first);
+        QTRY_VERIFY(!pressed().isEmpty());
+        QCOMPARE(tapped.count(), 0);
+        QVERIFY(suggesting());
+        QTRY_VERIFY_WITH_TIMEOUT(!suggesting(), 4000);
+    }
+
+    // The next letter lands before the finger on the suggestion lifts.
+    void letterRightAfterASuggestionOnTheStrip() {
+        m_area->setProperty("hasStrip", true);
+        QSignalSpy tapped(m_area, &PadArea::stripTapped);
+        tap(key("t"));
+        tap(key("h"));
+        QTRY_VERIFY(!m_area->suggestions().isEmpty() && m_area->suggestions().first().toMap()["label"] == "the");
+        const QPoint first(130, 24);
+        touch().press(0, first);
+        touch().stationary(0).press(1, key("t"));
+        touch().release(0, first).stationary(1);
+        touch().release(1, key("t"));
+        QTRY_COMPARE(typed(), "the t");
+        QCOMPARE(tapped.count(), 0);
+    }
+
+    void stripAndSymbols() {
+        m_area->setProperty("hasStrip", true);
+        tap(key("123"));
+        QVERIFY(m_area->strip().isEmpty());
+        QVERIFY(bounds("F1").bottom() < m_area->trackpad().top());
+        tap(key("F1"));
+        QCOMPARE(pressed(), (QList<int>{KEY_F1}));
+        // Something in place of the letters leaves room for it again.
+        m_area->setProperty("lettersHidden", true);
+        QVERIFY(!m_area->strip().isEmpty());
+        QCOMPARE(bounds("F1"), QRectF());
+    }
+
     void smallKeyboard() {
         m_window->resize(392, 252);
         m_area->setSize(m_window->size());
@@ -470,6 +556,13 @@ private slots:
 
 private:
     QTest::QTouchEventSequence touch() { return QTest::touchEvent(m_window.get(), m_device.get()); }
+
+    void slideAlong(QPoint at, int way) {
+        touch().press(0, at);
+        for (int i = 1; i <= 10; i++)
+            touch().move(0, at + QPoint(way * i / 10, 0));
+        touch().release(0, at + QPoint(way, 0));
+    }
 
     void tap(QPoint at) {
         touch().press(0, at);

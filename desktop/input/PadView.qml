@@ -14,6 +14,9 @@ Item {
   property alias lettersHidden: area.lettersHidden
   property alias digits: area.digits
   property alias hasActions: area.hasActions
+  property alias hasStrip: area.hasStrip
+  readonly property alias strip: area.strip
+  readonly property alias suggesting: area.suggesting
   property alias panes: area.panes
   property alias paneRadius: area.paneRadius
   readonly property alias letters: area.letters
@@ -29,6 +32,9 @@ Item {
   readonly property alias typing: area.typing
   signal action(name: string)
   signal textFieldEntered
+  signal stripTapped(x: real)
+  signal stripSlid(way: real)
+  signal stripLeft(speed: real)
   function forgetText() { area.forgetText(); }
 
   // The light on the ground is worked out on the graphics chip, from the picture to the
@@ -114,6 +120,16 @@ Item {
     pixelScale: Screen.devicePixelRatio
     onAction: name => root.action(name)
     onTextFieldEntered: root.textFieldEntered()
+    onStripTapped: x => root.stripTapped(x)
+    onStripSlid: way => root.stripSlid(way)
+    onStripLeft: speed => root.stripLeft(speed)
+
+    Rectangle {
+      width: area.strip.width
+      height: area.strip.height
+      visible: height > 0
+      color: "black"
+    }
 
     Rectangle {
       x: area.trackpad.x

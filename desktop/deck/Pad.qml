@@ -7,7 +7,8 @@ import "." as Deck
 import ".." as Shell
 
 // The keyboard and trackpad for the top screen, with what it shows reflected
-// between the keys. While looking for an app, the letters type its name instead.
+// between the keys, and a strip for the windows above. While looking for an app, the
+// letters type its name instead.
 Item {
   id: root
   readonly property alias letters: pad.letters
@@ -39,6 +40,10 @@ Item {
     topScale: root.topScreen?.devicePixelRatio ?? 1
     words: Quickshell.shellPath("deck/words-en.txt")
     readsText: Deck.State.hasOwnScreen
+    hasStrip: true
+    onStripTapped: x => strip.tap(x)
+    onStripSlid: way => strip.slide(way)
+    onStripLeft: speed => strip.letGo(speed)
     digits: Deck.Account.takesPin || Deck.Ask.takesPin
     lettersHidden: Deck.State.view !== "" && !root.finding
     paneRadius: Shell.Theme.sidebarCardRadius
@@ -48,10 +53,16 @@ Item {
     onTextFieldEntered: Deck.State.textFieldUsed()
     onAction: name => {
       if (name === "Apps") Deck.State.toggleApps();
-      else if (name === "Overview") Quickshell.execDetached(["niri", "msg", "action", "toggle-overview"]);
-      else if (name === "Resize") Deck.State.act("switch-preset-window-width");
       else if (name === "Close") Deck.State.act("close-window");
     }
+  }
+
+  Deck.Strip {
+    id: strip
+    width: pad.strip.width
+    height: pad.strip.height
+    visible: height > 0
+    linesShown: !pad.suggesting
   }
 
   KeyReader {
