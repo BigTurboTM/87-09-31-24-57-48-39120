@@ -91,11 +91,14 @@ protected:
     void paintEvent(QPaintEvent *) override { QPainter(this).fillRect(rect(), QColor(0, 0, 0, 102)); }
 };
 
+// Our own words are English, so programs in other languages keep theirs.
+bool inEnglish() { return QLocale().language() == QLocale::English || QLocale().language() == QLocale::C; }
+
 // The file manager's line above the files while several are being chosen.
 void shorten(QWidget *bar) {
     for (auto *layout : bar->findChildren<QHBoxLayout *>())
         if (layout->count() > 1) layout->setContentsMargins(10, 0, 16, 0);
-    const bool english = QLocale().language() == QLocale::English || QLocale().language() == QLocale::C;
+    const bool english = inEnglish();
     for (auto *label : bar->findChildren<QLabel *>()) {
         label->setFont(sized(label->font(), Look::textSize, Look::chosenWeight));
         if (english && label->text() != QLatin1String("Select")) label->setText(QStringLiteral("Select"));
@@ -145,6 +148,96 @@ void clearStrip(QWidget *strip) {
     if (strip->styleSheet() != sheet) strip->setStyleSheet(sheet);
 }
 
+// Leaves the file manager's menu with what a finger can't do elsewhere. The program fills
+// the menu again each time, right before this.
+void shortenMenu(QMenu *menu) {
+    QWidget *window = nullptr;
+    for (auto *other : QApplication::topLevelWidgets()) {
+        if (!other->inherits("DolphinMainWindow")) continue;
+        for (const auto *button : other->findChildren<QToolButton *>())
+            if (button->menu() == menu && button->defaultAction() &&
+                button->defaultAction()->objectName() == QLatin1String("hamburger_menu"))
+                window = other;
+    }
+    if (!window) return;
+    const auto all = window->actions(); // Its shortcuts work through these
+    QList<QAction *> kept;
+    for (const auto &[name, words] : {std::pair("create_dir", "New folder"), std::pair("toggle_selection_mode", "Select"),
+                                      std::pair("edit_undo", ""), std::pair("show_hidden_files", "Hidden files")}) {
+        const auto action = std::find_if(all.begin(), all.end(), [name](auto *one) { return one->objectName() == QLatin1String(name); });
+        if (action == all.end()) return; // Another version of the program. All of its menu is better than half of ours.
+        if (*words && inEnglish()) (*action)->setText(QLatin1String(words));
+        kept << *action;
+    }
+    menu->clear();
+    menu->addActions(kept);
+}
+
+// Takes buttons out of rows that show too many. What they do is still in the program's menu.
+void shortenRow(QToolBar *bar) {
+    const QString program = QCoreApplication::applicationName();
+    const auto actions = bar->actions();
+    for (auto *action : actions) {
+        const QString name = action->objectName();
+        auto *button = qobject_cast<QToolButton *>(bar->widgetForAction(action));
+        if (program == QLatin1String("kwrite")) {
+            // The same picture as the button beside it.
+            if (name == QLatin1String("file_save_as")) bar->removeAction(action);
+        } else if (name == QLatin1String("extract")) {
+            if (!button) continue;
+            button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+            button->setPopupMode(QToolButton::DelayedPopup); // Its right end would open a menu
+        } else if ((button || action->isSeparator()) && name != QLatin1String("hamburger_menu")) {
+            bar->removeAction(action);
+        }
+    }
+}
+
+// Archives show names and sizes, not how they were packed.
+void shortenArchive(QTreeView *view) {
+    auto *header = view->header();
+    header->setStretchLastSection(false);
+    for (int i = 0; i < header->count(); ++i) {
+        const QString title = view->model()->headerData(i, Qt::Horizontal).toString();
+        header->setSectionHidden(i, i > 1 || (i == 1 && inEnglish() && !title.endsWith(QLatin1String("Size"))));
+        header->setSectionResizeMode(i, i ? QHeaderView::ResizeToContents : QHeaderView::Stretch);
+    }
+}
+
+// Choosing where to extract an archive: only that. With its column of options, the window
+// would be wider than the Thor's screen.
+void shortenExtraction(QWidget *dialog) {
+    for (auto *child : dialog->findChildren<QWidget *>(Qt::FindDirectChildrenOnly))
+        if (child->findChild<QWidget *>(QStringLiteral("extractAllLabel")) || child->metaObject() == &QFrame::staticMetaObject)
+            child->hide();
+    // Its file name and file type mean nothing for a folder.
+    for (auto *box : dialog->findChildren<QComboBox *>())
+        if (box->inherits("KUrlComboBox") || box->inherits("KFileFilterCombo")) box->hide();
+    for (auto *label : dialog->findChildren<QLabel *>())
+        if (label->buddy() && qobject_cast<QComboBox *>(label->buddy())) label->hide();
+    dialog->resize(620, dialog->screen()->availableGeometry().height());
+}
+
+// Starts the title of the file manager where the folders below it start. How far that is from
+// the edge depends on the window's width, so this runs whenever the files are painted.
+void lineUp(QWidget *files) {
+    auto *title = files->window()->findChild<QWidget *>(QStringLiteral("thorTitle"));
+    if (!title || !title->isVisible()) return;
+    const auto *view = static_cast<QGraphicsView *>(files);
+    qreal start = -1;
+    for (auto *item : view->scene()->items()) {
+        const auto *file = item->isVisible() ? item->toGraphicsObject() : nullptr;
+        if (!file || !file->inherits("KItemListWidget")) continue;
+        const QRectF area = view->viewportTransform().mapRect(file->sceneBoundingRect());
+        // Below each other, icons are at the left. Beside each other, in the middle, 72 wide.
+        const qreal left = area.width() > 2 * area.height() ? area.left() + 4 : area.center().x() - 36;
+        if (start < 0 || left < start) start = left;
+    }
+    if (start < 0) return; // No files. The title stays where it is.
+    const int margin = view->viewport()->mapTo(files->window(), QPointF(start, 0)).x() - title->mapTo(files->window(), QPoint()).x() - 4;
+    if (margin >= 0 && margin < 80 && margin != title->contentsMargins().left()) title->setContentsMargins(margin, 0, 0, 0);
+}
+
 // Settings are often larger than the Thor's top screen, which would leave their buttons
 // beyond its edge. Then the page scrolls instead.
 void fit(QWidget *window) {
@@ -180,6 +273,10 @@ public:
     void polish(QWidget *widget) override {
         QProxyStyle::polish(widget);
         if (auto *view = qobject_cast<QAbstractItemView *>(widget)) view->setAlternatingRowColors(false);
+        if (auto *menu = qobject_cast<QMenu *>(widget)) {
+            disconnect(menu, &QMenu::aboutToShow, this, nullptr);
+            connect(menu, &QMenu::aboutToShow, this, [menu] { shortenMenu(menu); });
+        }
         if (qobject_cast<QMenu *>(widget) || widget->inherits("QComboBoxPrivateContainer")) {
             widget->setAttribute(Qt::WA_TranslucentBackground);
             return;
@@ -193,6 +290,7 @@ public:
         // The text editor paints over what was there before.
         if (widget->inherits("KateViewInternal") || widget->inherits("KateIconBorder"))
             widget->setAttribute(Qt::WA_OpaquePaintEvent, false);
+        if (widget->inherits("KateScrollBar")) clear(widget);
         if (auto *area = qobject_cast<QAbstractScrollArea *>(widget); area && area->viewport()) clear(area->viewport());
         if (qobject_cast<QHeaderView *>(widget) || qobject_cast<QAbstractScrollArea *>(widget->parentWidget()) ||
             (widget->autoFillBackground() && !qobject_cast<QTextEdit *>(widget)))
@@ -275,8 +373,11 @@ public:
             if (auto *header = qstyleoption_cast<const QStyleOptionHeader *>(option)) {
                 painter->save();
                 painter->setPen(Look::second);
+                // Archives have one size left, see above.
+                const bool size = widget && widget->parentWidget() && widget->parentWidget()->inherits("ArchiveView") &&
+                    header->text.endsWith(QLatin1String("Size"));
                 painter->drawText(header->rect.adjusted(10, 0, -10, 0), int(header->textAlignment) | Qt::AlignVCenter,
-                                  header->text);
+                                  size ? QStringLiteral("Size") : header->text);
                 painter->restore();
                 return;
             }
@@ -324,6 +425,10 @@ public:
 
     int pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override {
         switch (metric) {
+        case PM_DefaultFrameWidth:
+            // The text editor keeps this much room around the text.
+            if (widget && widget->inherits("KTextEditor::ViewPrivate")) return 12;
+            return QProxyStyle::pixelMetric(metric, option, widget);
         case PM_MenuVMargin:
         case PM_ToolBarItemMargin:
         case PM_ToolBarFrameWidth:
@@ -382,15 +487,28 @@ public:
             if (event->type() == QEvent::StyleChange) QTimer::singleShot(0, widget, [widget] { clearStrip(widget); });
             return false;
         }
+        if (auto *bar = qobject_cast<QToolBar *>(widget)) {
+            if (event->type() == QEvent::ActionAdded) QTimer::singleShot(0, bar, [bar] { shortenRow(bar); });
+            return false;
+        }
         if (auto *view = qobject_cast<QGraphicsView *>(widget)) {
             if (event->type() == QEvent::PaletteChange) QTimer::singleShot(0, view, [view] { clearPictures(view); });
             return false;
         }
         if (auto *view = qobject_cast<QGraphicsView *>(widget->parentWidget())) {
-            if (event->type() == QEvent::Paint) swapPictures(view);
+            if (event->type() != QEvent::Paint) return false;
+            if (view->inherits("KItemListContainerViewport")) QTimer::singleShot(0, view, [view] { lineUp(view); });
+            else swapPictures(view);
             return false;
         }
         if (!widget->isWindow()) {
+            // The room beside the title changes after the files are painted.
+            if (widget->objectName() == QLatin1String("thorTitle") &&
+                (event->type() == QEvent::Move || event->type() == QEvent::Resize || event->type() == QEvent::Show))
+                QTimer::singleShot(0, widget, [widget] {
+                    for (auto *view : widget->window()->findChildren<QGraphicsView *>())
+                        if (view->inherits("KItemListContainerViewport") && view->isVisible()) lineUp(view);
+                });
             // A window that became a page of another one needs nothing.
             if (!widget->inherits("SelectionMode::TopBar")) return false;
             if (event->type() == QEvent::Resize || event->type() == QEvent::Show || event->type() == QEvent::LayoutRequest)
@@ -407,7 +525,9 @@ public:
             break;
         }
         case QEvent::Show:
-            if (!event->spontaneous() && widget->windowType() == Qt::Dialog) fit(widget);
+            if (event->spontaneous() || widget->windowType() != Qt::Dialog) break;
+            if (widget->inherits("Kerfuffle::ExtractionDialog")) shortenExtraction(widget);
+            fit(widget);
             break;
         case QEvent::WindowBlocked:
             if (!shade(widget)) new Shade(widget);
@@ -445,7 +565,7 @@ private:
         window->installEventFilter(this);
     }
 
-    // What only the file manager, the file dialogs and the picture viewer have.
+    // What only the file manager, the file dialogs and the programs that open files have.
     void polishFiles(QWidget *widget) {
         if (widget->inherits("KFilePlacesView")) {
             widget->setMinimumWidth(156);
@@ -459,6 +579,32 @@ private:
             widget->installEventFilter(this);
             static_cast<QGraphicsView *>(widget)->viewport()->installEventFilter(this);
             QTimer::singleShot(0, widget, [widget] { clearPictures(widget); });
+        } else if (widget->inherits("Gwenview::ZoomWidget")) {
+            // The list beside them has "Fit" too, and two fingers do what the slider does.
+            // With both, the window would be wider than its place.
+            for (auto *child : widget->findChildren<QWidget *>(Qt::FindDirectChildrenOnly))
+                if (child->inherits("Gwenview::ZoomSlider") || qobject_cast<QToolButton *>(child)) child->hide();
+        } else if (auto *view = qobject_cast<QTreeView *>(widget); view && QCoreApplication::applicationName() == QLatin1String("ark")) {
+            // It comes here before it is known what it is, and has columns once an archive is read.
+            QTimer::singleShot(0, view, [view] {
+                if (!view->inherits("ArchiveView")) return;
+                const auto later = [view] { QTimer::singleShot(0, view, [view] { shortenArchive(view); }); };
+                connect(view->model(), &QAbstractItemModel::columnsInserted, view, later);
+                connect(view->model(), &QAbstractItemModel::modelReset, view, later);
+                connect(view->model(), &QAbstractItemModel::layoutChanged, view, later);
+                shortenArchive(view);
+            });
+        } else if (auto *bar = qobject_cast<QToolBar *>(widget); bar && bar->objectName() == QLatin1String("mainToolBar") &&
+                   (QCoreApplication::applicationName() == QLatin1String("ark") ||
+                    QCoreApplication::applicationName() == QLatin1String("kwrite"))) {
+            widget->removeEventFilter(this);
+            widget->installEventFilter(this);
+            QTimer::singleShot(0, bar, [bar] { shortenRow(bar); });
+        } else if (widget->inherits("KItemListContainerViewport")) {
+            static_cast<QGraphicsView *>(widget)->viewport()->installEventFilter(this);
+        } else if (widget->inherits("DolphinUrlNavigator")) {
+            widget->setObjectName(QStringLiteral("thorTitle"));
+            widget->installEventFilter(this);
         } else if (widget->inherits("SelectionMode::TopBar")) {
             widget->installEventFilter(this);
         } else if (auto *bar = qobject_cast<QToolBar *>(widget); bar && bar->objectName() == QLatin1String("KFileWidget::toolbar")) {

@@ -525,6 +525,23 @@ def updates():
     wait("and they close", lambda: f"pond-settings-{TOP}" not in layers(TOP), 10)
 
 
+def in_window(x, y):
+    """A place in a window beside the sidebar."""
+    return (154 + x) / 853, (12 + y) / 480
+
+
+def extract(app):
+    """The one button of an archive's window."""
+    count = lambda: [w["app_id"] for w in windows()].count(app)
+    touch("top", *in_window(60, 30))
+    wait("Extract asks for a folder", lambda: count() == 2, 5)
+    picture("8-extract")
+    size = next(w for w in windows() if w["is_focused"])["layout"]["window_size"]
+    wait(f"its window fits the screen: {size}", lambda: size[0] <= 853 and size[1] <= 480, 1)
+    subprocess.run(["niri", "msg", "action", "close-window"], check=False)
+    wait("and closes", lambda: count() == 1, 5)
+
+
 def open_files():
     """Apps without an icon still open their files."""
     (HOME / "note.txt").write_text("hello\n")
@@ -536,6 +553,9 @@ def open_files():
                        check=False, stdout=subprocess.DEVNULL)
         wait(f"{name} opens in {app}", lambda a=app: a in [w["app_id"] for w in windows()], 40)
         picture(f"8-{app.rsplit('.', 1)[1]}")
+        wait("it fits beside the sidebar", lambda a=app: next(w for w in windows() if w["app_id"] == a)["layout"]["window_size"][0] <= 687, 3)
+        if app == "org.kde.ark":
+            extract(app)
     subprocess.run(["niri", "msg", "action", "spawn", "--", "dolphin", str(HOME)], check=False)
     wait("a folder opens in the file manager", lambda: "org.kde.dolphin" in [w["app_id"] for w in windows()], 40)
     time.sleep(3)
@@ -548,6 +568,18 @@ def open_files():
         touch("top", 0.288, spot)
         wait(f"a tap on {place} opens it", lambda p=place: shown().startswith(p), 5)
     picture("8-files-place")
+    touch("top", *in_window(657, 30))
+    picture("8-files-menu")
+    touch("top", *in_window(560, 76))
+    asking = lambda: [w["app_id"] for w in windows()].count("org.kde.dolphin") == 2
+    wait("the menu's first line makes a folder", asking, 5)
+    subprocess.run(["niri", "msg", "action", "close-window"], check=False)
+    wait("and that can be cancelled", lambda: not asking(), 5)
+    touch("top", *in_window(569, 30))
+    picture("8-files-select")
+    touch("top", *in_window(569, 30))
+    unused = [name for name in ("Public", "Templates") if (HOME / name).exists()]
+    wait(f"a new home has no folders that nothing uses: {unused}", lambda: not unused, 1)
 
 
 def choose_files():

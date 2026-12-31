@@ -32,6 +32,15 @@ public:
         const QPoint corner((side - picture.width()) / 2, (side - picture.height()) / 2);
         painter.setBrushOrigin(corner);
         painter.drawRoundedRect(square.rect(), side / 8.0, side / 8.0);
+        // The edge that folders have. Without it, a dark picture looks like a hole.
+        QLinearGradient light(0, 0, side, side);
+        for (const auto &[at, alpha] : {std::pair(0.0, 0.95), {0.32, 0.24}, {0.72, 0.14}, {1.0, 0.55}})
+            light.setColorAt(at, QColor::fromRgbF(1, 1, 1, alpha));
+        const qreal width = side * 1.1 / 80;
+        painter.setPen(QPen(QBrush(light), width));
+        painter.setBrush(Qt::NoBrush);
+        const QRectF edge = QRectF(square.rect()).adjusted(width / 2, width / 2, -width / 2, -width / 2);
+        painter.drawRoundedRect(edge, (side - width) / 8, (side - width) / 8);
         painter.end();
         return KIO::ThumbnailResult::pass(square);
     }
