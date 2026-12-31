@@ -2209,7 +2209,7 @@ index 79bd672..fadc729 100644
 -        color: chosen ? Shell.PanelStyle.controlHover : hover.hovered || activeFocus ? Shell.PanelStyle.rowHover : "transparent"
 +        width: modelData.width; height: root.part
 +        radius: height / 2
-+        color: chosen ? Shell.Look.high : hover.hovered || activeFocus ? Shell.PanelStyle.rowHover : "transparent"
++        color: chosen ? Shell.Look.chosen : hover.hovered || activeFocus ? Shell.PanelStyle.rowHover : "transparent"
          activeFocusOnTab: true
          Accessible.role: Accessible.RadioButton
          Accessible.name: modelData.label

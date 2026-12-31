@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 /* The grey of Helium's bars, which niri makes see-through. Only exactly this one,
    so text is on solid cards and buttons. */
-html { background: rgb(24 24 26); }
+html { background: rgb(26 29 28); }
 body {
     display: flex;
     flex-direction: column;

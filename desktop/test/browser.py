@@ -97,7 +97,7 @@ def main():
     print("      the window:", browser()["layout"], flush=True)
     picture("browser-2-page")
     bars = [color(px, 12) for px in range(170, 840, 6)]
-    see_through = [c for c in bars if max(c) < 120 and c != (24, 24, 26)]
+    see_through = [c for c in bars if max(c) < 120 and c != (26, 29, 28)]
     wait(f"the wallpaper shows through its bars ({len(see_through)} of {len(bars)} places, such as {see_through[:3]})",
          lambda: len(see_through) > len(bars) / 4, 1)
     wait("but not through the page", lambda: color(700, 400) == (255, 255, 255), 2)
@@ -107,7 +107,7 @@ def main():
     wait("the tab button opens the grid of tabs", lambda: title().startswith("Tabs"), 5)
     picture("browser-3-tabs")
     empty = color(735, 150)
-    wait(f"which is see-through ({empty})", lambda: max(empty) < 120 and empty != (24, 24, 26), 1)
+    wait(f"which is see-through ({empty})", lambda: max(empty) < 120 and empty != (26, 29, 28), 1)
     touch("top", *SECOND_TAB, pause=2)
     wait("the grid of tabs goes to another tab", lambda: "Setup" in title(), 5)
     touch("top", *TABS, pause=2)

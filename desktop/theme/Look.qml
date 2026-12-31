@@ -35,8 +35,8 @@ QtObject {
 
   // Text colors. Never see-through ones.
   readonly property color text: "#FFFFFF"
-  readonly property color secondOnGlass: "#E0E2E6"
-  readonly property color secondOnGrey: "#BFC1C4"
+  readonly property color secondOnGlass: "#D5DAD7"
+  readonly property color secondOnGrey: "#D5DAD7"
 
   // Greys
   readonly property color glass: "#282829"
@@ -45,15 +45,18 @@ QtObject {
   readonly property color menu: "#2E2E30"
   readonly property color selection: "#747579"
   readonly property color folder: "#85878C"
-  // Over the blurred wallpaper in the windows of programs.
-  readonly property color acrylic: "#18181A"
-  readonly property real acrylicOpacity: 0.67
+  // Over the blurred wallpaper in the windows of programs. Less than 0.62 is hard to read
+  // on a white wallpaper. niri's glass and Helium have the same grey: liquid.frag in
+  // niri-glass.patch, ribbon/pane.frag, glass-bars in install-pond.sh and Helium's css.
+  readonly property color acrylic: "#1A1D1C"
+  readonly property real acrylicOpacity: 0.62
 
-  // White on top of any of these: a row, then a control or what is chosen, then focus
-  // or a press.
-  readonly property color low: Qt.rgba(1, 1, 1, 0.07)
+  // White on top of any of these: a row, a control, what is chosen in a list, then
+  // focus or a press.
+  readonly property color low: Qt.rgba(1, 1, 1, 0.08)
   readonly property color middle: Qt.rgba(1, 1, 1, 0.12)
-  readonly property color high: Qt.rgba(1, 1, 1, 0.2)
+  readonly property color chosen: Qt.rgba(1, 1, 1, 0.17)
+  readonly property color high: Qt.rgba(1, 1, 1, 0.25)
 
   // The one main button of a view, and what is on.
   readonly property color main: "#FFFFFF"

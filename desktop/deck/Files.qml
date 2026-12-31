@@ -477,7 +477,7 @@ PanelWindow {
               height: 40
               radius: Shell.Look.rowRadius
               color: root.used && root.zone === "side" && root.at.side === row.index || press.pressed ? Shell.Look.high
-                  : row.chosen ? Shell.Look.middle : press.containsMouse ? Shell.Look.low : "transparent"
+                  : row.chosen ? Shell.Look.chosen : press.containsMouse ? Shell.Look.low : "transparent"
               Image {
                 id: sign
                 visible: !row.turns

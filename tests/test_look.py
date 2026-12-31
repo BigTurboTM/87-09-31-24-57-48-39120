@@ -20,7 +20,7 @@ class Look(unittest.TestCase):
 
     def test_forms(self):
         self.assertEqual(FILL["fill"]("@window@ @window:rgb@ @low@ @low:argb@ @menu:argb@ @panelRadius@px @font@"),
-                         "#202022 32,32,34 rgba(255, 255, 255, 0.07) #12ffffff #ff2e2e30 16px Inter")
+                         "#202022 32,32,34 rgba(255, 255, 255, 0.08) #14ffffff #ff2e2e30 16px Inter")
 
     def test_mistakes_stop_the_build(self):
         for text in ("@windwo@", "@low:rgb@", "@font:rgb@"):

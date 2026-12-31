@@ -32,7 +32,7 @@ void main()
         c.b = behind(bent * 1.12).b;
     }
     // White is dimmed the most, so that white text can always be read.
-    c = mix(c * (1.0 - 0.2 * c), vec3(0.125, 0.125, 0.135), 0.62);
+    c = mix(c * (1.0 - 0.2 * c), vec3(0.102, 0.114, 0.110), 0.62);
     // A thin line of light on the edges toward and away from the light.
     float facing = dot(n, vec2(-0.53, -0.848)), line = clamp(1.0 + (d + 0.9) * 0.9, 0.0, 1.0);
     c += line * (0.07 + (facing > 0.0 ? 0.42 : 0.24) * facing * facing) + k * k * k * 0.05 * (0.6 + facing);
