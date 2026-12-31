@@ -749,6 +749,18 @@ def game_keyboard():
     ayn("aynkey")
     picture("10-game-center")
     sent("the AYN button puts the action center in place of the letters", lambda got: not got, (KEYS["e"], {}))
+    # Named like what Steam starts games with.
+    game = subprocess.Popen(["bash", "-c", "exec -a 'reaper SteamLaunch AppId=1' sleep 600"])
+    time.sleep(1)
+    # Desktop Mode, and then Cancel. Without the question, the session would end here.
+    touch("top", 0.83, 0.9)
+    time.sleep(0.6)
+    picture("10-game-question")
+    touch("top", 0.27, 0.87)
+    picture("10-game-question-cancelled")
+    wait("Desktop Mode asks first while a game runs, and Cancel stays", lambda: game.poll() is None and shown(), 1)
+    game.kill()
+    game.wait()
     time.sleep(1)
     bottom_tile = (0.5, 0.9)
     touch("top", *bottom_tile)

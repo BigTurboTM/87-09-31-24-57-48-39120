@@ -38,7 +38,7 @@ grep -q '^org.freedesktop.impl.portal.Access=thor-questions;' /usr/share/xdg-des
 grep -qx 'ExecStart=/usr/bin/armada-run-bottom -- /usr/libexec/armada/armada-plasma-session bottom' \
     /usr/lib/systemd/user/armada-bottom-screen.service || die "Armada changed what it shows on the bottom screen in Game Mode"
 [[ -f /usr/lib64/qt6/plugins/platforms/libqxcb.so ]] || die "Qt can't open X11 windows, which Game Mode's keyboard is"
-for command in kitty dolphin zenity jq gsettings busctl wl-copy grim notify-send xdg-open steamos-session-select gamescopectl; do
+for command in kitty dolphin zenity jq gsettings busctl wl-copy grim notify-send xdg-open steamos-session-select gamescopectl pgrep; do
     command -v "$command" >/dev/null || die "$command is gone"
 done
 
