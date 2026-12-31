@@ -255,9 +255,6 @@ done
 glib-compile-schemas /usr/share/glib-2.0/schemas
 # Dolphin's file keeps its name, which tells its windows apart, but it is listed as Files.
 sed -i '/^Name\[/d; s/^Name=Dolphin$/Name=Files/' /usr/share/applications/org.kde.dolphin.desktop
-# A new user's home starts without the folders that nothing here uses.
-sed -i -E '/^(DESKTOP|TEMPLATES|PUBLICSHARE|PROJECTS)=/d' /etc/xdg/user-dirs.defaults
-grep -qx 'DOWNLOAD=Downloads' /etc/xdg/user-dirs.defaults || die "a new home gets no usual folders any more"
 "$repo/desktop/check.sh"
 # Offer it beside the two Plasma desktops, and make it the default.
 /usr/bin/python3 -I "$repo/desktop/add-choice.py"

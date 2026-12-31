@@ -1,0 +1,6 @@
+# The folders of a new home. No Desktop, Templates and Public, which nothing here uses.
+DOWNLOAD=Downloads
+DOCUMENTS=Documents
+MUSIC=Music
+PICTURES=Pictures
+VIDEOS=Videos

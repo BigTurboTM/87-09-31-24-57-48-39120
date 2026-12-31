@@ -109,7 +109,9 @@ if __name__ == "__main__" and not DONE.exists():
         ET.register_namespace(prefix, uri)
     # A new user has none of these folders yet.
     if shutil.which("xdg-user-dirs-update"):
-        subprocess.run(["xdg-user-dirs-update"], check=False)
+        # The same list as in xdg-user-dirs.service.d.
+        env = os.environ | {"XDG_CONFIG_DIRS": "/usr/share/thor/new-home:/etc/xdg"}
+        subprocess.run(["xdg-user-dirs-update"], env=env, check=False)
     write()
     every = FILE.parent / "dolphin/view_properties/global"
     every.mkdir(parents=True, exist_ok=True)
