@@ -92,7 +92,7 @@ Unthemed {
   workspaceActiveRing: clear
   workspaceIconOutline: clear
   workspaceControlHover: middle
-  workspacePlaceholderColor: Qt.rgba(1, 1, 1, 0.05)
+  workspacePlaceholderColor: Qt.rgba(1, 1, 1, 0.06)
   workspaceDropFill: middle
   workspaceDropStroke: clear
   workspaceNumberText: "white"

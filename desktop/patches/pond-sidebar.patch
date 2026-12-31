@@ -1,0 +1,477 @@
+diff --git a/config/niri/shell/animation.kdl b/config/niri/shell/animation.kdl
+index 9aa3afe..be40caa 100644
+--- a/config/niri/shell/animation.kdl
++++ b/config/niri/shell/animation.kdl
+@@ -3,13 +3,26 @@ animations {
+     workspace-switch {
+         spring damping-ratio=1.0 stiffness=1000 epsilon=0.0001
+     }
++    // Windows only fade in and out, they don't grow or shrink.
+     window-open {
+-        duration-ms 200
++        duration-ms 120
+         curve "ease-out-quad"
++        custom-shader r"
++            vec4 open_color(vec3 coords_geo, vec3 size_geo) {
++                vec3 coords_tex = niri_geo_to_tex * coords_geo;
++                return texture2D(niri_tex, coords_tex.st) * niri_clamped_progress;
++            }
++        "
+     }
+     window-close {
+-        duration-ms 200
++        duration-ms 120
+         curve "ease-out-cubic"
++        custom-shader r"
++            vec4 close_color(vec3 coords_geo, vec3 size_geo) {
++                vec3 coords_tex = niri_geo_to_tex * coords_geo;
++                return texture2D(niri_tex, coords_tex.st) * (1.0 - niri_clamped_progress);
++            }
++        "
+     }
+     horizontal-view-movement {
+         spring damping-ratio=1.0 stiffness=900 epsilon=0.0001
+diff --git a/config/niri/shell/layout.kdl b/config/niri/shell/layout.kdl
+index eb1663f..83094a5 100644
+--- a/config/niri/shell/layout.kdl
++++ b/config/niri/shell/layout.kdl
+@@ -1,6 +1,6 @@
+ // Don't modify this file. Changes will be lost on updates. Modify ~/.config/niri/cfg/layout.kdl to override these defaults.
+ layout {
+-    gaps 10 // Match the modular sidebar's desktop gutter
++    gaps 12 // Match the modular sidebar's desktop gutter
+     center-focused-column "never" // Don’t auto-center focused column
+     always-center-single-column
+ 
+diff --git a/shell/NiriMsg.qml b/shell/NiriMsg.qml
+index 47aa7e8..9d707aa 100644
+--- a/shell/NiriMsg.qml
++++ b/shell/NiriMsg.qml
+@@ -40,10 +40,16 @@ Singleton {
+     const workspace = workspaces.find(workspace => workspace.id === workspaceId);
+     if (!workspace) return;
+     _move(workspace.isFocused ? [] : [{ FocusWorkspace: { reference: { Id: workspaceId } } }], success => {
+-      if (success) Deck.State.openOn(workspace.output);
++      if (success) openApps(workspace.output);
+     });
+   }
+ 
++  // The Thor's own top screen leaves the list to the bottom one, if that is on.
++  function openApps(outputName) {
++    if (outputName === Deck.State.primary) Deck.State.openList(outputName);
++    else Deck.State.openOn(outputName);
++  }
++
+   function moveWindow(id, workspaceId, slot, done) {
+     const actions = _windowMoveActions(id, workspaceId, slot);
+     return actions !== null && _move(actions, done);
+diff --git a/shell/Sidebar.qml b/shell/Sidebar.qml
+index 5750b5e..aeb3bd5 100644
+--- a/shell/Sidebar.qml
++++ b/shell/Sidebar.qml
+@@ -16,14 +16,19 @@ PanelWindow {
+   id: root
+   required property bool expanded
+   property string popup: ""
+-  property real hideProgress: expanded ? 0 : 1
++  // How far the cards are away, from 0 to 1. A finger moves them, or the spring below.
++  property real hideProgress: 0
++  Component.onCompleted: hideProgress = expanded ? 0 : 1
+   // Glass slides the cards out whole. The other themes make them narrow.
+   readonly property real collapseProgress: Theme.glass ? 0 : hideProgress
+   readonly property real slide: Theme.glass ? hideProgress : 0
+   readonly property real cardsX: Theme.sidebarOuterMargin
+-      - slide * (Theme.sidebarOuterMargin + Theme.sidebarCardExpandedWidth + 8)
++      - slide * Theme.sidebarSlide
+   signal toggleRequested
+-  onExpandedChanged: if (!expanded && Theme.glass) { dismissPanels(); popup = ""; Notifications.State.closePanel(); }
++  onExpandedChanged: {
++    if (!expanded && Theme.glass) closeAll();
++    if (!sliding) spring.go(0);
++  }
+   readonly property real cardWidth: Theme.lerp(Theme.sidebarCardExpandedWidth,
+       Theme.sidebarCardCollapsedWidth, Theme.collapseWidth(collapseProgress))
+   readonly property real notificationCardCenterY: mainStack.y + notificationCard.y + 24
+@@ -41,6 +46,78 @@ PanelWindow {
+     for (const panel of Object.values(panels)) panel.closeAll();
+   }
+ 
++  function closeAll() {
++    dismissPanels();
++    popup = "";
++    Notifications.State.closePanel();
++  }
++
++  // A finger has the cards.
++  property bool sliding: false
++  function startSliding() {
++    spring.stop();
++    sliding = true;
++    closeAll();
++  }
++  // Speed in units per second, to the right.
++  function stopSliding(speed) {
++    sliding = false;
++    const away = Math.abs(speed) > 250 ? speed < 0 : hideProgress > 0.5;
++    spring.go(-speed / Theme.sidebarSlide);
++    if (away === expanded) toggleRequested();
++  }
++
++  // Moves the cards to where they belong, without a bounce.
++  FrameAnimation {
++    id: spring
++    readonly property real rate: Math.sqrt(300)
++    property real speed: 0
++    function go(speed) {
++      spring.speed = speed;
++      restart();
++    }
++    onTriggered: {
++      const goal = root.expanded ? 0 : 1;
++      const time = Math.min(frameTime, 0.05);
++      const away = root.hideProgress - goal;
++      const push = speed + rate * away;
++      const fade = Math.exp(-rate * time);
++      const next = (away + push * time) * fade;
++      speed = (push - rate * (away + push * time)) * fade;
++      // A fast finger would send it past the end.
++      if (Math.abs(next) < 0.002 || next * away < 0) {
++        root.hideProgress = goal;
++        stop();
++      } else root.hideProgress = Theme.clamp01(goal + next);
++    }
++  }
++
++  // Lets a finger move all cards from where this is.
++  component Slide: DragHandler {
++    target: null
++    yAxis.enabled: false
++    dragThreshold: 7
++    enabled: Theme.glass && !workspacesCard.dragSession.active
++    property real startX
++    property real startProgress
++    property real speed
++    property double movedAt
++    onActiveChanged: {
++      if (active) {
++        startX = centroid.scenePosition.x;
++        startProgress = root.hideProgress;
++        speed = 0;
++        root.startSliding();
++      } else root.stopSliding(Date.now() - movedAt < 80 ? speed : 0);
++    }
++    onCentroidChanged: {
++      if (!active) return;
++      speed = centroid.velocity.x;
++      movedAt = Date.now();
++      root.hideProgress = Theme.clamp01(startProgress - (centroid.scenePosition.x - startX) / Theme.sidebarSlide);
++    }
++  }
++
+   function togglePanel(name) {
+     const panel = panels[name];
+     if (!panel) return;
+@@ -115,8 +192,17 @@ PanelWindow {
+       wifiPanel.visible ? panelX + wifiPanel.width + 67 : 0,
+       audioPanel.visible ? panelX + audioPanel.width + 67 : 0,
+       bluetoothPanel.visible ? panelX + bluetoothPanel.width + 67 : 0))
+-  mask: slide === 1 ? handleArea : cardArea
+-  Region { id: handleArea; item: handle }
++  // niri says how far the windows may spread, and takes it from this margin, which has no
++  // other use: see niri-slide.patch. It arrives with the cards that it belongs to.
++  margins.right: Math.round(slide * 10000)
++  mask: slide === 1 ? edgeArea : cardArea
++  // niri itself brings a finger that pulls from the left edge. The mouse can go there too.
++  Region {
++    id: edgeArea
++    width: 1
++    height: root.height
++    Region { item: handle.opacity > 0 ? handle : null }
++  }
+   Region {
+     id: cardArea
+     width: root.panelOpen ? root.implicitWidth : Math.ceil(Theme.sidebarOuterMargin + Math.max(root.cardWidth,
+@@ -144,20 +230,35 @@ PanelWindow {
+   WlrLayershell.keyboardFocus: workspacesCard.dragSession.active
+       ? WlrKeyboardFocus.Exclusive : panelOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+   WlrLayershell.exclusionMode: ExclusionMode.Normal
+-  exclusiveZone: !expanded && Theme.glass ? 0 : Theme.sidebarOuterMargin + (expanded
+-      ? Theme.sidebarCardExpandedWidth : Theme.sidebarCardCollapsedWidth)
+-  Behavior on hideProgress { Motion {} }
++  exclusiveZone: slide === 1 ? 0 : Theme.glass ? Theme.sidebarSlide - Theme.windowGap
++      : Theme.sidebarOuterMargin + (expanded ? Theme.sidebarCardExpandedWidth : Theme.sidebarCardCollapsedWidth)
++
++  Item {
++    anchors.fill: parent
++    // What arrives here was already pulled.
++    Slide { dragThreshold: 1; enabled: Theme.glass && (active || root.slide > 0.5) }
++    HoverHandler { id: edgeHover; enabled: root.slide === 1; onHoveredChanged: if (!hovered) handle.show() }
++  }
+ 
+-  // Brings the hidden cards back.
++  // Shows for a moment where the hidden cards are, and brings them back.
+   Item {
+     id: handle
++    function show() { if (root.slide === 1) fading.restart(); }
++    readonly property bool gone: root.slide === 1
++    onGoneChanged: gone ? fading.restart() : fading.stop()
++    SequentialAnimation {
++      id: fading
++      PropertyAction { target: handle; property: "opacity"; value: 1 }
++      PauseAnimation { duration: 1800 }
++      NumberAnimation { target: handle; property: "opacity"; to: 0; duration: 600; easing.type: Look.ease }
++    }
+     y: Math.round((parent.height - height) / 2)
+     width: 20
+     height: 90
+-    visible: root.slide > 0
+-    opacity: root.slide
++    visible: gone && opacity > 0
++    opacity: 0
+     Rectangle {
+-      x: 3
++      x: 4
+       anchors.verticalCenter: parent.verticalCenter
+       width: 4
+       height: 54
+@@ -180,6 +281,7 @@ PanelWindow {
+     onXChanged: cardBlur.changed()
+     y: Theme.sidebarOuterMargin
+     spacing: Theme.sidebarCardGap
++    Slide {}
+ 
+     Calendar.Clock {
+       id: timeCard
+@@ -276,6 +378,7 @@ PanelWindow {
+     anchors.bottomMargin: Theme.sidebarOuterMargin
+     width: controls.width
+     spacing: Theme.sidebarCardGap
++    Slide {}
+     Screenshot.Preview {
+       width: root.cardWidth
+       outputName: root.screen.name
+diff --git a/shell/Theme.qml b/shell/Theme.qml
+index fe59b58..a3a885d 100644
+--- a/shell/Theme.qml
++++ b/shell/Theme.qml
+@@ -19,11 +19,15 @@ Singleton {
+   readonly property int sidebarCardExpandedWidth: glass ? 136 : 156
+   readonly property int sidebarCardCollapsedWidth: 48
+   readonly property int sidebarCardRadius: Look.panelRadius
+-  readonly property int sidebarCardGap: glass ? 5 : 6
++  readonly property int sidebarCardGap: glass ? 8 : 6
++  // The gap around windows, as in niri's layout.kdl.
++  readonly property int windowGap: 12
++  // Where windows start beside the sidebar, and so how far it slides away for them.
++  readonly property int sidebarSlide: 154
+   readonly property int sidebarFadeWidth: 12
+   readonly property int sidebarRowHorizontalPadding: glass ? 13 : 16
+   readonly property int sidebarSimpleRowHeight: Look.rowHeight
+-  readonly property int sidebarTimeExpandedHeight: glass ? 46 : 58
++  readonly property int sidebarTimeExpandedHeight: glass ? 62 : 58
+   readonly property color sidebarBackground: colors.sidebarBackground
+   readonly property color sidebarBorder: colors.sidebarBorder
+   readonly property color sidebarDivider: colors.sidebarDivider
+diff --git a/shell/calendar/Clock.qml b/shell/calendar/Clock.qml
+index c88f718..5ac8d14 100644
+--- a/shell/calendar/Clock.qml
++++ b/shell/calendar/Clock.qml
+@@ -2,6 +2,7 @@ import QtQuick
+ import Quickshell
+ import ".." as Shell
+ import "../battery" as Battery
++import "../deck" as Deck
+ import "../settings/system" as System
+ 
+ Shell.Card {
+@@ -44,14 +45,17 @@ Shell.Card {
+     precision: SystemClock.Minutes
+   }
+ 
+-  // Slim: the time, and beside it the day over the battery.
++  // Slim: the time over the day. The bottom screen shows the battery, if it is on.
++  readonly property bool slimBattery: battery && !Deck.State.hasOwnScreen
+   Item {
+     anchors.fill: parent
+     visible: Shell.Theme.glass
+     Text {
+       id: slimTime
+-      x: 13
+-      anchors.verticalCenter: parent.verticalCenter
++      x: 14
++      y: 10
++      height: 27
++      verticalAlignment: Text.AlignVCenter
+       text: System.DateTime.time(root.previewTime).split(" ")[0]
+       color: Shell.Theme.sidebarForeground
+       font.family: Shell.Theme.fontFamily
+@@ -60,28 +64,35 @@ Shell.Card {
+       font.pixelSize: 27
+       font.letterSpacing: -0.9
+     }
+-    Column {
++    Text {
++      x: 14
++      y: 39
++      height: 13
++      width: parent.width - 2 * x
++      elide: Text.ElideRight
++      verticalAlignment: Text.AlignVCenter
++      text: Qt.formatDateTime(root.previewTime, "dddd d")
++      color: Shell.Theme.colors.secondText
++      font.family: Shell.Theme.fontFamily
++      font.pixelSize: Shell.Look.secondSize
++    }
++    Text {
+       anchors.right: parent.right
+-      anchors.rightMargin: 13
+-      anchors.verticalCenter: parent.verticalCenter
+-      Repeater {
+-        model: [Qt.formatDateTime(root.previewTime, "ddd d"), root.battery ? Battery.State.level + "%" : ""].filter(Boolean)
+-        Text {
+-          required property string modelData
+-          required property int index
+-          anchors.right: parent.right
+-          text: modelData
+-          color: index ? root.batteryColor : Shell.Theme.colors.secondText
+-          font.family: Shell.Theme.fontFamily
+-          font.pixelSize: Shell.Look.secondSize
+-        }
+-      }
++      anchors.rightMargin: 14
++      y: slimTime.y
++      height: slimTime.height
++      verticalAlignment: Text.AlignVCenter
++      visible: root.slimBattery
++      text: Battery.State.level + "%"
++      color: root.batteryColor
++      font.family: Shell.Theme.fontFamily
++      font.pixelSize: Shell.Look.secondSize
+     }
+     MouseArea {
+       anchors.right: parent.right
+       width: 52
+       height: parent.height
+-      visible: root.battery
++      visible: root.slimBattery
+       cursorShape: Qt.PointingHandCursor
+       onClicked: root.batteryClicked()
+       Accessible.role: Accessible.Button
+diff --git a/shell/minimap/Map.qml b/shell/minimap/Map.qml
+index 41bdbcf..ca2a5ff 100644
+--- a/shell/minimap/Map.qml
++++ b/shell/minimap/Map.qml
+@@ -22,7 +22,7 @@ Shell.Card {
+   signal addRequested(var workspaceId)
+ 
+   // Glass lists the open apps in rows, and thin rows for what is empty. A click
+-  // that isn't for one of them opens the palette.
++  // that isn't for one of them opens the list of apps.
+   readonly property bool rows: Shell.Theme.glass
+   readonly property int headerHeight: 28
+   readonly property int rowsY: rows ? 9 : Shell.Theme.workspaceContentPadding
+@@ -297,7 +297,7 @@ Shell.Card {
+               anchors.fill: parent
+               enabled: section.own && root.rows
+               cursorShape: Qt.PointingHandCursor
+-              onClicked: Deck.State.openOn(root.outputName)
++              onClicked: Shell.NiriMsg.openApps(root.outputName)
+             }
+ 
+             Column {
+@@ -409,7 +409,7 @@ Shell.Card {
+                     cursorShape: Qt.PointingHandCursor
+                     onClicked: {
+                       if (root.rows && section.own && expandedWorkspace.model.isActive)
+-                        Deck.State.openOn(root.outputName);
++                        Shell.NiriMsg.openApps(root.outputName);
+                       else if (root.rows && section.own && !expandedWorkspace.windowItems.length)
+                         root.addRequested(Number(expandedWorkspace.model.workspaceId));
+                       else root.focusRequested(Number(expandedWorkspace.model.workspaceId));
+@@ -509,24 +509,23 @@ Shell.Card {
+                                 && workspaceSlot.windowData.winId === expandedWorkspace.activeWindowId
+                             onActivated: windowId => root.windowRequested(windowId)
+ 
+-                            DragHandler {
+-                              id: windowDrag
+-                              target: null
+-                              enabled: expandedLayer.enabled && workspaceSlot.hasWindow
+-                                  && (!dragSession.active || active)
+-                              acceptedButtons: Qt.LeftButton
+-                              dragThreshold: 6
+-                              cursorShape: active ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+-                              onActiveChanged: {
+-                                if (active) dragSession.begin({ kind: "window",
+-                                    windowData: Object.assign({}, workspaceSlot.windowData),
+-                                    slot: workspaceSlot.index,
+-                                    workspaceId: Number(expandedWorkspace.model.workspaceId) },
+-                                    windowIcon, centroid.scenePressPosition, centroid.scenePosition);
+-                                else dragSession.release();
+-                              }
+-                              onCentroidChanged: if (active) dragSession.move(centroid.scenePosition)
+-                              onCanceled: dragSession.cancel()
++                            Minimap.WindowDrag {
++                              session: dragSession
++                              icon: windowIcon
++                              slot: workspaceSlot.index
++                              workspaceId: expandedWorkspace.model.workspaceId
++                              allowed: expandedLayer.enabled && workspaceSlot.hasWindow
++                              acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
++                            }
++                            // A finger that moves sideways slides the whole sidebar.
++                            Minimap.WindowDrag {
++                              session: dragSession
++                              icon: windowIcon
++                              slot: workspaceSlot.index
++                              workspaceId: expandedWorkspace.model.workspaceId
++                              allowed: expandedLayer.enabled && workspaceSlot.hasWindow
++                              acceptedDevices: PointerDevice.TouchScreen
++                              xAxis.enabled: false
+                             }
+                           }
+ 
+diff --git a/shell/minimap/WindowDrag.qml b/shell/minimap/WindowDrag.qml
+new file mode 100644
+index 0000000..8cdb79d
+--- /dev/null
++++ b/shell/minimap/WindowDrag.qml
+@@ -0,0 +1,26 @@
++import QtQuick
++
++// Moves a window's icon to another place in the map.
++DragHandler {
++  id: root
++
++  required property var session
++  required property Item icon
++  required property int slot
++  required property var workspaceId
++  property bool allowed: true
++
++  target: null
++  enabled: allowed && (!session.active || active)
++  acceptedButtons: Qt.LeftButton
++  dragThreshold: 6
++  cursorShape: active ? Qt.ClosedHandCursor : Qt.PointingHandCursor
++  onActiveChanged: {
++    if (active) session.begin({ kind: "window",
++        windowData: Object.assign({}, icon.windowData), slot: slot, workspaceId: Number(workspaceId) },
++        icon, centroid.scenePressPosition, centroid.scenePosition);
++    else session.release();
++  }
++  onCentroidChanged: if (active) session.move(centroid.scenePosition)
++  onCanceled: session.cancel()
++}
+diff --git a/shell/minimap/WindowIcon.qml b/shell/minimap/WindowIcon.qml
+index 9c6429f..eb0397b 100644
+--- a/shell/minimap/WindowIcon.qml
++++ b/shell/minimap/WindowIcon.qml
+@@ -30,7 +30,7 @@ Item {
+   Rectangle {
+     id: chrome
+     anchors.fill: parent
+-    radius: Shell.Theme.glass ? 8 : width / 2
++    radius: Shell.Theme.glass ? 9 : width / 2
+     antialiasing: true
+     // Fade alpha without interpolating the fill through transparent black.
+     color: root.lifted ? Shell.Theme.workspaceDragBackground : root.current && Shell.Theme.glass ? Shell.Theme.colors.sidebarButtonSelected
