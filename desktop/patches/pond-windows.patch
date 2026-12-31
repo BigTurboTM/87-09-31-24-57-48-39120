@@ -1,11 +1,54 @@
 diff --git a/config/niri/shell/config.kdl b/config/niri/shell/config.kdl
-index 41321b1..0b87e91 100644
+index 1285d4a..c9af99f 100644
 --- a/config/niri/shell/config.kdl
 +++ b/config/niri/shell/config.kdl
-@@ -76,3 +76,24 @@ layer-rule {
+@@ -47,6 +47,13 @@ gestures {
+     }
+ }
+ 
++// Blurred by about 20 pixels, so the shapes of the wallpaper still show, in its own colors.
++blur {
++    passes 3
++    offset 3
++    saturation 1.0
++}
++
+ // Keep the wallpaper stationary behind workspaces and the overview.
+ layer-rule {
+     match namespace="^pond-wallpaper$"
+@@ -59,7 +66,6 @@ layer-rule {
+         // The blurred wallpaper is kept and used again. With false, everything
+         // below is blurred again whenever something there changes, which costs power.
+         xray true
+-        saturation 1.35
+         // Our niri's own: liquid glass, which bends what is behind it at the edges
+         // and also brings the grey, so the shell draws nothing below its text.
+         liquid "clear"
+@@ -71,8 +77,42 @@ layer-rule {
+     match namespace="^pond-((palette|screenshot|files|top-keyboard|ask)$|calendar-|battery-|notification-|settings-)"
+     background-effect {
+         xray false
+-        saturation 1.9
+         // The same edges, but as blurred as before, because these are for reading.
          liquid "soft"
      }
  }
++
++// The edge of a window, see layout.kdl, is a line around it and nothing behind it.
++window-rule {
++    draw-border-with-background false
++}
++
++// Android's prompts fill the whole screen, most of it empty.
++window-rule {
++    match app-id="^waydroid\\.prompt$"
++    border {
++        off
++    }
++    shadow {
++        off
++    }
++}
 +
 +// KDE's programs, which our style makes see-through, and the terminal: windows of
 +// blurred wallpaper. That is blurred once and used again, so it costs next to nothing.
@@ -15,7 +58,6 @@ index 41321b1..0b87e91 100644
 +    background-effect {
 +        blur true
 +        xray true
-+        saturation 1.5
 +    }
 +    // Menus are over the window's text, so that has to be blurred.
 +    popups {
@@ -23,7 +65,42 @@ index 41321b1..0b87e91 100644
 +        background-effect {
 +            blur true
 +            xray false
-+            saturation 1.5
 +        }
 +    }
 +}
+diff --git a/config/niri/shell/layout.kdl b/config/niri/shell/layout.kdl
+index eb1663f..b569b2d 100644
+--- a/config/niri/shell/layout.kdl
++++ b/config/niri/shell/layout.kdl
+@@ -6,21 +6,26 @@ layout {
+ 
+     background-color "transparent" // <- needed to set wallpaper
+ 
+-    // No outlines: a soft shadow lifts the windows off the background.
++    // The edge below isn't for focus. A soft shadow lifts the windows off the background.
+     focus-ring {
+         off
+     }
+ 
+     shadow {
+         on
+-        softness 22
++        softness 30
+         spread 0
+-        offset x=0 y=8
+-        color "#00000057"
++        offset x=0 y=10
++        color "#0000004d"
+     }
+ 
++    // The edge of glass, which catches the light at the top. Full screen has none.
+     border {
+-        off
++        on
++        width 0.8
++        active-gradient from="#ffffff4d" to="#ffffff2e" angle=180
++        inactive-gradient from="#ffffff4d" to="#ffffff2e" angle=180
++        urgent-gradient from="#ffffff4d" to="#ffffff2e" angle=180
+     }
+ 
+     // The Thor's screens are small: one app fills them, or two share them.

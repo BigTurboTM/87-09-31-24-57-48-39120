@@ -812,7 +812,7 @@ index 0000000..07166e7
 +// How far in from the edge the glass is curved, and how far it bends the picture there.
 +const float BEVEL = 17.0;
 +const float BEND = 36.0;
-+const vec4 TINT = vec4(0.125, 0.125, 0.135, 0.62);
++const vec4 TINT = vec4(0.102, 0.114, 0.110, 0.62);
 +const vec2 LIGHT = vec2(-0.53, -0.848);
 +
 +// Dark glass. White is dimmed the most, so that white text can always be read.

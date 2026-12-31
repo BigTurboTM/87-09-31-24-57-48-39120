@@ -27,7 +27,7 @@ void capsule(QPainter *painter, const QRect &area, bool lit = false) {
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
     painter->setBrush(lit ? Look::high : QColor(255, 255, 255, 26));
-    painter->setPen(edge(rect, 90, 36));
+    painter->setPen(QPen(QColor(255, 255, 255, 31), 0.8));
     painter->drawRoundedRect(rect, rect.height() / 2, rect.height() / 2);
     painter->restore();
 }
@@ -404,11 +404,6 @@ public:
             QPainter painter(widget);
             painter.setCompositionMode(QPainter::CompositionMode_Source);
             painter.fillRect(static_cast<QPaintEvent *>(event)->rect(), grey);
-            if (widget->windowType() == Qt::Window) break;
-            // The wallpaper shows behind it and the window below alike, so its edge tells them apart.
-            const QRectF rect = QRectF(widget->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-            painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
-            rounded(&painter, rect, Look::panelRadius, Qt::transparent, edge(rect, 80, 46));
             break;
         }
         case QEvent::Show:
@@ -511,7 +506,7 @@ private:
     static void drawItem(const QStyleOption *option, QPainter *painter, const QWidget *widget) {
         const bool chosen = option->state & State_Selected;
         if (!chosen && !(option->state & State_MouseOver)) return;
-        const QColor fill = chosen ? Look::high : Look::low;
+        const QColor fill = chosen ? Look::chosen : Look::low;
         const auto *item = qstyleoption_cast<const QStyleOptionViewItem *>(option);
         // A row of several columns comes in pieces, which have to join.
         const bool piece = item && qobject_cast<const QAbstractItemView *>(widget) &&
@@ -543,7 +538,7 @@ private:
     static void drawTab(const QStyleOptionTab *tab, QPainter *painter, const QWidget *widget) {
         const bool chosen = tab->state & State_Selected;
         const QRect area = tab->rect.adjusted(2, 2, -2, -2);
-        if (chosen || tab->state & State_MouseOver) rounded(painter, area, Look::rowRadius, chosen ? Look::middle : Look::low);
+        if (chosen || tab->state & State_MouseOver) rounded(painter, area, Look::rowRadius, chosen ? Look::chosen : Look::low);
         QRect label = area.adjusted(12, 0, -12, 0);
         if (!tab->leftButtonSize.isEmpty()) label.setLeft(label.left() + tab->leftButtonSize.width());
         if (!tab->rightButtonSize.isEmpty()) label.setRight(label.right() - tab->rightButtonSize.width());

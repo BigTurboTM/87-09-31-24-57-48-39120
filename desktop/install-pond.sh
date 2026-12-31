@@ -85,7 +85,7 @@ cat >>"$pond/config/niri/shell/config.kdl" <<'END'
 
 window-rule {
     match app-id="^helium$"
-    glass-bars color="#18181aab" height=41
+    glass-bars color="#1a1d1c9e" height=41
     // Incognito tabs have a window of their own. It takes the place of the other one, so they look like one.
     default-column-display "tabbed"
     open-over-own-app true
