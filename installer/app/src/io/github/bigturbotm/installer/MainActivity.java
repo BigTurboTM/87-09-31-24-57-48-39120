@@ -48,6 +48,10 @@ public final class MainActivity extends Activity {
     private static final int STEPS = 480;
     private static final String SCRIPT = "check.sh";
     private static final double GB = 1e9;
+    /** What to do in the boot menu, to be kept word for word. "Linux" is what the menu calls it. */
+    private static final String MENU = "1.\u2002Use the volume keys to go all the way down to Boot Mode\n"
+        + "2.\u2002Use the power button to change Boot Mode to Linux\n"
+        + "3.\u2002Go back up and use the power button to select Start";
 
     private final Map<String, Typeface> fonts = new HashMap<>();
     private Tone tone;
@@ -200,7 +204,7 @@ public final class MainActivity extends Activity {
         begin(false, null);
         if (saved == null) {
             title("Not ready");
-            text("Free up space in Android.");
+            text("Free up 1 GB in Android.");
             button(row(), GlassButton.Look.MAIN, false, "Check again", this::check);
         } else {
             title("One more step");
@@ -265,7 +269,7 @@ public final class MainActivity extends Activity {
     private void showNotReady(boolean root) {
         begin(false, null);
         title("Not ready");
-        text(!report.ready() ? report.advice() : root ? "Check again." : "This firmware doesn't let the app install.");
+        text(!report.ready() ? report.advice() : root ? "Check again." : Report.FIRMWARE);
         button(row(), GlassButton.Look.MAIN, false, "Check again", this::check);
         debug(() -> showNotReady(root));
     }
@@ -327,7 +331,7 @@ public final class MainActivity extends Activity {
         });
         title(room ? "Making room…" : "Installing…");
         if (room) {
-            text("The screen will freeze for a few minutes. Leave the handheld on.");
+            text("The screen will freeze for a few minutes. Leave the device on.");
             return;
         }
         LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(dp(COLUMN), -2);
@@ -359,7 +363,7 @@ public final class MainActivity extends Activity {
         if (problem.words() != null) text(problem.words());
         LinearLayout buttons = row();
         button(buttons, GlassButton.Look.OTHER, false, "Leave", this::finishAndRemoveTask);
-        button(buttons, GlassButton.Look.MAIN, false, "Try again", () -> {
+        button(buttons, GlassButton.Look.MAIN, false, problem.asked() ? "Continue" : "Try again", () -> {
             InstallService.status = null;
             check();
         });
@@ -368,27 +372,29 @@ public final class MainActivity extends Activity {
 
     private void showDone() {
         begin(true, null);
-        title("Installed");
-        // "Linux" is what the boot menu calls it.
-        text("Restart the device and\n\n1.\u2002Use the volume keys to go all the way down to Boot Mode\n"
-            + "2.\u2002Use the power button to change Boot Mode to Linux\n"
-            + "3.\u2002Go back up and use the power button to select Start", STEPS);
-        button(row(), GlassButton.Look.MAIN, false, "Restart", () -> new Thread(() -> {
-            try {
-                Root.run("reboot bootloader");
-                // It is still on, so nothing happened.
-                Thread.sleep(20_000);
-            } catch (Root.Refused | InterruptedException e) {
-                // The same as if nothing happened.
-            }
-            runOnUiThread(this::showRestart);
-        }).start());
+        TextView title = title("Installed");
+        text("Restart the device and\n\n" + MENU, STEPS);
+        LinearLayout buttons = row();
+        button(buttons, GlassButton.Look.MAIN, false, "Restart", () -> {
+            title.setText("Restarting…");
+            buttons.getChildAt(0).setEnabled(false);
+            new Thread(() -> {
+                try {
+                    Root.run("reboot bootloader");
+                    // It is still on, so nothing happened.
+                    Thread.sleep(20_000);
+                } catch (Root.Refused | InterruptedException e) {
+                    // The same as if nothing happened.
+                }
+                runOnUiThread(this::showRestart);
+            }).start();
+        });
     }
 
     private void showRestart() {
         begin(false, null);
-        title("Restart the handheld");
-        text("Hold Volume Down while it starts.");
+        title("Restart the device");
+        text("Hold Volume Down while it starts and\n\n" + MENU, STEPS);
     }
 
     /** Puts the boot menu back, which an update of Android may have replaced. */
@@ -400,10 +406,12 @@ public final class MainActivity extends Activity {
             try {
                 Map<String, String> answer = Report.parse(App.helper(this).run("bootmenu",
                     App.bootMenu(this, report.handheld).getPath(), report.handheld.bootMenuSha256, App.slot()));
-                result = answer == null ? "The helper gave no answer." : answer.containsKey("error") ? answer.get("error") + ": "
-                    + answer.get("detail") : null;
-            } catch (Problem | IOException e) {
-                result = e.getMessage();
+                result = answer == null ? new Problem("root", "").words()
+                    : answer.containsKey("error") ? new Problem(answer.get("error"), answer.get("detail")).words() : null;
+            } catch (Problem e) {
+                result = e.words();
+            } catch (IOException e) {
+                result = new Problem("file", e.toString()).words();
             }
             String said = result;
             runOnUiThread(() -> {
@@ -420,7 +428,8 @@ public final class MainActivity extends Activity {
         back = from;
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(0, dp(22), 0, dp(20));
+        // The buttons have their place below it.
+        list.setPadding(0, dp(22), 0, dp(20 + 38 + 12));
         list.setClipChildren(false);
         list.setClipToPadding(false);
         beside.addView(list, new FrameLayout.LayoutParams(dp(624), -1, Gravity.CENTER_HORIZONTAL));
@@ -444,8 +453,7 @@ public final class MainActivity extends Activity {
         TextView log = plain(all, 10, 15, tone.dim, "Regular");
         log.setTypeface(Typeface.MONOSPACE);
         ScrollView scroll = new ScrollView(this);
-        // The buttons float over its end.
-        scroll.setPadding(dp(16), dp(12), dp(16), dp(58));
+        scroll.setPadding(dp(16), dp(12), dp(16), dp(12));
         scroll.setClipToPadding(false);
         scroll.addView(log);
         GlassPane card = new GlassPane(this, false);
@@ -485,13 +493,14 @@ public final class MainActivity extends Activity {
 
     // What the pages are made of: everything is centered but for texts, which are as narrow as the rest and start at the left.
 
-    private void title(String words) {
+    private TextView title(String words) {
         TextView view = plain(words, 28, 34, tone.ink, "Bold");
         view.setLetterSpacing(-.018f);
         view.setGravity(Gravity.CENTER);
         view.setPadding(0, 0, 0, dp(10));
         view.setAccessibilityHeading(true);
         page.addView(view, new LinearLayout.LayoutParams(-2, -2));
+        return view;
     }
 
     private void text(String words) {

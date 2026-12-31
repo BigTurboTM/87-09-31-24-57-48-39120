@@ -11,6 +11,11 @@ public final class FakeRoot extends Binder {
     protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
         if (code != 0) return false;
         String command = ThorService.understands(data.createStringArray());
+        // The emulator has no boot menu to go to.
+        if (command.startsWith("reboot")) {
+            reply.writeByteArray(new byte[0]);
+            return true;
+        }
         try {
             Process process = new ProcessBuilder("sh", "-c", command).redirectErrorStream(true).start();
             byte[] output = process.getInputStream().readAllBytes();

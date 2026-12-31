@@ -12,6 +12,7 @@ public final class PrintReport {
         for (int i = 3; i < args.length; i++) known.add(new Handheld(java.nio.file.Files.readString(java.nio.file.Path.of(args[i]))));
         Report report = new Report(known, args[0], args[1], found);
         for (Report.Row row : report.rows) System.out.println(row.state + "|" + row.title + "|" + row.text);
+        System.out.println(report.advice());
         System.out.println(report.ready() ? "READY" : "NOT READY");
     }
 }
