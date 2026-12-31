@@ -152,6 +152,17 @@ class SessionTest(Case):
         self.start()
         self.assertEqual(places.read_text(), "mine")
 
+    def test_no_desktop_folder_for_one_link(self):
+        link = self.put("home/Desktop/armada-return-to-gamemode.desktop", "link")
+        self.start()
+        self.assertFalse(link.parent.exists())
+
+    def test_keeps_a_desktop_folder_in_use(self):
+        link = self.put("home/Desktop/armada-return-to-gamemode.desktop", "link")
+        self.put("home/Desktop/letter.txt", "mine")
+        self.start()
+        self.assertTrue(link.exists())
+
 
 class GameModeTest(Case):
     """What the action center does in Game Mode, with a gamescope for each screen."""

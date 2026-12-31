@@ -1,2 +1,6 @@
 [MainWindow]
 MenuBar=Disabled
+
+[General]
+# Beside the files, it only repeats the name of the archive.
+ShowSidebar[$i]=false

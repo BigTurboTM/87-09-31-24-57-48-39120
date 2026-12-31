@@ -59,6 +59,7 @@ SIGNS = {
     "settings": "M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9M17 7.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM11 16.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0z",
     "eye": "M3 12c2.4-4.3 5.4-6.5 9-6.5s6.6 2.2 9 6.5c-2.4 4.3-5.4 6.5-9 6.5S5.4 16.3 3 12zM14.8 12a2.8 2.8 0 1 1-5.6 0 2.8 2.8 0 0 1 5.6 0z",
     "column": FRAME + "M9.5 5v14",
+    "select": "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0zM8.4 12.3l2.5 2.5 4.8-5.2",
     "print": "M7.5 9V4.5h9V9M7.5 16.5H5V10a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v6.5h-2.5M7.5 14h9v5.5h-9z",
 }
 
@@ -104,8 +105,9 @@ SMALL = {
     "turn-right": "object-rotate-right",
     "whole": "view-fullscreen zoom-fit-best",
     "settings": "configure",
-    "eye": "document-preview document-preview-archive",
+    "eye": "document-preview document-preview-archive view-hidden view-visible",
     "column": "sidebar-collapse sidebar-collapse-left sidebar-expand sidebar-expand-left",
+    "select": "quickwizard",
     "print": "document-print",
 }
 

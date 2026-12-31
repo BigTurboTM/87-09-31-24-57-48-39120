@@ -13,6 +13,7 @@
         <Action name="go_forward"/>
         <Action name="url_navigators"/>
         <Action name="view_settings"/>
+        <Action name="toggle_selection_mode_tool_bar"/>
         <Action name="toggle_search"/>
         <Action name="hamburger_menu"/>
     </ToolBar>
